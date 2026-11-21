@@ -31,6 +31,14 @@ the campus row `FOR SHARE` and reads `is_active`, so it serialises with a deacti
 second sees the other). Vehicles are managed by `transport` (a campus user on their own campus only); a vehicle is
 never deleted — status `active` / `off_road` / `retired` (retired can be undone); document expiries (fitness,
 insurance, permit, PUC) are dates the portal flags as expired / due within 30 days (IST).
+Users (staff and crew) are managed by `settings` (owner, admin; a campus-scoped admin only on their campus).
+Rank owner > admin > transport_manager > driver/attendant: nobody makes or edits a user above their own role (so
+only an owner makes, edits or demotes an owner; an admin may manage admins — accepted: an admin who issues
+another admin a set-password link sees it and could take that login over; `user.password_link_issued` is audited). Nobody changes their own role, campus
+or active state. An owner covers every campus. A user stays in their family (portal roles ↔ crew → 422; add a new
+user). The last active owner can't be demoted or deactivated (409 `last_owner`; the active owners are locked
+`FOR UPDATE` first, so two owners demoting each other at once can't both succeed). Users are never deleted:
+deactivation ends their sessions and spends their links in the same transaction.
 Parent access is always through `student_guardians`; any id outside the guardian's children → 404.
 
 ## 3. Attendance (boardings)
@@ -123,7 +131,10 @@ settled code-SMS rows are deleted by the worker after 24 h (the sealed code is w
   `user_secret_links`; 72 h; single use; a new link for the user spends the older ones). Using it sets the password
   (10–128 chars), clears the failure counters, ends every session of the user and writes `audit_log`. The link is
   shown once in /admin and handed to the person directly (their own WhatsApp/SMS), never to a group. School-issued
-  links for their own staff come with M1.5.
+  links for their own staff come from Settings → Users (M1.5c), the same way: a new portal user gets an unusable
+  password and a link, shown once to the owner/admin who made it.
+- Crew PINs: a new driver/attendant, or a PIN reset, gets a random 6-digit PIN (crypto/rand) shown once, with
+  `must_change_secret`; a reset clears the failure counters and ends the user's sessions.
 - Support view: Previa support gets a 30-min read-only session (`InTenantReadOnly`), shown in the school's audit.
 
 ## 11. Packages and billing (Previa → school)

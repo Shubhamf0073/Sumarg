@@ -70,7 +70,7 @@ and its host tests, Expo app config.
   expiries, status active/off_road/retired); portal Fleet → Vehicles. M1.5b/c and M2 (vehicles, users, routes,
   students): refuse to attach a row to an inactive campus — the M1.5a deactivation check can't see an insert racing
   it on another connection (M1.5a review)
-- [ ] M1.5c School users **[review]** — `/school/users`: portal roles get an unusable password + one-time
+- [x] M1.5c School users **[review]** — `/school/users`: portal roles get an unusable password + one-time
   set-password link (`user_secret_links`, as M1.4b), crew a random 6-digit PIN shown once (`must_change_secret`);
   nobody grants a role above their own (admin can't make or edit an owner; transport managers can't manage users),
   nobody changes their own role/campus, the last active owner can't be deactivated; deactivate ends sessions

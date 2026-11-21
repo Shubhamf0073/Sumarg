@@ -147,3 +147,20 @@ func TestRoleFits(t *testing.T) {
 		t.Error("unknown role fits")
 	}
 }
+
+func TestRandomPIN(t *testing.T) {
+	seen := map[string]bool{}
+	for range 200 {
+		p, err := randomPIN()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(p) != 6 || strings.Trim(p, "0123456789") != "" {
+			t.Fatalf("pin %q is not 6 digits", p)
+		}
+		seen[p] = true
+	}
+	if len(seen) < 190 {
+		t.Fatalf("only %d distinct PINs in 200", len(seen))
+	}
+}
