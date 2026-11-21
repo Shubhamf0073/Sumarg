@@ -416,6 +416,42 @@ export interface paths {
         patch: operations["campuses-update"];
         trace?: never;
     };
+    "/api/school/crew": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Drivers and attendants with their compliance records (a campus user gets only their campus's), paged by user id */
+        get: operations["crew-list"];
+        put?: never;
+        /** Add a driver's or attendant's compliance record (transport) */
+        post: operations["crew-create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/school/crew/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** One compliance record */
+        get: operations["crew-get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Edit a compliance record (transport), conditional on version */
+        patch: operations["crew-update"];
+        trace?: never;
+    };
     "/api/school/users": {
         parameters: {
             query?: never;
@@ -652,6 +688,88 @@ export interface components {
             /** Format: date */
             period_end: string;
         };
+        CrewMember: {
+            /**
+             * Format: int64
+             * @description null = all campuses
+             */
+            campus_id: number | null;
+            mobile: string;
+            name: string;
+            /** @description left out until one is added */
+            record?: components["schemas"]["CrewRecord"];
+            /** @enum {string} */
+            role: "driver" | "attendant";
+            user_active: boolean;
+            /** Format: int64 */
+            user_id: number;
+        };
+        CrewRecord: {
+            badge_no?: string;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: int64 */
+            id: number;
+            /**
+             * @description the user's role
+             * @enum {string}
+             */
+            kind: "driver" | "attendant";
+            /**
+             * Format: date
+             * @description required for a driver
+             */
+            licence_expiry?: string;
+            /** @description driving licence; uppercased, spaces/hyphens dropped; required for a driver */
+            licence_no?: string;
+            /** Format: date */
+            medical_checked_on?: string;
+            /** Format: date */
+            police_verified_on?: string;
+            /** @enum {string} */
+            status: "active" | "on_leave" | "left";
+            /**
+             * Format: int32
+             * @description send it back on PATCH
+             */
+            version: number;
+        };
+        CrewRecordCreate: {
+            badge_no?: string;
+            /**
+             * Format: date
+             * @description required for a driver
+             */
+            licence_expiry?: string;
+            /** @description driving licence; uppercased, spaces/hyphens dropped; required for a driver */
+            licence_no?: string;
+            /** Format: date */
+            medical_checked_on?: string;
+            /** Format: date */
+            police_verified_on?: string;
+            /** @enum {string} */
+            status: "active" | "on_leave" | "left";
+            /** Format: int64 */
+            user_id: number;
+        };
+        CrewRecordUpdate: {
+            badge_no?: string;
+            /**
+             * Format: date
+             * @description required for a driver
+             */
+            licence_expiry?: string;
+            /** @description driving licence; uppercased, spaces/hyphens dropped; required for a driver */
+            licence_no?: string;
+            /** Format: date */
+            medical_checked_on?: string;
+            /** Format: date */
+            police_verified_on?: string;
+            /** @enum {string} */
+            status: "active" | "on_leave" | "left";
+            /** Format: int32 */
+            version: number;
+        };
         EnrolBeginInBody: {
             /** @description from the enrolment link's #fragment */
             token: string;
@@ -703,7 +821,7 @@ export interface components {
             next: number | null;
         };
         ListOutBody2: {
-            items: components["schemas"]["User"][] | null;
+            items: components["schemas"]["CrewMember"][] | null;
             /**
              * Format: int64
              * @description null on the last page
@@ -711,6 +829,14 @@ export interface components {
             next: number | null;
         };
         ListOutBody3: {
+            items: components["schemas"]["User"][] | null;
+            /**
+             * Format: int64
+             * @description null on the last page
+             */
+            next: number | null;
+        };
+        ListOutBody4: {
             /**
              * Format: int64
              * @description pass as ?after= for the next page; null = last page
@@ -1567,7 +1693,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ListOutBody3"];
+                    "application/json": components["schemas"]["ListOutBody4"];
                 };
             };
             /** @description Unauthorized */
@@ -3026,6 +3152,309 @@ export interface operations {
             };
         };
     };
+    "crew-list": {
+        parameters: {
+            query?: {
+                /** @description cursor (a user id) from the previous page's next */
+                after?: number;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ListOutBody2"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+        };
+    };
+    "crew-create": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CrewRecordCreate"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CrewMember"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Locked */
+            423: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+        };
+    };
+    "crew-get": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CrewMember"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+        };
+    };
+    "crew-update": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CrewRecordUpdate"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CrewMember"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Locked */
+            423: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+        };
+    };
     "users-list": {
         parameters: {
             query?: {
@@ -3045,7 +3474,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ListOutBody2"];
+                    "application/json": components["schemas"]["ListOutBody3"];
                 };
             };
             /** @description Unauthorized */

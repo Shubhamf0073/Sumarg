@@ -1,5 +1,6 @@
 import { createBrowserRouter, Navigate } from "react-router";
 import { CampusesPage } from "./pages/campuses";
+import { CrewPage } from "./pages/crew";
 import { FleetPage } from "./pages/fleet";
 import { Login } from "./pages/login";
 import { Placeholder } from "./pages/placeholder";
@@ -22,6 +23,7 @@ export const router = createBrowserRouter([
       { index: true, element: <Navigate to="/dashboard" replace /> },
       { path: "settings/campuses", element: <CampusesPage /> },
       { path: "fleet", element: <FleetPage /> },
+      { path: "fleet/crew", element: <CrewPage /> },
       { path: "settings/users", element: <UsersPage /> },
       ...NAV.filter((n) => !BUILT.has(n.to)).map((n) => ({
         path: n.to.slice(1),

@@ -312,6 +312,7 @@ CREATE TABLE crew (                               -- driver / attendant complian
     photo_file_id         bigint,
     status                text    NOT NULL DEFAULT 'active' CHECK (status IN ('active','on_leave','left')),
     created_at            timestamptz NOT NULL DEFAULT now(),
+    version               integer NOT NULL DEFAULT 1,           -- optimistic lock for portal edits (M1.5d)
     UNIQUE (tenant_id, id),
     UNIQUE (tenant_id, user_id),
     FOREIGN KEY (tenant_id, user_id) REFERENCES users (tenant_id, id),

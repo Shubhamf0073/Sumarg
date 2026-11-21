@@ -31,6 +31,14 @@ the campus row `FOR SHARE` and reads `is_active`, so it serialises with a deacti
 second sees the other). Vehicles are managed by `transport` (a campus user on their own campus only); a vehicle is
 never deleted — status `active` / `off_road` / `retired` (retired can be undone); document expiries (fitness,
 insurance, permit, PUC) are dates the portal flags as expired / due within 30 days (IST).
+Crew compliance records (`crew`, at most one per driver/attendant user) are managed by `transport`; the record is on
+its user's campus (a crew user with no campus is reached only by all-campus users). `kind` is the user's role and
+follows a driver ↔ attendant change in the same transaction; a driver needs a licence number and expiry (an
+attendant made a driver without one → 422 `licence_required`). Never deleted — status `active` / `on_leave` /
+`left`; the licence expiry is flagged like a vehicle document. The photo comes with file uploads (later).
+A crew user can exist with no record (a new login doesn't make one): the portal lists them as "no record". Nothing
+blocks such a driver yet — whether assigning to a route or starting a trip needs an active record with a
+valid licence is decided in M2.1/M3 (docs/09).
 Users (staff and crew) are managed by `settings` (owner, admin; a campus-scoped admin only on their campus).
 Rank owner > admin > transport_manager > driver/attendant: nobody makes or edits a user above their own role (so
 only an owner makes, edits or demotes an owner; an admin may manage admins — accepted: an admin who issues

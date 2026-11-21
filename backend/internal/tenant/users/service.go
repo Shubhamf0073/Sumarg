@@ -35,6 +35,8 @@ var (
 	errNoPIN = httpx.NewError(http.StatusConflict, "user_kind", "PINs are for active drivers and attendants.")
 	errValue = httpx.NewError(http.StatusUnprocessableEntity, "value_invalid",
 		"One of the values isn't accepted. Check the form and try again.")
+	errLicence = httpx.NewError(http.StatusUnprocessableEntity, "licence_required",
+		"A driver needs a licence number and expiry. Add them to the crew record (Fleet → Crew) first.")
 	errNoTx = errors.New("users: no request transaction")
 )
 
@@ -238,6 +240,16 @@ func updateUser(ctx context.Context, id int64, b UserUpdate) (*Issued, error) {
 	}
 	if err != nil {
 		return nil, dbError(err)
+	}
+	// Driver ↔ attendant: the crew record's kind follows (docs/05 §2); a driver needs a licence on it.
+	if isCrew(after.Role) && before.Role != after.Role {
+		if _, err := q.SyncCrewKind(ctx, after.Role, id); err != nil {
+			var pg *pgconn.PgError
+			if errors.As(err, &pg) && pg.Code == "23514" {
+				return nil, errLicence
+			}
+			return nil, fmt.Errorf("users: sync crew kind: %w", err)
+		}
 	}
 	out := &Issued{}
 	extra := map[string]any{}

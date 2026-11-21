@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { NavLink } from "react-router";
 import { useMe } from "../api/auth";
 import { useCampuses } from "../api/campuses";
 import {
@@ -50,6 +51,21 @@ function DocBadge({ date, today }: { date: string; today: string }) {
   return null;
 }
 
+/** Fleet → Vehicles | Crew. */
+export function FleetTabs() {
+  const cls = ({ isActive }: { isActive: boolean }) => (isActive ? "tab on" : "tab");
+  return (
+    <nav className="tabs mb12">
+      <NavLink to="/fleet" end className={cls}>
+        Vehicles
+      </NavLink>
+      <NavLink to="/fleet/crew" className={cls}>
+        Crew
+      </NavLink>
+    </nav>
+  );
+}
+
 /** `/fleet`: the school's buses with their document expiries. `transport` adds and edits (docs/05 §2). */
 export function FleetPage() {
   const me = useMe();
@@ -63,6 +79,7 @@ export function FleetPage() {
 
   return (
     <>
+      <FleetTabs />
       <div className="row" style={{ alignItems: "center", marginBottom: 16 }}>
         <h1 className="fs20 b">Vehicles</h1>
         <span className="sp" style={{ flex: 1 }} />

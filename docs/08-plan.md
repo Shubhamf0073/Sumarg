@@ -74,8 +74,9 @@ and its host tests, Expo app config.
   set-password link (`user_secret_links`, as M1.4b), crew a random 6-digit PIN shown once (`must_change_secret`);
   nobody grants a role above their own (admin can't make or edit an owner; transport managers can't manage users),
   nobody changes their own role/campus, the last active owner can't be deactivated; deactivate ends sessions
-- [ ] M1.5d Crew: driver/attendant compliance records (`crew`, licence required for drivers, expiries); portal
-  Fleet → Crew
+- [x] M1.5d Crew: driver/attendant compliance records (`crew`, licence required for drivers, expiries); portal
+  Fleet → Crew. Driver ↔ attendant on the user moves the record's kind (no licence → 422 `licence_required`);
+  blocking a driver with no record / an expired licence is open (docs/09 V15, M2.1/M3)
 - [ ] M1.5e Change own secret (M1.5c follow-up: a PIN shown to the admin stays in use until then):
   `POST /api/crew/me/pin` (current PIN + new 6-digit PIN, backoff as sign-in, clears `must_change_secret`, ends the
   user's other sessions) and a portal "change password" for staff; the driver app forces the change screen while

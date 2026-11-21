@@ -165,6 +165,7 @@ type Crew struct {
 	PhotoFileID      *int64
 	Status           string
 	CreatedAt        time.Time
+	Version          int32
 }
 
 type File struct {
