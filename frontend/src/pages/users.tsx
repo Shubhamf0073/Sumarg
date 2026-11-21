@@ -178,10 +178,7 @@ function SecretCard({ shown, onClose }: { shown: Shown; onClose: () => void }) {
           <p className="fs20 b">{shown.pin}</p>
         )}
         <p className="mut fs12 mt8">
-          Shown only now.{" "}
-          {shown.url
-            ? "Works once, for 72 hours."
-            : "They must change it after signing in to the driver app."}{" "}
+          Shown only now. {shown.url ? "Works once, for 72 hours. " : ""}
           Send it to the person directly, never to a group.
         </p>
         <button className="btn btn-outline mt8" type="button" onClick={onClose}>

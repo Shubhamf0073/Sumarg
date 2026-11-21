@@ -23,7 +23,7 @@ type Principal struct {
 	Role       string
 	CampusID   *int64 // campus-scoped staff; nil = all campuses
 	Name       string
-	// MustChangeSecret: the user still has the password/PIN an admin set (M1.5 adds the change screens).
+	// MustChangeSecret: the user still has the password/PIN an admin set (the change screens are M1.5e).
 	MustChangeSecret bool
 	// ReadOnly: Previa support view or a suspended school. The request transaction is READ ONLY.
 	ReadOnly   bool

@@ -76,6 +76,10 @@ and its host tests, Expo app config.
   nobody changes their own role/campus, the last active owner can't be deactivated; deactivate ends sessions
 - [ ] M1.5d Crew: driver/attendant compliance records (`crew`, licence required for drivers, expiries); portal
   Fleet → Crew
+- [ ] M1.5e Change own secret (M1.5c follow-up: a PIN shown to the admin stays in use until then):
+  `POST /api/crew/me/pin` (current PIN + new 6-digit PIN, backoff as sign-in, clears `must_change_secret`, ends the
+  user's other sessions) and a portal "change password" for staff; the driver app forces the change screen while
+  `must_change_secret` is set; then the portal's PIN card can say "they must change it"
 
 ### M2 — Routes, students, cards (2.5 d)
 - [ ] M2.1 Routes + stops map editor (portal), Routes API once on save → polyline + offsets **[review]**
