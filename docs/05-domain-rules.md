@@ -10,17 +10,23 @@
 
 ## 2. Roles and permissions
 
-| Permission | owner | admin | transport_manager | driver | attendant | parent |
+| Permission (code name) | owner | admin | transport_manager | driver | attendant | parent |
 |---|---|---|---|---|---|---|
-| School settings, users, package view | ✓ | ✓ | — | — | — | — |
-| Buses, routes, stops, students, cards, guardians | ✓ | ✓ | campus | — | — | — |
-| Live board, alerts, absences, requests | ✓ | ✓ | campus | — | — | — |
-| Own trips: start/end, inspection, manual mark, SOS, incidents | — | — | — | assigned | assigned | — |
-| Children's live bus, notifications, absence, requests | — | — | — | — | — | own children |
-| Reports, audit | ✓ | ✓ | campus | — | — | — |
+| School settings, campuses, users, package view (`settings`) | ✓ | ✓ | — | — | — | — |
+| Buses, routes, stops, students, cards, guardians (`transport`) | ✓ | ✓ | campus | — | — | — |
+| Live board, alerts, absences, requests (`live`) | ✓ | ✓ | campus | — | — | — |
+| Own trips: start/end, inspection, manual mark, SOS, incidents (`crew_trips`) | — | — | — | assigned | assigned | — |
+| Children's live bus, notifications, absence, requests (`children`) | — | — | — | — | — | own children |
+| Reports, audit (`reports`) | ✓ | ✓ | campus | — | — | — |
 
-Campus-scoped users see only their campus (`scope`). Parent access is always through `student_guardians`;
-any id outside the guardian's children → 404.
+The code names are what `internal/tenant/perms` checks and what `GET /api/me` returns in `permissions` (the portal
+hides menu items with it; the API is what enforces). A permission the role lacks → 403 `forbidden`.
+
+Campus-scoped users (`users.campus_id` set, whatever the role) see only their campus (`scope`): another campus's
+row → 404, as if it didn't exist. Campuses are listed for anyone with `settings` or `transport` (a campus user sees
+only their own); only an all-campus `settings` user adds or edits campuses. A campus is never deleted: it is
+deactivated, and only while no active user, vehicle, route or student is on it (409 `campus_in_use`).
+Parent access is always through `student_guardians`; any id outside the guardian's children → 404.
 
 ## 3. Attendance (boardings)
 - RFID tap → server recomputes direction: no open board on this trip → `board`; open board and ≥ `minRideS`

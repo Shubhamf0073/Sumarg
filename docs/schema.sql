@@ -253,6 +253,7 @@ CREATE TABLE campuses (
     geofence_m       integer NOT NULL DEFAULT 150 CHECK (geofence_m BETWEEN 30 AND 1000),
     is_active        boolean NOT NULL DEFAULT true,
     created_at       timestamptz NOT NULL DEFAULT now(),
+    version          integer NOT NULL DEFAULT 1,           -- optimistic lock for portal edits (M1.5a)
     UNIQUE (tenant_id, id),
     UNIQUE (tenant_id, code)
 );

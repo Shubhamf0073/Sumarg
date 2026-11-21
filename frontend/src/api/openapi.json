@@ -67,6 +67,124 @@
         ],
         "type": "object"
       },
+      "Campus": {
+        "additionalProperties": false,
+        "properties": {
+          "address": {
+            "maxLength": 500,
+            "type": "string"
+          },
+          "code": {
+            "description": "short code used in the onboarding CSVs",
+            "pattern": "^[A-Z0-9]{2,8}$",
+            "type": "string"
+          },
+          "created_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "geofence_m": {
+            "description": "arrival radius in metres",
+            "format": "int32",
+            "maximum": 1000,
+            "minimum": 30,
+            "type": "integer"
+          },
+          "id": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "is_active": {
+            "type": "boolean"
+          },
+          "lat": {
+            "format": "double",
+            "maximum": 90,
+            "minimum": -90,
+            "type": "number"
+          },
+          "lon": {
+            "format": "double",
+            "maximum": 180,
+            "minimum": -180,
+            "type": "number"
+          },
+          "name": {
+            "description": "not blank",
+            "maxLength": 120,
+            "minLength": 1,
+            "pattern": "\\S",
+            "type": "string"
+          },
+          "version": {
+            "description": "send it back on PATCH",
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "is_active",
+          "version",
+          "created_at",
+          "code",
+          "name",
+          "address",
+          "lat",
+          "lon",
+          "geofence_m"
+        ],
+        "type": "object"
+      },
+      "CampusFields": {
+        "additionalProperties": false,
+        "properties": {
+          "address": {
+            "maxLength": 500,
+            "type": "string"
+          },
+          "code": {
+            "description": "short code used in the onboarding CSVs",
+            "pattern": "^[A-Z0-9]{2,8}$",
+            "type": "string"
+          },
+          "geofence_m": {
+            "description": "arrival radius in metres",
+            "format": "int32",
+            "maximum": 1000,
+            "minimum": 30,
+            "type": "integer"
+          },
+          "lat": {
+            "format": "double",
+            "maximum": 90,
+            "minimum": -90,
+            "type": "number"
+          },
+          "lon": {
+            "format": "double",
+            "maximum": 180,
+            "minimum": -180,
+            "type": "number"
+          },
+          "name": {
+            "description": "not blank",
+            "maxLength": 120,
+            "minLength": 1,
+            "pattern": "\\S",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "name",
+          "address",
+          "lat",
+          "lon",
+          "geofence_m"
+        ],
+        "type": "object"
+      },
       "CampusIn": {
         "additionalProperties": false,
         "properties": {
@@ -149,6 +267,65 @@
           "lon",
           "geofence_m",
           "is_active"
+        ],
+        "type": "object"
+      },
+      "CampusUpdate": {
+        "additionalProperties": false,
+        "properties": {
+          "address": {
+            "maxLength": 500,
+            "type": "string"
+          },
+          "code": {
+            "description": "short code used in the onboarding CSVs",
+            "pattern": "^[A-Z0-9]{2,8}$",
+            "type": "string"
+          },
+          "geofence_m": {
+            "description": "arrival radius in metres",
+            "format": "int32",
+            "maximum": 1000,
+            "minimum": 30,
+            "type": "integer"
+          },
+          "is_active": {
+            "type": "boolean"
+          },
+          "lat": {
+            "format": "double",
+            "maximum": 90,
+            "minimum": -90,
+            "type": "number"
+          },
+          "lon": {
+            "format": "double",
+            "maximum": 180,
+            "minimum": -180,
+            "type": "number"
+          },
+          "name": {
+            "description": "not blank",
+            "maxLength": 120,
+            "minLength": 1,
+            "pattern": "\\S",
+            "type": "string"
+          },
+          "version": {
+            "format": "int32",
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "version",
+          "is_active",
+          "code",
+          "name",
+          "address",
+          "lat",
+          "lon",
+          "geofence_m"
         ],
         "type": "object"
       },
@@ -304,6 +481,33 @@
       "ListOutBody": {
         "additionalProperties": false,
         "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/Campus"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "next": {
+            "description": "null on the last page",
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "items",
+          "next"
+        ],
+        "type": "object"
+      },
+      "ListOutBody1": {
+        "additionalProperties": false,
+        "properties": {
           "next": {
             "description": "pass as ?after= for the next page; null = last page",
             "format": "int64",
@@ -380,6 +584,16 @@
             "$ref": "#/components/schemas/GuardianBody",
             "description": "parent"
           },
+          "permissions": {
+            "description": "docs/05 §2 code names; a UI hint, the API enforces them",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
           "read_only": {
             "description": "suspended school or Previa support view: writes are refused",
             "type": "boolean"
@@ -395,7 +609,8 @@
         "required": [
           "client",
           "school",
-          "read_only"
+          "read_only",
+          "permissions"
         ],
         "type": "object"
       },
@@ -625,6 +840,16 @@
             "$ref": "#/components/schemas/GuardianBody",
             "description": "parent"
           },
+          "permissions": {
+            "description": "docs/05 §2 code names; a UI hint, the API enforces them",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
           "read_only": {
             "description": "suspended school or Previa support view: writes are refused",
             "type": "boolean"
@@ -645,7 +870,8 @@
           "token",
           "client",
           "school",
-          "read_only"
+          "read_only",
+          "permissions"
         ],
         "type": "object"
       },
@@ -1795,7 +2021,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ListOutBody"
+                  "$ref": "#/components/schemas/ListOutBody1"
                 }
               }
             },
@@ -3290,6 +3516,356 @@
         "summary": "Who is signed in (decides the app's tab set and the portal's menu)",
         "tags": [
           "auth"
+        ]
+      }
+    },
+    "/api/school/campuses": {
+      "get": {
+        "operationId": "campuses-list",
+        "parameters": [
+          {
+            "description": "cursor from the previous page's next",
+            "explode": false,
+            "in": "query",
+            "name": "after",
+            "schema": {
+              "description": "cursor from the previous page's next",
+              "format": "int64",
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          {
+            "explode": false,
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "default": 50,
+              "format": "int32",
+              "maximum": 200,
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ListOutBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Campuses of the school (a campus-scoped user gets only their own), paged by id",
+        "tags": [
+          "school"
+        ]
+      },
+      "post": {
+        "operationId": "campuses-create",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CampusFields"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Campus"
+                }
+              }
+            },
+            "description": "Created"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Add a campus (all-campus owner/admin)",
+        "tags": [
+          "school"
+        ]
+      }
+    },
+    "/api/school/campuses/{id}": {
+      "get": {
+        "operationId": "campuses-get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Campus"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "One campus",
+        "tags": [
+          "school"
+        ]
+      },
+      "patch": {
+        "operationId": "campuses-update",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CampusUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Campus"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Edit or deactivate a campus (all-campus owner/admin), conditional on version",
+        "tags": [
+          "school"
         ]
       }
     }

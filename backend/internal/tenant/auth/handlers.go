@@ -96,15 +96,16 @@ type schoolBody struct {
 }
 
 type MeBody struct {
-	Client   string        `json:"client" enum:"web,driver_app,parent_app"`
-	User     *userBody     `json:"user,omitempty" doc:"school staff or crew"`
-	Guardian *guardianBody `json:"guardian,omitempty" doc:"parent"`
-	School   schoolBody    `json:"school"`
-	ReadOnly bool          `json:"read_only" doc:"suspended school or Previa support view: writes are refused"`
+	Client      string        `json:"client" enum:"web,driver_app,parent_app"`
+	User        *userBody     `json:"user,omitempty" doc:"school staff or crew"`
+	Guardian    *guardianBody `json:"guardian,omitempty" doc:"parent"`
+	School      schoolBody    `json:"school"`
+	ReadOnly    bool          `json:"read_only" doc:"suspended school or Previa support view: writes are refused"`
+	Permissions []string      `json:"permissions" doc:"docs/05 §2 code names; a UI hint, the API enforces them"`
 }
 
 func meFrom(p *Principal) MeBody {
-	b := MeBody{Client: p.Client, ReadOnly: p.ReadOnly,
+	b := MeBody{Client: p.Client, ReadOnly: p.ReadOnly, Permissions: p.Permissions(),
 		School: schoolBody{ID: p.TenantID, Code: p.TenantCode, Name: p.TenantName}}
 	if p.GuardianID != 0 {
 		b.Guardian = &guardianBody{ID: p.GuardianID, Name: p.Name}

@@ -1,7 +1,8 @@
-import { type FormEvent, type ReactNode, useState } from "react";
+import { type FormEvent, useState } from "react";
 import { Link } from "react-router";
 import { useCreateSchool, type WizardBody } from "../api/schools";
 import { rupees } from "../lib/money";
+import { Field } from "../shell/field";
 import { OneTimeLink } from "./schools";
 
 type Campus = WizardBody["campuses"] extends (infer C)[] | null ? C : never;
@@ -48,16 +49,6 @@ const initial: WizardBody = {
     price_includes_gst: true,
   },
 };
-
-function Field({ label, children }: { label: string; children: ReactNode }) {
-  return (
-    // biome-ignore lint/a11y/noLabelWithoutControl: the control is passed in as children
-    <label style={{ display: "grid", gap: 4 }}>
-      <span className="mut">{label}</span>
-      {children}
-    </label>
-  );
-}
 
 const grid = {
   display: "grid",

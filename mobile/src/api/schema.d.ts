@@ -380,6 +380,42 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/school/campuses": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Campuses of the school (a campus-scoped user gets only their own), paged by id */
+        get: operations["campuses-list"];
+        put?: never;
+        /** Add a campus (all-campus owner/admin) */
+        post: operations["campuses-create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/school/campuses/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** One campus */
+        get: operations["campuses-get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Edit or deactivate a campus (all-campus owner/admin), conditional on version */
+        patch: operations["campuses-update"];
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -404,6 +440,48 @@ export interface components {
             name: string;
             /** @enum {string} */
             role: "superadmin" | "support" | "billing" | "installer";
+        };
+        Campus: {
+            address: string;
+            /** @description short code used in the onboarding CSVs */
+            code: string;
+            /** Format: date-time */
+            created_at: string;
+            /**
+             * Format: int32
+             * @description arrival radius in metres
+             */
+            geofence_m: number;
+            /** Format: int64 */
+            id: number;
+            is_active: boolean;
+            /** Format: double */
+            lat: number;
+            /** Format: double */
+            lon: number;
+            /** @description not blank */
+            name: string;
+            /**
+             * Format: int32
+             * @description send it back on PATCH
+             */
+            version: number;
+        };
+        CampusFields: {
+            address: string;
+            /** @description short code used in the onboarding CSVs */
+            code: string;
+            /**
+             * Format: int32
+             * @description arrival radius in metres
+             */
+            geofence_m: number;
+            /** Format: double */
+            lat: number;
+            /** Format: double */
+            lon: number;
+            /** @description not blank */
+            name: string;
         };
         CampusIn: {
             address: string;
@@ -431,6 +509,25 @@ export interface components {
             /** Format: double */
             lon: number;
             name: string;
+        };
+        CampusUpdate: {
+            address: string;
+            /** @description short code used in the onboarding CSVs */
+            code: string;
+            /**
+             * Format: int32
+             * @description arrival radius in metres
+             */
+            geofence_m: number;
+            is_active: boolean;
+            /** Format: double */
+            lat: number;
+            /** Format: double */
+            lon: number;
+            /** @description not blank */
+            name: string;
+            /** Format: int32 */
+            version: number;
         };
         CreateBody: {
             campuses: components["schemas"]["CampusIn"][] | null;
@@ -473,6 +570,14 @@ export interface components {
             user_id: number;
         };
         ListOutBody: {
+            items: components["schemas"]["Campus"][] | null;
+            /**
+             * Format: int64
+             * @description null on the last page
+             */
+            next: number | null;
+        };
+        ListOutBody1: {
             /**
              * Format: int64
              * @description pass as ?after= for the next page; null = last page
@@ -495,6 +600,8 @@ export interface components {
             client: "web" | "driver_app" | "parent_app";
             /** @description parent */
             guardian?: components["schemas"]["GuardianBody"];
+            /** @description docs/05 §2 code names; a UI hint, the API enforces them */
+            permissions: string[] | null;
             /** @description suspended school or Previa support view: writes are refused */
             read_only: boolean;
             school: components["schemas"]["SchoolBody"];
@@ -578,6 +685,8 @@ export interface components {
             client: "web" | "driver_app" | "parent_app";
             /** @description parent */
             guardian?: components["schemas"]["GuardianBody"];
+            /** @description docs/05 §2 code names; a UI hint, the API enforces them */
+            permissions: string[] | null;
             /** @description suspended school or Previa support view: writes are refused */
             read_only: boolean;
             school: components["schemas"]["SchoolBody"];
@@ -1178,7 +1287,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ListOutBody"];
+                    "application/json": components["schemas"]["ListOutBody1"];
                 };
             };
             /** @description Unauthorized */
@@ -2343,6 +2452,282 @@ export interface operations {
             };
             /** @description Unauthorized */
             401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+        };
+    };
+    "campuses-list": {
+        parameters: {
+            query?: {
+                /** @description cursor from the previous page's next */
+                after?: number;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ListOutBody"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+        };
+    };
+    "campuses-create": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CampusFields"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Campus"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+        };
+    };
+    "campuses-get": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Campus"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+        };
+    };
+    "campuses-update": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CampusUpdate"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Campus"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
                 headers: {
                     [name: string]: unknown;
                 };

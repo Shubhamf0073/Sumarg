@@ -149,6 +149,7 @@ type Campuse struct {
 	GeofenceM int32
 	IsActive  bool
 	CreatedAt time.Time
+	Version   int32
 }
 
 type Crew struct {

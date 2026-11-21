@@ -7,6 +7,7 @@ import (
 	"crypto/rand"
 	"encoding/json"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -27,6 +28,7 @@ import (
 	"github.com/Shubhamf0073/previa-school-fleet/backend/platform/config"
 	"github.com/Shubhamf0073/previa-school-fleet/backend/platform/db"
 	"github.com/Shubhamf0073/previa-school-fleet/backend/platform/db/platformdb"
+	"github.com/Shubhamf0073/previa-school-fleet/backend/platform/httpx"
 )
 
 const (
@@ -103,6 +105,7 @@ func newAuthEnv(t *testing.T) (*authEnv, school, school) {
 
 	keys := testOTPKeys(t)
 	r := chi.NewRouter()
+	r.Use(httpx.Middleware(slog.New(slog.DiscardHandler))...) // request id, timeout, panic recovery, as in main
 	fake := clock.NewFake(time.Date(2026, 11, 21, 8, 0, 0, 0, time.UTC))
 	device, err := auth.NewDeviceKeys(strings.Repeat("cd", 32), fake)
 	if err != nil {
@@ -244,6 +247,22 @@ func meWithBearer(tok, install string) call {
 		h[auth.InstallHeader] = install
 	}
 	return call{method: http.MethodGet, path: auth.PathMe, headers: h}
+}
+
+// withoutRequestID is the response body minus its request_id (unique per request), for comparing error bodies.
+func withoutRequestID(t *testing.T, r resp) string {
+	t.Helper()
+	b := map[string]any{}
+	for k, v := range r.body {
+		if k != "request_id" {
+			b[k] = v
+		}
+	}
+	out, err := json.Marshal(b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(out)
 }
 
 func wantCode(t *testing.T, what string, r resp, code int, errCode string) {

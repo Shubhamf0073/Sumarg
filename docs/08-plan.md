@@ -58,7 +58,23 @@ and its host tests, Expo app config.
   a school's only owner is never locked out
 - [x] M1.4e Billing in /admin: school status changes (conditional on `from_status`, allowed transitions) and package
   edits (billing role, audited)
-- [ ] M1.5 School setup screens: campuses, vehicles, crew, users
+- [x] M1.5a School setup base + campuses **[review]** — `internal/tenant/perms` (docs/05 §2 code names, campus
+  scope → 404), `internal/tenant/audit.Record` (audit_log in the request tx; client IP on the principal),
+  `permissions` in `/api/me`; `/school/campuses` list/get/create/patch (`campuses.version`, 00008; deactivate only
+  when nothing active is on it); portal Settings → Campuses
+- [ ] M1.5a1 Review minors (M1.5a): integration tests that a suspended school's (read-only) portal session gets
+  campus writes refused cleanly (status/code, not a 500), and that a parent session's `/api/me` `permissions` is
+  only `children` and `/school/*` → 403
+- [ ] M1.5b Vehicles: `/school/vehicles` list/get/create/patch (campus-scoped `transport`, version lock, document
+  expiries, status active/off_road/retired); portal Fleet → Vehicles. M1.5b/c and M2 (vehicles, users, routes,
+  students): refuse to attach a row to an inactive campus — the M1.5a deactivation check can't see an insert racing
+  it on another connection (M1.5a review)
+- [ ] M1.5c School users **[review]** — `/school/users`: portal roles get an unusable password + one-time
+  set-password link (`user_secret_links`, as M1.4b), crew a random 6-digit PIN shown once (`must_change_secret`);
+  nobody grants a role above their own (admin can't make or edit an owner; transport managers can't manage users),
+  nobody changes their own role/campus, the last active owner can't be deactivated; deactivate ends sessions
+- [ ] M1.5d Crew: driver/attendant compliance records (`crew`, licence required for drivers, expiries); portal
+  Fleet → Crew
 
 ### M2 — Routes, students, cards (2.5 d)
 - [ ] M2.1 Routes + stops map editor (portal), Routes API once on save → polyline + offsets **[review]**

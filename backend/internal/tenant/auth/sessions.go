@@ -78,6 +78,7 @@ func (d Deps) Resolve(r *http.Request) (db.Resolved, error) {
 	if err != nil {
 		return db.Resolved{}, err
 	}
+	p.IP = httpx.ClientIP(r.RemoteAddr, r.Header.Get("X-Forwarded-For"), d.TrustedProxies)
 	return db.Resolved{TenantID: p.TenantID, ReadOnly: p.ReadOnly, Ctx: withPrincipal(r.Context(), p)}, nil
 }
 

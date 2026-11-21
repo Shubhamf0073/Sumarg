@@ -1,6 +1,9 @@
 package auth
 
-import "context"
+import (
+	"context"
+	"net/netip"
+)
 
 // Clients (sessions.client).
 const (
@@ -26,6 +29,9 @@ type Principal struct {
 	ReadOnly   bool
 	TenantCode string
 	TenantName string
+	// IP is this request's client address (X-Forwarded-For only from the Nginx hop), for the audit log. It comes
+	// from the connection, not the session; nil if it couldn't be read.
+	IP *netip.Addr
 }
 
 type principalKey struct{}

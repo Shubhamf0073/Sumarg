@@ -210,7 +210,7 @@ func TestOTPNoOracle(t *testing.T) {
 	} {
 		r := e.do(t, c)
 		wantCode(t, name, r, http.StatusUnauthorized, "bad_credentials")
-		bodies[r.raw] = name
+		bodies[withoutRequestID(t, r)] = name
 	}
 	if len(bodies) != 1 {
 		t.Fatalf("401 bodies differ: %v", bodies)

@@ -1,5 +1,6 @@
 import { Navigate, NavLink, Outlet, useNavigate } from "react-router";
 import { SignedOut, useLogout, useMe } from "../api/auth";
+import { can } from "../lib/perms";
 import type { NavItem } from "./nav";
 
 export function Shell({ items, brand }: { items: NavItem[]; brand: string }) {
@@ -16,6 +17,8 @@ export function Shell({ items, brand }: { items: NavItem[]; brand: string }) {
     );
   }
   if (!me.data) return null;
+  const perms = new Set(me.data.permissions ?? []);
+  const shown = items.filter((n) => !n.perms || n.perms.some((p) => can(perms, p)));
 
   return (
     <div className="dk">
@@ -26,7 +29,7 @@ export function Shell({ items, brand }: { items: NavItem[]; brand: string }) {
             <div className="t2">Sumarg</div>
           </div>
         </div>
-        {items.map((n) => (
+        {shown.map((n) => (
           <NavLink
             key={n.to}
             to={n.to}

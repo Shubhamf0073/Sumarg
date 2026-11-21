@@ -1,4 +1,5 @@
 import { createBrowserRouter, Navigate } from "react-router";
+import { CampusesPage } from "./pages/campuses";
 import { Login } from "./pages/login";
 import { Placeholder } from "./pages/placeholder";
 import { SetPassword } from "./pages/set-password";
@@ -14,7 +15,8 @@ export const router = createBrowserRouter([
     element: <Shell items={NAV} brand="School Transport" />,
     children: [
       { index: true, element: <Navigate to="/dashboard" replace /> },
-      ...NAV.map((n) => ({
+      { path: "settings/campuses", element: <CampusesPage /> },
+      ...NAV.filter((n) => n.to !== "/settings/campuses").map((n) => ({
         path: n.to.slice(1),
         element: <Placeholder title={n.label} />,
       })),

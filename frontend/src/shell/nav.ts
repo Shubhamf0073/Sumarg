@@ -1,6 +1,7 @@
-export type NavItem = { to: string; label: string };
+/** A menu item. `perms`: shown if the user holds any of them (docs/05 §2 code names); a UI hint, the API enforces. */
+export type NavItem = { to: string; label: string; perms?: string[] };
 
-/** Placeholder school nav; real screens arrive with /ui-port tasks. */
+/** School nav; screens not yet built show a placeholder. */
 export const NAV: NavItem[] = [
   { to: "/dashboard", label: "Dashboard" },
   { to: "/live", label: "Live" },
@@ -8,4 +9,5 @@ export const NAV: NavItem[] = [
   { to: "/students", label: "Students" },
   { to: "/fleet", label: "Fleet" },
   { to: "/reports", label: "Reports" },
+  { to: "/settings/campuses", label: "Campuses", perms: ["settings", "transport"] },
 ];
