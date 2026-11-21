@@ -139,6 +139,23 @@ func (q *Queries) ListCampuses(ctx context.Context, after int64, scope *int64, l
 	return items, nil
 }
 
+const lockCampusActive = `-- name: LockCampusActive :one
+SELECT is_active
+FROM campuses
+WHERE id = $1
+FOR SHARE
+`
+
+// Before a row is put on a campus (vehicles, users, routes, students): FOR SHARE conflicts with UpdateCampus's row
+// lock, so a deactivation racing the write either waits and then sees the new row in CampusInUse, or commits first
+// and this reads is_active = false. No row = not this school's campus.
+func (q *Queries) LockCampusActive(ctx context.Context, id int64) (bool, error) {
+	row := q.db.QueryRow(ctx, lockCampusActive, id)
+	var is_active bool
+	err := row.Scan(&is_active)
+	return is_active, err
+}
+
 const updateCampus = `-- name: UpdateCampus :one
 UPDATE campuses
 SET code = $1, name = $2, address = $3, lat = $4, lon = $5, geofence_m = $6,

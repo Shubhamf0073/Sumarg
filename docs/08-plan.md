@@ -66,7 +66,7 @@ and its host tests, Expo app config.
   campus writes refused cleanly (status/code, not a 500), and that a parent session's `/api/me` `permissions` is
   only `children` and `/school/*` → 403 — `auth.RequireWrite` → 423 `tenant_read_only` before any query (was a
   500 from the READ ONLY tx); M1.5b–d write services use it
-- [ ] M1.5b Vehicles: `/school/vehicles` list/get/create/patch (campus-scoped `transport`, version lock, document
+- [x] M1.5b Vehicles: `/school/vehicles` list/get/create/patch (campus-scoped `transport`, version lock, document
   expiries, status active/off_road/retired); portal Fleet → Vehicles. M1.5b/c and M2 (vehicles, users, routes,
   students): refuse to attach a row to an inactive campus — the M1.5a deactivation check can't see an insert racing
   it on another connection (M1.5a review)

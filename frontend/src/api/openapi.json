@@ -508,6 +508,33 @@
       "ListOutBody1": {
         "additionalProperties": false,
         "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/Vehicle"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "next": {
+            "description": "null on the last page",
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "items",
+          "next"
+        ],
+        "type": "object"
+      },
+      "ListOutBody2": {
+        "additionalProperties": false,
+        "properties": {
           "next": {
             "description": "pass as ?after= for the next page; null = last page",
             "format": "int64",
@@ -1465,6 +1492,277 @@
           "must_change_secret"
         ],
         "type": "object"
+      },
+      "Vehicle": {
+        "additionalProperties": false,
+        "properties": {
+          "campus_id": {
+            "format": "int64",
+            "minimum": 1,
+            "type": "integer"
+          },
+          "contractor_name": {
+            "description": "required for a contractor's bus",
+            "maxLength": 120,
+            "type": "string"
+          },
+          "created_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "fitness_expiry": {
+            "format": "date",
+            "type": "string"
+          },
+          "id": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "insurance_expiry": {
+            "format": "date",
+            "type": "string"
+          },
+          "label": {
+            "description": "\"Bus 12\"; not blank",
+            "maxLength": 60,
+            "minLength": 1,
+            "pattern": "\\S",
+            "type": "string"
+          },
+          "make_model": {
+            "maxLength": 120,
+            "type": "string"
+          },
+          "ownership": {
+            "enum": [
+              "school",
+              "contractor"
+            ],
+            "type": "string"
+          },
+          "permit_expiry": {
+            "format": "date",
+            "type": "string"
+          },
+          "puc_expiry": {
+            "format": "date",
+            "type": "string"
+          },
+          "reg_no": {
+            "description": "e.g. GJ01AB1234, no spaces",
+            "pattern": "^[A-Z]{2}[0-9]{1,2}[A-Z]{0,3}[0-9]{1,4}$",
+            "type": "string"
+          },
+          "seats": {
+            "format": "int32",
+            "maximum": 80,
+            "minimum": 4,
+            "type": "integer"
+          },
+          "status": {
+            "enum": [
+              "active",
+              "off_road",
+              "retired"
+            ],
+            "type": "string"
+          },
+          "version": {
+            "description": "send it back on PATCH",
+            "format": "int32",
+            "type": "integer"
+          },
+          "vltd_vendor": {
+            "description": "the bus's AIS-140 tracker, if known",
+            "maxLength": 120,
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "version",
+          "created_at",
+          "campus_id",
+          "reg_no",
+          "label",
+          "make_model",
+          "seats",
+          "ownership",
+          "status"
+        ],
+        "type": "object"
+      },
+      "VehicleFields": {
+        "additionalProperties": false,
+        "properties": {
+          "campus_id": {
+            "format": "int64",
+            "minimum": 1,
+            "type": "integer"
+          },
+          "contractor_name": {
+            "description": "required for a contractor's bus",
+            "maxLength": 120,
+            "type": "string"
+          },
+          "fitness_expiry": {
+            "format": "date",
+            "type": "string"
+          },
+          "insurance_expiry": {
+            "format": "date",
+            "type": "string"
+          },
+          "label": {
+            "description": "\"Bus 12\"; not blank",
+            "maxLength": 60,
+            "minLength": 1,
+            "pattern": "\\S",
+            "type": "string"
+          },
+          "make_model": {
+            "maxLength": 120,
+            "type": "string"
+          },
+          "ownership": {
+            "enum": [
+              "school",
+              "contractor"
+            ],
+            "type": "string"
+          },
+          "permit_expiry": {
+            "format": "date",
+            "type": "string"
+          },
+          "puc_expiry": {
+            "format": "date",
+            "type": "string"
+          },
+          "reg_no": {
+            "description": "e.g. GJ01AB1234, no spaces",
+            "pattern": "^[A-Z]{2}[0-9]{1,2}[A-Z]{0,3}[0-9]{1,4}$",
+            "type": "string"
+          },
+          "seats": {
+            "format": "int32",
+            "maximum": 80,
+            "minimum": 4,
+            "type": "integer"
+          },
+          "status": {
+            "enum": [
+              "active",
+              "off_road",
+              "retired"
+            ],
+            "type": "string"
+          },
+          "vltd_vendor": {
+            "description": "the bus's AIS-140 tracker, if known",
+            "maxLength": 120,
+            "type": "string"
+          }
+        },
+        "required": [
+          "campus_id",
+          "reg_no",
+          "label",
+          "make_model",
+          "seats",
+          "ownership",
+          "status"
+        ],
+        "type": "object"
+      },
+      "VehicleUpdate": {
+        "additionalProperties": false,
+        "properties": {
+          "campus_id": {
+            "format": "int64",
+            "minimum": 1,
+            "type": "integer"
+          },
+          "contractor_name": {
+            "description": "required for a contractor's bus",
+            "maxLength": 120,
+            "type": "string"
+          },
+          "fitness_expiry": {
+            "format": "date",
+            "type": "string"
+          },
+          "insurance_expiry": {
+            "format": "date",
+            "type": "string"
+          },
+          "label": {
+            "description": "\"Bus 12\"; not blank",
+            "maxLength": 60,
+            "minLength": 1,
+            "pattern": "\\S",
+            "type": "string"
+          },
+          "make_model": {
+            "maxLength": 120,
+            "type": "string"
+          },
+          "ownership": {
+            "enum": [
+              "school",
+              "contractor"
+            ],
+            "type": "string"
+          },
+          "permit_expiry": {
+            "format": "date",
+            "type": "string"
+          },
+          "puc_expiry": {
+            "format": "date",
+            "type": "string"
+          },
+          "reg_no": {
+            "description": "e.g. GJ01AB1234, no spaces",
+            "pattern": "^[A-Z]{2}[0-9]{1,2}[A-Z]{0,3}[0-9]{1,4}$",
+            "type": "string"
+          },
+          "seats": {
+            "format": "int32",
+            "maximum": 80,
+            "minimum": 4,
+            "type": "integer"
+          },
+          "status": {
+            "enum": [
+              "active",
+              "off_road",
+              "retired"
+            ],
+            "type": "string"
+          },
+          "version": {
+            "format": "int32",
+            "minimum": 1,
+            "type": "integer"
+          },
+          "vltd_vendor": {
+            "description": "the bus's AIS-140 tracker, if known",
+            "maxLength": 120,
+            "type": "string"
+          }
+        },
+        "required": [
+          "version",
+          "campus_id",
+          "reg_no",
+          "label",
+          "make_model",
+          "seats",
+          "ownership",
+          "status"
+        ],
+        "type": "object"
       }
     }
   },
@@ -2021,7 +2319,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ListOutBody1"
+                  "$ref": "#/components/schemas/ListOutBody2"
                 }
               }
             },
@@ -3864,6 +4162,386 @@
           }
         },
         "summary": "Edit or deactivate a campus (all-campus owner/admin), conditional on version",
+        "tags": [
+          "school"
+        ]
+      }
+    },
+    "/api/school/vehicles": {
+      "get": {
+        "operationId": "vehicles-list",
+        "parameters": [
+          {
+            "description": "cursor from the previous page's next",
+            "explode": false,
+            "in": "query",
+            "name": "after",
+            "schema": {
+              "description": "cursor from the previous page's next",
+              "format": "int64",
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          {
+            "explode": false,
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "default": 50,
+              "format": "int32",
+              "maximum": 200,
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ListOutBody1"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Vehicles of the school (a campus-scoped user gets only their campus's), paged by id",
+        "tags": [
+          "school"
+        ]
+      },
+      "post": {
+        "operationId": "vehicles-create",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VehicleFields"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Vehicle"
+                }
+              }
+            },
+            "description": "Created"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "423": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Locked"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Add a vehicle (transport; a campus user on their own campus)",
+        "tags": [
+          "school"
+        ]
+      }
+    },
+    "/api/school/vehicles/{id}": {
+      "get": {
+        "operationId": "vehicles-get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Vehicle"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "One vehicle",
+        "tags": [
+          "school"
+        ]
+      },
+      "patch": {
+        "operationId": "vehicles-update",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VehicleUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Vehicle"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "423": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Locked"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Edit a vehicle (transport), conditional on version",
         "tags": [
           "school"
         ]

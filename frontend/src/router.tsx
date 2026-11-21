@@ -1,10 +1,14 @@
 import { createBrowserRouter, Navigate } from "react-router";
 import { CampusesPage } from "./pages/campuses";
+import { FleetPage } from "./pages/fleet";
 import { Login } from "./pages/login";
 import { Placeholder } from "./pages/placeholder";
 import { SetPassword } from "./pages/set-password";
 import { NAV } from "./shell/nav";
 import { Shell } from "./shell/shell";
+
+/** Screens with their own page; the rest of NAV shows a placeholder. */
+const BUILT = new Set(["/settings/campuses", "/fleet"]);
 
 /** School portal at `/`, Previa superadmin at `/admin` (lazy chunk, own shell). */
 export const router = createBrowserRouter([
@@ -16,7 +20,8 @@ export const router = createBrowserRouter([
     children: [
       { index: true, element: <Navigate to="/dashboard" replace /> },
       { path: "settings/campuses", element: <CampusesPage /> },
-      ...NAV.filter((n) => n.to !== "/settings/campuses").map((n) => ({
+      { path: "fleet", element: <FleetPage /> },
+      ...NAV.filter((n) => !BUILT.has(n.to)).map((n) => ({
         path: n.to.slice(1),
         element: <Placeholder title={n.label} />,
       })),

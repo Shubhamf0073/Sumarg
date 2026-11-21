@@ -38,3 +38,12 @@ SELECT EXISTS (SELECT 1 FROM users    WHERE campus_id = @campus_id::bigint AND i
     OR EXISTS (SELECT 1 FROM vehicles WHERE campus_id = @campus_id::bigint AND status = 'active')
     OR EXISTS (SELECT 1 FROM routes   WHERE campus_id = @campus_id::bigint AND is_active)
     OR EXISTS (SELECT 1 FROM students WHERE campus_id = @campus_id::bigint AND status = 'active') AS in_use;
+
+-- name: LockCampusActive :one
+-- Before a row is put on a campus (vehicles, users, routes, students): FOR SHARE conflicts with UpdateCampus's row
+-- lock, so a deactivation racing the write either waits and then sees the new row in CampusInUse, or commits first
+-- and this reads is_active = false. No row = not this school's campus.
+SELECT is_active
+FROM campuses
+WHERE id = @id
+FOR SHARE;

@@ -416,6 +416,42 @@ export interface paths {
         patch: operations["campuses-update"];
         trace?: never;
     };
+    "/api/school/vehicles": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Vehicles of the school (a campus-scoped user gets only their campus's), paged by id */
+        get: operations["vehicles-list"];
+        put?: never;
+        /** Add a vehicle (transport; a campus user on their own campus) */
+        post: operations["vehicles-create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/school/vehicles/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** One vehicle */
+        get: operations["vehicles-get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Edit a vehicle (transport), conditional on version */
+        patch: operations["vehicles-update"];
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -578,6 +614,14 @@ export interface components {
             next: number | null;
         };
         ListOutBody1: {
+            items: components["schemas"]["Vehicle"][] | null;
+            /**
+             * Format: int64
+             * @description null on the last page
+             */
+            next: number | null;
+        };
+        ListOutBody2: {
             /**
              * Format: int64
              * @description pass as ?after= for the next page; null = last page
@@ -866,6 +910,98 @@ export interface components {
             name: string;
             /** @enum {string} */
             role: "owner" | "admin" | "transport_manager" | "driver" | "attendant";
+        };
+        Vehicle: {
+            /** Format: int64 */
+            campus_id: number;
+            /** @description required for a contractor's bus */
+            contractor_name?: string;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date */
+            fitness_expiry?: string;
+            /** Format: int64 */
+            id: number;
+            /** Format: date */
+            insurance_expiry?: string;
+            /** @description "Bus 12"; not blank */
+            label: string;
+            make_model: string;
+            /** @enum {string} */
+            ownership: "school" | "contractor";
+            /** Format: date */
+            permit_expiry?: string;
+            /** Format: date */
+            puc_expiry?: string;
+            /** @description e.g. GJ01AB1234, no spaces */
+            reg_no: string;
+            /** Format: int32 */
+            seats: number;
+            /** @enum {string} */
+            status: "active" | "off_road" | "retired";
+            /**
+             * Format: int32
+             * @description send it back on PATCH
+             */
+            version: number;
+            /** @description the bus's AIS-140 tracker, if known */
+            vltd_vendor?: string;
+        };
+        VehicleFields: {
+            /** Format: int64 */
+            campus_id: number;
+            /** @description required for a contractor's bus */
+            contractor_name?: string;
+            /** Format: date */
+            fitness_expiry?: string;
+            /** Format: date */
+            insurance_expiry?: string;
+            /** @description "Bus 12"; not blank */
+            label: string;
+            make_model: string;
+            /** @enum {string} */
+            ownership: "school" | "contractor";
+            /** Format: date */
+            permit_expiry?: string;
+            /** Format: date */
+            puc_expiry?: string;
+            /** @description e.g. GJ01AB1234, no spaces */
+            reg_no: string;
+            /** Format: int32 */
+            seats: number;
+            /** @enum {string} */
+            status: "active" | "off_road" | "retired";
+            /** @description the bus's AIS-140 tracker, if known */
+            vltd_vendor?: string;
+        };
+        VehicleUpdate: {
+            /** Format: int64 */
+            campus_id: number;
+            /** @description required for a contractor's bus */
+            contractor_name?: string;
+            /** Format: date */
+            fitness_expiry?: string;
+            /** Format: date */
+            insurance_expiry?: string;
+            /** @description "Bus 12"; not blank */
+            label: string;
+            make_model: string;
+            /** @enum {string} */
+            ownership: "school" | "contractor";
+            /** Format: date */
+            permit_expiry?: string;
+            /** Format: date */
+            puc_expiry?: string;
+            /** @description e.g. GJ01AB1234, no spaces */
+            reg_no: string;
+            /** Format: int32 */
+            seats: number;
+            /** @enum {string} */
+            status: "active" | "off_road" | "retired";
+            /** Format: int32 */
+            version: number;
+            /** @description the bus's AIS-140 tracker, if known */
+            vltd_vendor?: string;
         };
     };
     responses: never;
@@ -1287,7 +1423,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ListOutBody1"];
+                    "application/json": components["schemas"]["ListOutBody2"];
                 };
             };
             /** @description Unauthorized */
@@ -2728,6 +2864,309 @@ export interface operations {
             };
             /** @description Unprocessable Entity */
             422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+        };
+    };
+    "vehicles-list": {
+        parameters: {
+            query?: {
+                /** @description cursor from the previous page's next */
+                after?: number;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ListOutBody1"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+        };
+    };
+    "vehicles-create": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["VehicleFields"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Vehicle"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Locked */
+            423: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+        };
+    };
+    "vehicles-get": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Vehicle"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+        };
+    };
+    "vehicles-update": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["VehicleUpdate"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Vehicle"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Locked */
+            423: {
                 headers: {
                     [name: string]: unknown;
                 };

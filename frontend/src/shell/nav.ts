@@ -7,7 +7,7 @@ export const NAV: NavItem[] = [
   { to: "/live", label: "Live" },
   { to: "/routes", label: "Routes" },
   { to: "/students", label: "Students" },
-  { to: "/fleet", label: "Fleet" },
+  { to: "/fleet", label: "Fleet", perms: ["transport"] },
   { to: "/reports", label: "Reports" },
   { to: "/settings/campuses", label: "Campuses", perms: ["settings", "transport"] },
 ];

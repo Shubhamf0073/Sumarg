@@ -19,3 +19,15 @@ export function formatTime(iso: string): string {
     .format(new Date(iso))
     .toUpperCase();
 }
+
+/** Today's date in IST as YYYY-MM-DD (business dates are IST). */
+export function todayIST(now: Date = new Date()): string {
+  return new Intl.DateTimeFormat("en-CA", { timeZone: TZ }).format(now);
+}
+
+/** Days from `today` to `date` (both YYYY-MM-DD); negative once it has passed. */
+export function daysUntil(date: string, today: string): number {
+  return Math.round(
+    (Date.parse(`${date}T00:00:00Z`) - Date.parse(`${today}T00:00:00Z`)) / 86_400_000,
+  );
+}

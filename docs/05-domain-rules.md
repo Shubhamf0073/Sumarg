@@ -26,6 +26,11 @@ Campus-scoped users (`users.campus_id` set, whatever the role) see only their ca
 row → 404, as if it didn't exist. Campuses are listed for anyone with `settings` or `transport` (a campus user sees
 only their own); only an all-campus `settings` user adds or edits campuses. A campus is never deleted: it is
 deactivated, and only while no active user, vehicle, route or student is on it (409 `campus_in_use`).
+Nothing is attached to an inactive campus (409 `campus_inactive`): a write that puts a row on a campus first locks
+the campus row `FOR SHARE` and reads `is_active`, so it serialises with a deactivation racing it (whichever goes
+second sees the other). Vehicles are managed by `transport` (a campus user on their own campus only); a vehicle is
+never deleted — status `active` / `off_road` / `retired` (retired can be undone); document expiries (fitness,
+insurance, permit, PUC) are dates the portal flags as expired / due within 30 days (IST).
 Parent access is always through `student_guardians`; any id outside the guardian's children → 404.
 
 ## 3. Attendance (boardings)

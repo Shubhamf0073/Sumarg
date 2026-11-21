@@ -1,0 +1,338 @@
+import { useState } from "react";
+import { useMe } from "../api/auth";
+import { useCampuses } from "../api/campuses";
+import {
+  useCreateVehicle,
+  useUpdateVehicle,
+  useVehicles,
+  type Vehicle,
+  type VehicleFields,
+} from "../api/vehicles";
+import { daysUntil, formatDate, todayIST } from "../lib/dates";
+import { can } from "../lib/perms";
+import { Field } from "../shell/field";
+
+const STATUS: Record<VehicleFields["status"], { label: string; cls: string }> = {
+  active: { label: "active", cls: "bd-green" },
+  off_road: { label: "off road", cls: "bd-orange" },
+  retired: { label: "retired", cls: "bd-gray" },
+};
+
+const DOCS = [
+  ["fitness_expiry", "Fitness"],
+  ["insurance_expiry", "Insurance"],
+  ["permit_expiry", "Permit"],
+  ["puc_expiry", "PUC"],
+] as const;
+
+/** Due within this many days → flagged. */
+const DUE_DAYS = 30;
+
+/** "GJ 01 ab-1234" → "GJ01AB1234" (the API takes the compact form). */
+export function normaliseReg(s: string): string {
+  return s.toUpperCase().replace(/[\s-]/g, "");
+}
+
+/** The vehicle's document that expires first, if any. */
+function soonestDoc(v: Vehicle): { label: string; date: string } | null {
+  let best: { label: string; date: string } | null = null;
+  for (const [k, label] of DOCS) {
+    const d = v[k];
+    if (d && (!best || d < best.date)) best = { label, date: d };
+  }
+  return best;
+}
+
+function DocBadge({ date, today }: { date: string; today: string }) {
+  const days = daysUntil(date, today);
+  if (days < 0) return <span className="bd bd-red">expired</span>;
+  if (days <= DUE_DAYS) return <span className="bd bd-yellow">due in {days} d</span>;
+  return null;
+}
+
+/** `/fleet`: the school's buses with their document expiries. `transport` adds and edits (docs/05 §2). */
+export function FleetPage() {
+  const me = useMe();
+  const vehicles = useVehicles();
+  const campuses = useCampuses();
+  const [editing, setEditing] = useState<Vehicle | "new" | null>(null);
+  const perms = new Set(me.data?.permissions ?? []);
+  const canEdit = can(perms, "transport") && !me.data?.read_only;
+  const today = todayIST();
+  const campusName = new Map((campuses.data ?? []).map((c) => [c.id, c.code]));
+
+  return (
+    <>
+      <div className="row" style={{ alignItems: "center", marginBottom: 16 }}>
+        <h1 className="fs20 b">Vehicles</h1>
+        <span className="sp" style={{ flex: 1 }} />
+        {canEdit && editing === null && (
+          <button className="btn btn-primary" type="button" onClick={() => setEditing("new")}>
+            Add vehicle
+          </button>
+        )}
+      </div>
+      {editing !== null && (
+        <VehicleForm
+          key={editing === "new" ? "new" : `${editing.id}.${editing.version}`}
+          vehicle={editing === "new" ? null : editing}
+          onDone={() => setEditing(null)}
+        />
+      )}
+      {vehicles.error && <p role="alert">{vehicles.error.message}</p>}
+      {vehicles.data && (
+        <section className="card">
+          <table className="tbl">
+            <thead>
+              <tr>
+                <th>Registration</th>
+                <th>Vehicle</th>
+                <th>Seats</th>
+                <th>Campus</th>
+                <th>Next document expiry</th>
+                <th>Status</th>
+                {canEdit && <th />}
+              </tr>
+            </thead>
+            <tbody>
+              {vehicles.data.length === 0 && (
+                <tr>
+                  <td colSpan={canEdit ? 7 : 6} className="mut">
+                    No vehicles yet.
+                  </td>
+                </tr>
+              )}
+              {vehicles.data.map((v) => {
+                const doc = soonestDoc(v);
+                return (
+                  <tr key={v.id}>
+                    <td className="b">{v.reg_no}</td>
+                    <td>
+                      <div>{v.label}</div>
+                      <div className="mut fs12">
+                        {v.make_model || "—"}
+                        {v.ownership === "contractor" && ` · ${v.contractor_name}`}
+                      </div>
+                    </td>
+                    <td>{v.seats}</td>
+                    <td>{campusName.get(v.campus_id) ?? "—"}</td>
+                    <td>
+                      {doc ? (
+                        <span className="row" style={{ gap: 6, alignItems: "center" }}>
+                          {doc.label} {formatDate(doc.date)}
+                          <DocBadge date={doc.date} today={today} />
+                        </span>
+                      ) : (
+                        <span className="mut">none entered</span>
+                      )}
+                    </td>
+                    <td>
+                      <span className={`bd ${STATUS[v.status].cls}`}>{STATUS[v.status].label}</span>
+                    </td>
+                    {canEdit && (
+                      <td>
+                        <button
+                          className="btn btn-sm btn-outline"
+                          type="button"
+                          onClick={() => setEditing(v)}
+                        >
+                          Edit
+                        </button>
+                      </td>
+                    )}
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </section>
+      )}
+    </>
+  );
+}
+
+function fieldsOf(v: Vehicle): VehicleFields {
+  const { id: _id, version: _v, created_at: _c, ...f } = v;
+  return f;
+}
+
+/** Optional values: blank → left out (the API stores null). */
+function clean(f: VehicleFields): VehicleFields {
+  const out: VehicleFields = { ...f, reg_no: normaliseReg(f.reg_no) };
+  for (const k of ["contractor_name", "vltd_vendor", ...DOCS.map(([k]) => k)] as const) {
+    if (!out[k]?.trim()) delete out[k];
+  }
+  if (out.ownership === "school") delete out.contractor_name;
+  return out;
+}
+
+function VehicleForm({ vehicle, onDone }: { vehicle: Vehicle | null; onDone: () => void }) {
+  const me = useMe();
+  const campuses = useCampuses();
+  const create = useCreateVehicle();
+  const update = useUpdateVehicle(vehicle?.id ?? 0);
+  const ownCampus = me.data?.user?.campus_id ?? null;
+  const choices = (campuses.data ?? []).filter(
+    (c) =>
+      (c.is_active || c.id === vehicle?.campus_id) && (ownCampus == null || c.id === ownCampus),
+  );
+  const [f, setF] = useState<VehicleFields>(
+    vehicle
+      ? fieldsOf(vehicle)
+      : {
+          campus_id: ownCampus ?? 0,
+          reg_no: "",
+          label: "",
+          make_model: "",
+          seats: 40,
+          ownership: "school",
+          status: "active",
+        },
+  );
+  const save = vehicle ? update : create;
+  const set = <K extends keyof VehicleFields>(k: K, v: VehicleFields[K]) => setF({ ...f, [k]: v });
+
+  return (
+    <form
+      className="card mb12"
+      onSubmit={(e) => {
+        e.preventDefault();
+        const done = { onSuccess: onDone };
+        const body = clean(f);
+        if (vehicle) update.mutate({ ...body, version: vehicle.version }, done);
+        else create.mutate(body, done);
+      }}
+    >
+      <div className="card-h">
+        <span className="card-t">{vehicle ? `Edit ${vehicle.reg_no}` : "Add vehicle"}</span>
+      </div>
+      <div className="card-b">
+        <div className="row" style={{ gap: 12, flexWrap: "wrap" }}>
+          <Field label="Registration no.">
+            <input
+              className="inp"
+              required
+              placeholder="GJ01AB1234"
+              maxLength={16}
+              value={f.reg_no}
+              onChange={(e) => set("reg_no", normaliseReg(e.target.value))}
+              pattern="[A-Z]{2}[0-9]{1,2}[A-Z]{0,3}[0-9]{1,4}"
+            />
+          </Field>
+          <Field label="Label">
+            <input
+              className="inp"
+              required
+              placeholder="Bus 12"
+              maxLength={60}
+              value={f.label}
+              onChange={(e) => set("label", e.target.value)}
+            />
+          </Field>
+          <Field label="Make / model">
+            <input
+              className="inp"
+              maxLength={120}
+              value={f.make_model}
+              onChange={(e) => set("make_model", e.target.value)}
+            />
+          </Field>
+          <Field label="Seats">
+            <input
+              className="inp"
+              type="number"
+              required
+              min={4}
+              max={80}
+              value={f.seats}
+              onChange={(e) => set("seats", Number(e.target.value))}
+            />
+          </Field>
+          <Field label="Campus">
+            <select
+              className="sel"
+              required
+              value={f.campus_id || ""}
+              onChange={(e) => set("campus_id", Number(e.target.value))}
+            >
+              <option value="">—</option>
+              {choices.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.code} · {c.name}
+                  {c.is_active ? "" : " (inactive)"}
+                </option>
+              ))}
+            </select>
+          </Field>
+        </div>
+        <div className="row mt8" style={{ gap: 12, flexWrap: "wrap" }}>
+          <Field label="Owned by">
+            <select
+              className="sel"
+              value={f.ownership}
+              onChange={(e) => set("ownership", e.target.value as VehicleFields["ownership"])}
+            >
+              <option value="school">School</option>
+              <option value="contractor">Contractor</option>
+            </select>
+          </Field>
+          {f.ownership === "contractor" && (
+            <Field label="Contractor">
+              <input
+                className="inp"
+                required
+                maxLength={120}
+                value={f.contractor_name ?? ""}
+                onChange={(e) => set("contractor_name", e.target.value)}
+              />
+            </Field>
+          )}
+          <Field label="AIS-140 tracker vendor">
+            <input
+              className="inp"
+              maxLength={120}
+              value={f.vltd_vendor ?? ""}
+              onChange={(e) => set("vltd_vendor", e.target.value)}
+            />
+          </Field>
+          <Field label="Status">
+            <select
+              className="sel"
+              value={f.status}
+              onChange={(e) => set("status", e.target.value as VehicleFields["status"])}
+            >
+              <option value="active">Active</option>
+              <option value="off_road">Off road</option>
+              <option value="retired">Retired</option>
+            </select>
+          </Field>
+        </div>
+        <div className="row mt8" style={{ gap: 12, flexWrap: "wrap" }}>
+          {DOCS.map(([k, label]) => (
+            <Field key={k} label={`${label} expiry`}>
+              <input
+                className="inp"
+                type="date"
+                value={f[k] ?? ""}
+                onChange={(e) => set(k, e.target.value)}
+              />
+            </Field>
+          ))}
+        </div>
+        {save.error && (
+          <p role="alert" className="mt8">
+            {save.error.message}
+          </p>
+        )}
+        <div className="row mt12" style={{ gap: 8 }}>
+          <button className="btn btn-primary" type="submit" disabled={save.isPending}>
+            {vehicle ? "Save" : "Add vehicle"}
+          </button>
+          <button className="btn btn-outline" type="button" onClick={onDone}>
+            Cancel
+          </button>
+        </div>
+      </div>
+    </form>
+  );
+}
