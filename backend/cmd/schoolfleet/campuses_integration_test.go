@@ -258,3 +258,43 @@ func TestCampusesRoles(t *testing.T) {
 	delete(noCSRF.headers, auth.CSRFHeader)
 	wantCode(t, "no csrf", e.do(t, noCSRF), http.StatusForbidden, "csrf_failed")
 }
+
+// A suspended school's portal session is read-only: campus writes are refused with a clean 423, nothing changes, and
+// the other school is unaffected. A parent session has only the children permission and no /school access.
+func TestCampusesReadOnlyAndParent(t *testing.T) {
+	e, a, b := newAuthEnv(t)
+	oa, ob := e.owner(t, a), e.owner(t, b)
+	mainA := e.campusOf(t, a)
+	e.exec(t, `UPDATE tenants SET status = 'suspended' WHERE id = $1`, a.id)
+
+	wantCode(t, "suspended lists", e.do(t, schoolCall(oa, http.MethodGet, campuses.Path, nil)), http.StatusOK, "")
+	wantCode(t, "suspended creates", e.do(t, schoolCall(oa, http.MethodPost, campuses.Path, campusBody("EAST"))),
+		http.StatusLocked, "tenant_read_only")
+	wantCode(t, "suspended edits", e.do(t, schoolCall(oa, http.MethodPatch, campusPath(mainA),
+		patchBody(campusBody("MAIN"), 1, true))), http.StatusLocked, "tenant_read_only")
+	var n, v int
+	e.q(t, `SELECT count(*) FROM campuses WHERE tenant_id = $1`, &n, a.id)
+	e.q(t, `SELECT version FROM campuses WHERE id = $1`, &v, mainA)
+	if n != 1 || v != 1 {
+		t.Fatalf("read-only writes changed A: %d campuses, version %d", n, v)
+	}
+	e.q(t, `SELECT count(*) FROM audit_log WHERE tenant_id = $1 AND entity = 'campus'`, &n, a.id)
+	if n != 0 {
+		t.Fatalf("read-only writes audited: %d rows", n)
+	}
+	wantCode(t, "B still writes", e.do(t, schoolCall(ob, http.MethodPost, campuses.Path, campusBody("EAST"))),
+		http.StatusCreated, "")
+
+	g := e.guardian(t, b, randomMobile(t), true)
+	tok := e.parentToken(t, b, g, installOne)
+	me := e.do(t, meWithBearer(tok, installOne))
+	wantCode(t, "parent me", me, http.StatusOK, "")
+	if got := fmt.Sprint(me.body["permissions"]); got != "[children]" {
+		t.Fatalf("parent permissions: %s", got)
+	}
+	c := meWithBearer(tok, installOne)
+	c.path = campuses.Path
+	wantCode(t, "parent lists campuses", e.do(t, c), http.StatusForbidden, "forbidden")
+	c.method, c.body = http.MethodPost, campusBody("PARENT")
+	wantCode(t, "parent creates campus", e.do(t, c), http.StatusForbidden, "forbidden")
+}

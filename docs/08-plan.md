@@ -62,9 +62,10 @@ and its host tests, Expo app config.
   scope → 404), `internal/tenant/audit.Record` (audit_log in the request tx; client IP on the principal),
   `permissions` in `/api/me`; `/school/campuses` list/get/create/patch (`campuses.version`, 00008; deactivate only
   when nothing active is on it); portal Settings → Campuses
-- [ ] M1.5a1 Review minors (M1.5a): integration tests that a suspended school's (read-only) portal session gets
+- [x] M1.5a1 Review minors (M1.5a): integration tests that a suspended school's (read-only) portal session gets
   campus writes refused cleanly (status/code, not a 500), and that a parent session's `/api/me` `permissions` is
-  only `children` and `/school/*` → 403
+  only `children` and `/school/*` → 403 — `auth.RequireWrite` → 423 `tenant_read_only` before any query (was a
+  500 from the READ ONLY tx); M1.5b–d write services use it
 - [ ] M1.5b Vehicles: `/school/vehicles` list/get/create/patch (campus-scoped `transport`, version lock, document
   expiries, status active/off_road/retired); portal Fleet → Vehicles. M1.5b/c and M2 (vehicles, users, routes,
   students): refuse to attach a row to an inactive campus — the M1.5a deactivation check can't see an insert racing

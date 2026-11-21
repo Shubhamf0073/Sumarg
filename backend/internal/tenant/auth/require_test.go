@@ -26,6 +26,21 @@ func TestRequire(t *testing.T) {
 	}
 }
 
+func TestRequireWrite(t *testing.T) {
+	owner := withPrincipal(context.Background(), &Principal{Role: "owner", Client: ClientWeb})
+	if _, err := RequireWrite(owner, perms.Settings); err != nil {
+		t.Fatalf("owner: %v", err)
+	}
+	ro := withPrincipal(context.Background(), &Principal{Role: "owner", Client: ClientWeb, ReadOnly: true})
+	if _, err := RequireWrite(ro, perms.Settings); !errors.Is(err, ErrReadOnly) {
+		t.Fatalf("read-only owner: %v", err)
+	}
+	roTM := withPrincipal(context.Background(), &Principal{Role: "transport_manager", Client: ClientWeb, ReadOnly: true})
+	if _, err := RequireWrite(roTM, perms.Settings); !errors.Is(err, ErrForbidden) {
+		t.Fatalf("read-only tm: permission first, got %v", err)
+	}
+}
+
 func TestScopeAndAllCampuses(t *testing.T) {
 	c := int64(7)
 	scoped, all := &Principal{CampusID: &c}, &Principal{}

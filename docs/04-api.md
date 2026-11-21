@@ -23,7 +23,7 @@ Machine contract = OpenAPI 3.1 built by huma from the Go handlers; `make gen-api
 | POST | `/auth/set-password` | portal staff, pre-session: `{token, password}` (token `<tenant_id>.<secret>` from the one-time link's `#fragment`; password 10–128 chars; Origin must be the portal's) → 204; the link is spent, other links for the user stop working, every session of the user ends, `audit_log` row; 410 `link_invalid` for a malformed/used/replaced/expired link or an inactive user; 429 shares the per-IP sign-in limit |
 | POST | `/auth/logout` · GET `/me` | logout → 204 (works for read-only sessions); `/me` → `{client, user?, guardian?, school, read_only}` |
 
-Auth errors: 401 `bad_credentials` (one body for unknown school, unknown mobile, wrong secret, wrong kind of account, backoff), 401 `unauthenticated` (no/invalid/expired session), 403 `csrf_failed`, 423 `school_closed`, 429 `rate_limited` (per client IP on `/auth/app/otp*`: 30 requests / 60 verifies per 10 min; says nothing about the mobile) (cancelled school, shown only after the secret verifies).
+Auth errors: 401 `bad_credentials` (one body for unknown school, unknown mobile, wrong secret, wrong kind of account, backoff), 401 `unauthenticated` (no/invalid/expired session), 403 `csrf_failed`, 423 `school_closed`, 423 `tenant_read_only` (a write from a read-only session: suspended school or support view; services check it before any query via `auth.RequireWrite`), 429 `rate_limited` (per client IP on `/auth/app/otp*`: 30 requests / 60 verifies per 10 min; says nothing about the mobile) (cancelled school, shown only after the secret verifies).
 
 ## Parent app (`/parent`)
 | Method | Path | Notes |

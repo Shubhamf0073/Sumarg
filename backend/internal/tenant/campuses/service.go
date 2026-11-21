@@ -88,7 +88,7 @@ func getCampus(ctx context.Context, id int64) (*Campus, error) {
 
 // writer: campuses belong to the school as a whole, so only an all-campus settings user adds or edits them.
 func writer(ctx context.Context) (*auth.Principal, error) {
-	p, err := auth.Require(ctx, perms.Settings)
+	p, err := auth.RequireWrite(ctx, perms.Settings)
 	if err != nil {
 		return nil, err
 	}
