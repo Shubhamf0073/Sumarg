@@ -99,7 +99,17 @@ and its host tests, Expo app config.
   versions (a stops save racing it → 409 `route_changed`; audited `paths_cleared`). Moved on: student → stop
   assignment locks the stop FOR SHARE and checks `is_active` (M2.2); refuse a stops save while the route's trip runs
   (M3); per-route singleflight / rate limit on Routes calls only if double saves show up in logs
-- [ ] M2.2 Students CRUD + stop assignment (lock the stop FOR SHARE, active only — M2.1a; bulk CSV/XLSX import of all onboarding templates is M9.2)
+- [x] M2.2 Students CRUD + stop assignment (lock the stop FOR SHARE, active only — M2.1a; bulk CSV/XLSX import of all onboarding templates is M9.2):
+  `/api/school/students` list (q / route_id / status, paged by id) / get / create / patch (transport; campus scope →
+  404; version → 409 `student_changed`; taken admission no → 409 `duplicate`); each direction's route + stop together
+  (else 422), dropped without transport; the route locked FOR SHARE (in scope else 404, same campus else 409
+  `assignment_campus`, right direction + active else `assignment_invalid`), then the stop FOR SHARE (on that route
+  else 422, active else `assignment_invalid`) — a left student's stops only need the right route/campus/direction;
+  left_on defaults to today, at most today (IST). Portal `/students` list + form with route/stop pickers. Photo
+  upload waits for a files endpoint
+- [ ] M2.2a Route edits vs students: `PATCH /school/routes/{id}` moving the route to another campus, flipping its
+  direction or switching it off while active students are on it → 409 `route_in_use` (like `stop_in_use`; the
+  student assignment already locks the route FOR SHARE, so the check serialises with it)
 - [ ] M2.3 Guardians, invites (link + QR), pickup permissions
 - [ ] M2.4 RFID cards issue/revoke (desk reader via USB HID in the portal, or type UID), roster versioning per unit
 - [ ] M2.5 Daily trip creation job; holidays list

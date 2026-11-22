@@ -13,6 +13,7 @@ import (
 	"github.com/Shubhamf0073/previa-school-fleet/backend/internal/tenant/campuses"
 	"github.com/Shubhamf0073/previa-school-fleet/backend/internal/tenant/crew"
 	"github.com/Shubhamf0073/previa-school-fleet/backend/internal/tenant/routes"
+	"github.com/Shubhamf0073/previa-school-fleet/backend/internal/tenant/students"
 	"github.com/Shubhamf0073/previa-school-fleet/backend/internal/tenant/users"
 	"github.com/Shubhamf0073/previa-school-fleet/backend/internal/tenant/vehicles"
 	"github.com/Shubhamf0073/previa-school-fleet/backend/platform/httpx"
@@ -27,6 +28,7 @@ func registerAPI(api huma.API) {
 	vehicles.Register(api)
 	crew.Register(api)
 	routes.Register(api)
+	students.Register(api)
 	users.Register(api)
 	adminauth.Register(api)
 	schools.Register(api)

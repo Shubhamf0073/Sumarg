@@ -540,6 +540,42 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/school/students": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Students of the school (a campus-scoped user gets only their campus's), paged by id */
+        get: operations["students-list"];
+        put?: never;
+        /** Add a student with their stops (transport; a campus user on their own campus) */
+        post: operations["students-create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/school/students/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** One student */
+        get: operations["students-get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Edit a student and their stops (transport), conditional on version */
+        patch: operations["students-update"];
+        trace?: never;
+    };
     "/api/school/users": {
         parameters: {
             query?: never;
@@ -939,7 +975,7 @@ export interface components {
             next: number | null;
         };
         ListOutBody4: {
-            items: components["schemas"]["User"][] | null;
+            items: components["schemas"]["Student"][] | null;
             /**
              * Format: int64
              * @description null on the last page
@@ -947,6 +983,14 @@ export interface components {
             next: number | null;
         };
         ListOutBody5: {
+            items: components["schemas"]["User"][] | null;
+            /**
+             * Format: int64
+             * @description null on the last page
+             */
+            next: number | null;
+        };
+        ListOutBody6: {
             /**
              * Format: int64
              * @description pass as ?after= for the next page; null = last page
@@ -1392,6 +1436,140 @@ export interface components {
         StopsUpdate: {
             /** @description in route order; empty clears the route */
             stops: components["schemas"]["StopIn"][] | null;
+            /** Format: int32 */
+            version: number;
+        };
+        Student: {
+            /** @description stored uppercased */
+            admission_no: string;
+            /** Format: int64 */
+            campus_id: number;
+            /** @description "Grade 5" */
+            class_name: string;
+            /** Format: date-time */
+            created_at: string;
+            /**
+             * Format: int64
+             * @description afternoon (from_school) route
+             */
+            from_route_id?: number;
+            /**
+             * Format: int64
+             * @description drop stop on from_route_id
+             */
+            from_stop_id?: number;
+            /** Format: int64 */
+            id: number;
+            /**
+             * Format: date
+             * @description a left student's last day (IST); default today, at most today
+             */
+            left_on?: string;
+            name: string;
+            section: string;
+            /** @description shown to the crew of the child's trips only */
+            special_needs_note?: string;
+            /** @enum {string} */
+            status: "active" | "left";
+            /**
+             * Format: int64
+             * @description morning (to_school) route
+             */
+            to_route_id?: number;
+            /**
+             * Format: int64
+             * @description pick-up stop on to_route_id
+             */
+            to_stop_id?: number;
+            /** @description uses school transport (billed); false drops both stops */
+            transport: boolean;
+            /**
+             * Format: int32
+             * @description send it back on PATCH
+             */
+            version: number;
+        };
+        StudentFields: {
+            /** @description stored uppercased */
+            admission_no: string;
+            /** Format: int64 */
+            campus_id: number;
+            /** @description "Grade 5" */
+            class_name: string;
+            /**
+             * Format: int64
+             * @description afternoon (from_school) route
+             */
+            from_route_id?: number;
+            /**
+             * Format: int64
+             * @description drop stop on from_route_id
+             */
+            from_stop_id?: number;
+            /**
+             * Format: date
+             * @description a left student's last day (IST); default today, at most today
+             */
+            left_on?: string;
+            name: string;
+            section: string;
+            /** @description shown to the crew of the child's trips only */
+            special_needs_note?: string;
+            /** @enum {string} */
+            status: "active" | "left";
+            /**
+             * Format: int64
+             * @description morning (to_school) route
+             */
+            to_route_id?: number;
+            /**
+             * Format: int64
+             * @description pick-up stop on to_route_id
+             */
+            to_stop_id?: number;
+            /** @description uses school transport (billed); false drops both stops */
+            transport: boolean;
+        };
+        StudentUpdate: {
+            /** @description stored uppercased */
+            admission_no: string;
+            /** Format: int64 */
+            campus_id: number;
+            /** @description "Grade 5" */
+            class_name: string;
+            /**
+             * Format: int64
+             * @description afternoon (from_school) route
+             */
+            from_route_id?: number;
+            /**
+             * Format: int64
+             * @description drop stop on from_route_id
+             */
+            from_stop_id?: number;
+            /**
+             * Format: date
+             * @description a left student's last day (IST); default today, at most today
+             */
+            left_on?: string;
+            name: string;
+            section: string;
+            /** @description shown to the crew of the child's trips only */
+            special_needs_note?: string;
+            /** @enum {string} */
+            status: "active" | "left";
+            /**
+             * Format: int64
+             * @description morning (to_school) route
+             */
+            to_route_id?: number;
+            /**
+             * Format: int64
+             * @description pick-up stop on to_route_id
+             */
+            to_stop_id?: number;
+            /** @description uses school transport (billed); false drops both stops */
+            transport: boolean;
             /** Format: int32 */
             version: number;
         };
@@ -1971,7 +2149,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ListOutBody5"];
+                    "application/json": components["schemas"]["ListOutBody6"];
                 };
             };
             /** @description Unauthorized */
@@ -4344,6 +4522,315 @@ export interface operations {
             };
         };
     };
+    "students-list": {
+        parameters: {
+            query?: {
+                /** @description cursor from the previous page's next */
+                after?: number;
+                limit?: number;
+                /** @description name contains, or admission no starts with */
+                q?: string;
+                /** @description students on this route, either direction */
+                route_id?: number;
+                /** @description active or left; omit for both */
+                status?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ListOutBody4"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+        };
+    };
+    "students-create": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StudentFields"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Student"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Locked */
+            423: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+        };
+    };
+    "students-get": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Student"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+        };
+    };
+    "students-update": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StudentUpdate"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Student"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Locked */
+            423: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+        };
+    };
     "users-list": {
         parameters: {
             query?: {
@@ -4363,7 +4850,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ListOutBody4"];
+                    "application/json": components["schemas"]["ListOutBody5"];
                 };
             };
             /** @description Unauthorized */

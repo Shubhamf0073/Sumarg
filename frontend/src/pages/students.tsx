@@ -1,0 +1,443 @@
+import { useState } from "react";
+import { useMe } from "../api/auth";
+import { useCampuses } from "../api/campuses";
+import { useRouteStops, useRoutes } from "../api/routes";
+import {
+  type Student,
+  type StudentFields,
+  type StudentFilter,
+  useCreateStudent,
+  useStudents,
+  useUpdateStudent,
+} from "../api/students";
+import { formatDate } from "../lib/dates";
+import { can } from "../lib/perms";
+import { Field } from "../shell/field";
+
+type Direction = "to_school" | "from_school";
+
+/** `/students`: the school's students and their stops. `transport` adds and edits (docs/05 §2). */
+export function StudentsPage() {
+  const me = useMe();
+  const campuses = useCampuses();
+  const routes = useRoutes();
+  const [filter, setFilter] = useState<StudentFilter>({ q: "", status: "active" });
+  const students = useStudents(filter);
+  const [editing, setEditing] = useState<Student | "new" | null>(null);
+  const perms = new Set(me.data?.permissions ?? []);
+  const canEdit = can(perms, "transport") && !me.data?.read_only;
+  const campusName = new Map((campuses.data ?? []).map((c) => [c.id, c.code]));
+  const routeCode = new Map((routes.data ?? []).map((r) => [r.id, r.code]));
+  const rows = students.data?.pages.flatMap((p) => p.items) ?? [];
+
+  return (
+    <>
+      <div className="row" style={{ alignItems: "center", marginBottom: 16 }}>
+        <h1 className="fs20 b">Students</h1>
+        <span className="sp" style={{ flex: 1 }} />
+        {canEdit && editing === null && (
+          <button className="btn btn-primary" type="button" onClick={() => setEditing("new")}>
+            Add student
+          </button>
+        )}
+      </div>
+      {editing !== null && (
+        <StudentForm
+          key={editing === "new" ? "new" : `${editing.id}.${editing.version}`}
+          student={editing === "new" ? null : editing}
+          onDone={() => setEditing(null)}
+        />
+      )}
+      <div className="row mb12" style={{ gap: 12, flexWrap: "wrap" }}>
+        <input
+          className="inp"
+          type="search"
+          placeholder="Name or admission no."
+          maxLength={60}
+          value={filter.q}
+          onChange={(e) => setFilter({ ...filter, q: e.target.value })}
+        />
+        <select
+          className="sel"
+          value={filter.status}
+          onChange={(e) =>
+            setFilter({ ...filter, status: e.target.value as StudentFilter["status"] })
+          }
+        >
+          <option value="active">Active</option>
+          <option value="left">Left</option>
+          <option value="">All</option>
+        </select>
+      </div>
+      {students.error && <p role="alert">{students.error.message}</p>}
+      {students.data && (
+        <section className="card">
+          <table className="tbl">
+            <thead>
+              <tr>
+                <th>Admission no.</th>
+                <th>Name</th>
+                <th>Class</th>
+                <th>Campus</th>
+                <th>Morning</th>
+                <th>Afternoon</th>
+                <th>Status</th>
+                {canEdit && <th />}
+              </tr>
+            </thead>
+            <tbody>
+              {rows.length === 0 && (
+                <tr>
+                  <td colSpan={canEdit ? 8 : 7} className="mut">
+                    No students{filter.q.trim() ? " match" : " yet"}.
+                  </td>
+                </tr>
+              )}
+              {rows.map((s) => (
+                <tr key={s.id}>
+                  <td className="b">{s.admission_no}</td>
+                  <td>
+                    <div>{s.name}</div>
+                    {s.special_needs_note && <div className="mut fs12">{s.special_needs_note}</div>}
+                  </td>
+                  <td>
+                    {s.class_name}
+                    {s.section && ` ${s.section}`}
+                  </td>
+                  <td>{campusName.get(s.campus_id) ?? "—"}</td>
+                  <td>
+                    {s.transport ? (
+                      (routeCode.get(s.to_route_id ?? 0) ?? "—")
+                    ) : (
+                      <span className="mut">no transport</span>
+                    )}
+                  </td>
+                  <td>{s.transport ? (routeCode.get(s.from_route_id ?? 0) ?? "—") : ""}</td>
+                  <td>
+                    {s.status === "active" ? (
+                      <span className="bd bd-green">active</span>
+                    ) : (
+                      <span className="bd bd-gray">
+                        left{s.left_on ? ` ${formatDate(s.left_on)}` : ""}
+                      </span>
+                    )}
+                  </td>
+                  {canEdit && (
+                    <td>
+                      <button
+                        className="btn btn-sm btn-outline"
+                        type="button"
+                        onClick={() => setEditing(s)}
+                      >
+                        Edit
+                      </button>
+                    </td>
+                  )}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          {students.hasNextPage && (
+            <div className="card-b">
+              <button
+                className="btn btn-outline"
+                type="button"
+                disabled={students.isFetchingNextPage}
+                onClick={() => void students.fetchNextPage()}
+              >
+                Load more
+              </button>
+            </div>
+          )}
+        </section>
+      )}
+    </>
+  );
+}
+
+function fieldsOf(s: Student): StudentFields {
+  const { id: _id, version: _v, created_at: _c, ...f } = s;
+  return f;
+}
+
+/** Optional values: blank → left out (the API stores null); no transport or a left status sends no stops/date. */
+function clean(f: StudentFields): StudentFields {
+  const out: StudentFields = { ...f, admission_no: f.admission_no.trim().toUpperCase() };
+  if (!out.special_needs_note?.trim()) delete out.special_needs_note;
+  if (out.status !== "left" || !out.left_on) delete out.left_on;
+  if (!out.transport) {
+    delete out.to_route_id;
+    delete out.to_stop_id;
+    delete out.from_route_id;
+    delete out.from_stop_id;
+  }
+  for (const [r, s] of [
+    ["to_route_id", "to_stop_id"],
+    ["from_route_id", "from_stop_id"],
+  ] as const) {
+    if (!out[r] || !out[s]) {
+      delete out[r];
+      delete out[s];
+    }
+  }
+  return out;
+}
+
+function StudentForm({ student, onDone }: { student: Student | null; onDone: () => void }) {
+  const me = useMe();
+  const campuses = useCampuses();
+  const create = useCreateStudent();
+  const update = useUpdateStudent(student?.id ?? 0);
+  const ownCampus = me.data?.user?.campus_id ?? null;
+  const choices = (campuses.data ?? []).filter(
+    (c) =>
+      (c.is_active || c.id === student?.campus_id) && (ownCampus == null || c.id === ownCampus),
+  );
+  const [f, setF] = useState<StudentFields>(
+    student
+      ? fieldsOf(student)
+      : {
+          campus_id: ownCampus ?? 0,
+          admission_no: "",
+          name: "",
+          class_name: "",
+          section: "",
+          transport: true,
+          status: "active",
+        },
+  );
+  const save = student ? update : create;
+  const set = <K extends keyof StudentFields>(k: K, v: StudentFields[K]) => setF({ ...f, [k]: v });
+  // A new campus: the old routes belong to another campus.
+  const setCampus = (id: number) =>
+    setF({
+      ...f,
+      campus_id: id,
+      to_route_id: undefined,
+      to_stop_id: undefined,
+      from_route_id: undefined,
+      from_stop_id: undefined,
+    });
+  const incomplete =
+    f.transport &&
+    ((f.to_route_id != null && f.to_stop_id == null) ||
+      (f.from_route_id != null && f.from_stop_id == null));
+
+  return (
+    <form
+      className="card mb12"
+      onSubmit={(e) => {
+        e.preventDefault();
+        const done = { onSuccess: onDone };
+        const body = clean(f);
+        if (student) update.mutate({ ...body, version: student.version }, done);
+        else create.mutate(body, done);
+      }}
+    >
+      <div className="card-h">
+        <span className="card-t">{student ? `Edit ${student.name}` : "Add student"}</span>
+      </div>
+      <div className="card-b">
+        <div className="row" style={{ gap: 12, flexWrap: "wrap" }}>
+          <Field label="Admission no.">
+            <input
+              className="inp"
+              required
+              maxLength={20}
+              pattern="[A-Za-z0-9/\-]+"
+              value={f.admission_no}
+              onChange={(e) => set("admission_no", e.target.value.toUpperCase())}
+            />
+          </Field>
+          <Field label="Name">
+            <input
+              className="inp"
+              required
+              maxLength={120}
+              value={f.name}
+              onChange={(e) => set("name", e.target.value)}
+            />
+          </Field>
+          <Field label="Class">
+            <input
+              className="inp"
+              required
+              placeholder="Grade 5"
+              maxLength={30}
+              value={f.class_name}
+              onChange={(e) => set("class_name", e.target.value)}
+            />
+          </Field>
+          <Field label="Section">
+            <input
+              className="inp"
+              maxLength={10}
+              value={f.section}
+              onChange={(e) => set("section", e.target.value)}
+            />
+          </Field>
+          <Field label="Campus">
+            <select
+              className="sel"
+              required
+              value={f.campus_id || ""}
+              onChange={(e) => setCampus(Number(e.target.value))}
+            >
+              <option value="">—</option>
+              {choices.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.code} · {c.name}
+                  {c.is_active ? "" : " (inactive)"}
+                </option>
+              ))}
+            </select>
+          </Field>
+        </div>
+        <div className="row mt8" style={{ gap: 12, flexWrap: "wrap", alignItems: "end" }}>
+          <Field label="School transport">
+            <select
+              className="sel"
+              value={f.transport ? "yes" : "no"}
+              onChange={(e) => set("transport", e.target.value === "yes")}
+            >
+              <option value="yes">Yes</option>
+              <option value="no">No</option>
+            </select>
+          </Field>
+          {f.transport && (
+            <>
+              <StopPicker
+                label="Morning"
+                direction="to_school"
+                campusId={f.campus_id}
+                routeId={f.to_route_id ?? null}
+                stopId={f.to_stop_id ?? null}
+                onChange={(r, s) =>
+                  setF({ ...f, to_route_id: r ?? undefined, to_stop_id: s ?? undefined })
+                }
+              />
+              <StopPicker
+                label="Afternoon"
+                direction="from_school"
+                campusId={f.campus_id}
+                routeId={f.from_route_id ?? null}
+                stopId={f.from_stop_id ?? null}
+                onChange={(r, s) =>
+                  setF({ ...f, from_route_id: r ?? undefined, from_stop_id: s ?? undefined })
+                }
+              />
+            </>
+          )}
+        </div>
+        <div className="row mt8" style={{ gap: 12, flexWrap: "wrap" }}>
+          <Field label="Special needs (crew only)">
+            <input
+              className="inp"
+              maxLength={300}
+              placeholder="e.g. needs help on the step"
+              value={f.special_needs_note ?? ""}
+              onChange={(e) => set("special_needs_note", e.target.value)}
+            />
+          </Field>
+          <Field label="Status">
+            <select
+              className="sel"
+              value={f.status}
+              onChange={(e) => set("status", e.target.value as StudentFields["status"])}
+            >
+              <option value="active">Active</option>
+              <option value="left">Left</option>
+            </select>
+          </Field>
+          {f.status === "left" && (
+            <Field label="Left on">
+              <input
+                className="inp"
+                type="date"
+                value={f.left_on ?? ""}
+                onChange={(e) => set("left_on", e.target.value)}
+              />
+            </Field>
+          )}
+        </div>
+        {incomplete && <p className="mt8 mut">Choose a stop for each route, or no route.</p>}
+        {save.error && (
+          <p role="alert" className="mt8">
+            {save.error.message}
+          </p>
+        )}
+        <div className="row mt12" style={{ gap: 8 }}>
+          <button className="btn btn-primary" type="submit" disabled={save.isPending || incomplete}>
+            {student ? "Save" : "Add student"}
+          </button>
+          <button className="btn btn-outline" type="button" onClick={onDone}>
+            Cancel
+          </button>
+        </div>
+      </div>
+    </form>
+  );
+}
+
+/** One direction: a route of the campus running that way, then one of its active stops. */
+function StopPicker(props: {
+  label: string;
+  direction: Direction;
+  campusId: number;
+  routeId: number | null;
+  stopId: number | null;
+  onChange: (route: number | null, stop: number | null) => void;
+}) {
+  const routes = useRoutes();
+  const stops = useRouteStops(props.routeId ?? 0);
+  const choices = (routes.data ?? []).filter(
+    (r) =>
+      r.campus_id === props.campusId &&
+      r.direction === props.direction &&
+      (r.is_active || r.id === props.routeId),
+  );
+  return (
+    <>
+      <Field label={`${props.label} route`}>
+        <select
+          className="sel"
+          value={props.routeId ?? ""}
+          disabled={!props.campusId}
+          onChange={(e) => props.onChange(e.target.value ? Number(e.target.value) : null, null)}
+        >
+          <option value="">None</option>
+          {choices.map((r) => (
+            <option key={r.id} value={r.id}>
+              {r.code} · {r.name}
+              {r.is_active ? "" : " (inactive)"}
+            </option>
+          ))}
+        </select>
+      </Field>
+      {props.routeId != null && (
+        <Field label={`${props.label} stop`}>
+          <select
+            className="sel"
+            required
+            value={props.stopId ?? ""}
+            onChange={(e) =>
+              props.onChange(props.routeId, e.target.value ? Number(e.target.value) : null)
+            }
+          >
+            <option value="">—</option>
+            {(stops.data?.stops ?? []).map((s) => (
+              <option key={s.id} value={s.id}>
+                {s.seq}. {s.name}
+              </option>
+            ))}
+            {props.stopId != null &&
+              stops.data &&
+              !(stops.data.stops ?? []).some((s) => s.id === props.stopId) && (
+                <option value={props.stopId}>(removed stop)</option>
+              )}
+          </select>
+        </Field>
+      )}
+    </>
+  );
+}

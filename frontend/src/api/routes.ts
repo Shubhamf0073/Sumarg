@@ -66,10 +66,11 @@ export function useUpdateRoute(id: number) {
   });
 }
 
-/** The stops editor's view of one route. */
+/** The stops editor's view of one route (also the student form's stop picker; id 0 = none yet, not fetched). */
 export function useRouteStops(id: number) {
   return useQuery({
     queryKey: stopsKey(id),
+    enabled: id > 0,
     queryFn: async () => {
       const { data, error, response } = await api.GET("/api/school/routes/{id}/stops", {
         params: { path: { id } },
