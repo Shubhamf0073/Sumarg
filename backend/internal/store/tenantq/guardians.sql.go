@@ -294,6 +294,23 @@ func (q *Queries) LockStudentForGuardians(ctx context.Context, iD int64, scope *
 	return i, err
 }
 
+const queueInviteSMS = `-- name: QueueInviteSMS :execrows
+INSERT INTO notifications (tenant_id, guardian_id, event, channel, title, body, dedupe_key)
+VALUES (app_tenant(), $1, 'invite', 'sms', '', '',
+        'invite:' || $1::bigint || ':' || to_char(now() AT TIME ZONE 'Asia/Kolkata', 'YYYY-MM-DD'))
+ON CONFLICT (tenant_id, dedupe_key) DO NOTHING
+`
+
+// Portal → invite a guardian: the invite SMS the worker sends (school name + code, docs/15 §5). One per guardian
+// per IST day: a second invite the same day is a no-op (0 rows), so a double click or a retry costs no SMS.
+func (q *Queries) QueueInviteSMS(ctx context.Context, guardianID *int64) (int64, error) {
+	result, err := q.db.Exec(ctx, queueInviteSMS, guardianID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const resetStudentGuardians = `-- name: ResetStudentGuardians :exec
 UPDATE student_guardians
 SET is_primary = false, is_active = is_active AND guardian_id = ANY ($1::bigint[])

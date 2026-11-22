@@ -124,3 +124,11 @@ VALUES (app_tenant(), @student_id, @guardian_id, @relation, @is_primary, @can_pi
 ON CONFLICT (tenant_id, student_id, guardian_id)
 DO UPDATE SET relation = EXCLUDED.relation, is_primary = EXCLUDED.is_primary, can_pickup = EXCLUDED.can_pickup,
               is_active = true;
+
+-- name: QueueInviteSMS :execrows
+-- Portal → invite a guardian: the invite SMS the worker sends (school name + code, docs/15 §5). One per guardian
+-- per IST day: a second invite the same day is a no-op (0 rows), so a double click or a retry costs no SMS.
+INSERT INTO notifications (tenant_id, guardian_id, event, channel, title, body, dedupe_key)
+VALUES (app_tenant(), @guardian_id, 'invite', 'sms', '', '',
+        'invite:' || @guardian_id::bigint || ':' || to_char(now() AT TIME ZONE 'Asia/Kolkata', 'YYYY-MM-DD'))
+ON CONFLICT (tenant_id, dedupe_key) DO NOTHING;

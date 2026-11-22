@@ -32,6 +32,8 @@ var (
 		"The same mobile number is listed twice.")
 	errTwoPrimary = httpx.NewError(http.StatusUnprocessableEntity, "value_invalid",
 		"Only one guardian can be the primary contact.")
+	errAppOff = httpx.NewError(http.StatusConflict, "app_disabled",
+		"This guardian can't sign in to the app. Turn app access on before inviting them.")
 	errNoTx = errors.New("guardians: no request transaction")
 )
 
@@ -183,6 +185,40 @@ func updateGuardian(ctx context.Context, id int64, b GuardianUpdate) (*Guardian,
 	g := Guardian{ID: r.ID, GuardianFields: GuardianFields{Name: r.Name, Mobile: r.Mobile, Language: r.Language,
 		AppEnabled: r.AppEnabled}, Version: r.Version, CreatedAt: r.CreatedAt}
 	return &g, nil
+}
+
+// inviteGuardian queues the invite SMS for a guardian in scope who may use the app. The link and QR carry only the
+// school code (no per-guardian token); the SMS is deduplicated per guardian per IST day in the outbox.
+func inviteGuardian(ctx context.Context, id int64) (*Invite, error) {
+	p, err := auth.RequireWrite(ctx, perms.Transport)
+	if err != nil {
+		return nil, err
+	}
+	q, err := queries(ctx)
+	if err != nil {
+		return nil, err
+	}
+	g, err := q.GetGuardian(ctx, id, p.Scope())
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, errNotFound
+	}
+	if err != nil {
+		return nil, fmt.Errorf("guardians: get: %w", err)
+	}
+	if !g.AppEnabled {
+		return nil, errAppOff
+	}
+	n, err := q.QueueInviteSMS(ctx, &id)
+	if err != nil {
+		return nil, fmt.Errorf("guardians: queue invite: %w", err)
+	}
+	if n == 1 {
+		if err := audit.Record(ctx, q, p, audit.Entry{Action: "guardian.invited", Entity: "guardian", EntityID: id,
+			Summary: "Sent the app invite to " + g.Name}); err != nil {
+			return nil, err
+		}
+	}
+	return &Invite{Path: "/i/" + p.TenantCode, Queued: n == 1}, nil
 }
 
 func studentLinks(ctx context.Context, studentID int64) ([]StudentGuardian, error) {

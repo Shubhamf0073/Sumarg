@@ -98,7 +98,9 @@ guardians without the app (docs/05 §6).
    **Before the first school:** the MSG91 Flow API request in `backend/internal/worker/sms.go` was built from the
    docs and tested only against a fake server — send one real OTP from the live account and check the request
    shape (`template_id`, `##var1##` = code / `##var2##` = school, the mobile's country prefix) and the
-   success/error responses.
+   success/error responses. Set **`SMS_DLT_TEMPLATE_INVITE`** too (MSG91 template: `##var1##` = school,
+   `##var2##` = school code, `##var3##` = school code in the link) and send one invite: while it is empty the worker
+   skips every invite and the portal still says "Invite queued", so no parent gets the link.
 6. If the app later auto-reads OTPs on Android (SMS Retriever), register an OTP template variant that ends with the
    app's 11-character hash.
 

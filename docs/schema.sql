@@ -764,7 +764,8 @@ CREATE TABLE notifications (                       -- outbox for push/SMS (worke
     guardian_id      bigint,
     user_id          bigint,
     event            text    NOT NULL CHECK (event IN ('boarded','alighted','approaching','delay','trip_started',
-                             'arrived_school','sos','absence_ack','announcement','not_boarded','otp')),
+                             'arrived_school','sos','absence_ack','announcement','not_boarded','otp',
+                             'invite')),                 -- invite: the portal's invite SMS, one per guardian per IST day
     channel          text    NOT NULL CHECK (channel IN ('push','sms')),
     title            text    NOT NULL,
     body             text    NOT NULL,

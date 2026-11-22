@@ -492,9 +492,32 @@ func TestPushTokenLimit(t *testing.T) {
 // ── worker ──
 
 type fakeSMS struct {
-	mu   sync.Mutex
-	sent []worker.OTPSMS
-	fail error
+	mu      sync.Mutex
+	sent    []worker.OTPSMS
+	invites []worker.InviteSMS
+	fail    error
+}
+
+func (f *fakeSMS) SendInvite(_ context.Context, m worker.InviteSMS) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.fail != nil {
+		return f.fail
+	}
+	f.invites = append(f.invites, m)
+	return nil
+}
+
+func (f *fakeSMS) invitesTo(mobile string) []worker.InviteSMS {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	var out []worker.InviteSMS
+	for _, m := range f.invites {
+		if m.Mobile == mobile {
+			out = append(out, m)
+		}
+	}
+	return out
 }
 
 func (f *fakeSMS) SendOTP(_ context.Context, m worker.OTPSMS) error {

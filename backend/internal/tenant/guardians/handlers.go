@@ -1,5 +1,5 @@
 // Package guardians is the school portal's Guardians screen and a student's guardians with their pickup
-// permissions (docs/04 "School portal", docs/05 §2). Invites (SMS, link, QR) are M2.3a.
+// permissions (docs/04 "School portal", docs/05 §2), and invites (an SMS with the school's link, /i/<school code>).
 package guardians
 
 import (
@@ -34,6 +34,13 @@ func Register(api huma.API) {
 		Errors: []int{http.StatusUnauthorized, http.StatusForbidden, http.StatusNotFound, http.StatusConflict,
 			http.StatusUnprocessableEntity, http.StatusLocked},
 	}, update)
+	huma.Register(api, huma.Operation{
+		OperationID: "guardians-invite", Method: http.MethodPost, Path: Path + "/{id}/invite", Tags: []string{"school"},
+		Summary:       "Send a guardian the invite SMS (at most one per guardian per IST day) and get the school's invite link",
+		DefaultStatus: http.StatusAccepted,
+		Errors: []int{http.StatusUnauthorized, http.StatusForbidden, http.StatusNotFound, http.StatusConflict,
+			http.StatusLocked},
+	}, invite)
 	huma.Register(api, huma.Operation{
 		OperationID: "student-guardians-get", Method: http.MethodGet, Path: StudentPath, Tags: []string{"school"},
 		Summary: "A student's guardians and pickup permissions, primary first",
@@ -148,6 +155,14 @@ type updateIn struct {
 
 type guardianOut struct{ Body Guardian }
 
+// Invite is the answer to an invite: the school's link (the same for every guardian) and whether an SMS was queued.
+type Invite struct {
+	Path   string `json:"path" doc:"the school's invite page, /i/<school code>, on the portal's own origin"`
+	Queued bool   `json:"queued" doc:"false: this guardian was already sent an invite today (IST), so no new SMS"`
+}
+
+type inviteOut struct{ Body Invite }
+
 type linksOut struct {
 	Body struct {
 		Items []StudentGuardian `json:"items"`
@@ -185,6 +200,14 @@ func update(ctx context.Context, in *updateIn) (*guardianOut, error) {
 		return nil, err
 	}
 	return &guardianOut{Body: *g}, nil
+}
+
+func invite(ctx context.Context, in *idIn) (*inviteOut, error) {
+	v, err := inviteGuardian(ctx, in.ID)
+	if err != nil {
+		return nil, err
+	}
+	return &inviteOut{Body: *v}, nil
 }
 
 func getForStudent(ctx context.Context, in *idIn) (*linksOut, error) {

@@ -3,6 +3,7 @@ package worker
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -36,6 +37,33 @@ func TestMSG91Request(t *testing.T) {
 	r := got.Recipients[0]
 	if r.Mobiles != "919800000001" || r.Var1 != "123456" || len([]rune(r.Var2)) != dltVarMax {
 		t.Fatalf("recipient %+v", r)
+	}
+}
+
+func TestMSG91Invite(t *testing.T) {
+	var got msg91Request
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewDecoder(r.Body).Decode(&got)
+		_, _ = w.Write([]byte(`{"type":"success"}`))
+	}))
+	defer srv.Close()
+	s := &MSG91{TemplateID: "tmpl-otp", InviteTemplateID: "tmpl-inv", Client: srv.Client(), BaseURL: srv.URL}
+	if err := s.SendInvite(t.Context(), InviteSMS{Mobile: "9800000001", School: "DPS Bopal", Code: "dps-bopal"}); err != nil {
+		t.Fatal(err)
+	}
+	r := got.Recipients[0]
+	if got.TemplateID != "tmpl-inv" || r.Mobiles != "919800000001" || r.Var1 != "DPS Bopal" || r.Var2 != "dps-bopal" ||
+		r.Var3 != "dps-bopal" {
+		t.Fatalf("invite body %+v", got)
+	}
+	// No invite template: nothing is sent.
+	got = msg91Request{}
+	s.InviteTemplateID = ""
+	if err := s.SendInvite(t.Context(), InviteSMS{Mobile: "9800000001", School: "S", Code: "c"}); !errors.Is(err, ErrNoTemplate) {
+		t.Fatalf("no template: %v", err)
+	}
+	if got.TemplateID != "" {
+		t.Fatal("sent without a template")
 	}
 }
 

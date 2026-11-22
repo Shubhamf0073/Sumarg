@@ -4,6 +4,7 @@ import { CampusesPage } from "./pages/campuses";
 import { CrewPage } from "./pages/crew";
 import { FleetPage } from "./pages/fleet";
 import { GuardiansPage } from "./pages/guardians";
+import { InvitePage } from "./pages/invite";
 import { Login } from "./pages/login";
 import { Placeholder } from "./pages/placeholder";
 import { RoutesPage } from "./pages/routes";
@@ -27,6 +28,8 @@ const BUILT = new Set([
 export const router = createBrowserRouter([
   { path: "/login", element: <Login /> },
   { path: "/set-password", element: <SetPassword /> },
+  // Public: the page the invite SMS and QR open (school code only).
+  { path: "/i/:code", element: <InvitePage /> },
   {
     path: "/",
     element: <Shell items={NAV} brand="School Transport" />,

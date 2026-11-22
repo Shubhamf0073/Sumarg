@@ -9,60 +9,66 @@ import (
 	"context"
 )
 
-const claimOTPSMS = `-- name: ClaimOTPSMS :many
+const claimSMS = `-- name: ClaimSMS :many
 
 UPDATE notifications n
 SET next_attempt_at = now() + make_interval(secs => $1::double precision)
 FROM guardians g, tenants t
 WHERE n.id IN (SELECT q.id FROM notifications q
-               WHERE q.status = 'queued' AND q.channel = 'sms' AND q.event = 'otp' AND q.next_attempt_at <= now()
-               ORDER BY q.next_attempt_at
+               WHERE q.status = 'queued' AND q.channel = 'sms' AND q.event IN ('otp', 'invite')
+                 AND q.next_attempt_at <= now()
+               ORDER BY q.event <> 'otp', q.next_attempt_at
                LIMIT $2
                FOR UPDATE SKIP LOCKED)
   AND g.tenant_id = n.tenant_id AND g.id = n.guardian_id
   AND t.id = n.tenant_id
-RETURNING n.id, n.tenant_id, n.dedupe_key, coalesce(n.data ->> 'box', '')::text AS box, n.attempts,
-          (n.created_at < now() - interval '5 minutes')::boolean AS stale,
-          g.mobile, g.app_enabled, t.short_name, t.is_demo
+RETURNING n.id, n.tenant_id, n.event, n.dedupe_key, coalesce(n.data ->> 'box', '')::text AS box, n.attempts,
+          (n.event = 'otp' AND n.created_at < now() - interval '5 minutes')::boolean AS stale,
+          g.mobile, g.app_enabled, t.code AS school_code, t.short_name, t.is_demo
 `
 
-type ClaimOTPSMSRow struct {
+type ClaimSMSRow struct {
 	ID         int64
 	TenantID   int64
+	Event      string
 	DedupeKey  string
 	Box        string
 	Attempts   int16
 	Stale      bool
 	Mobile     string
 	AppEnabled bool
+	SchoolCode string
 	ShortName  string
 	IsDemo     bool
 }
 
 // Worker → notification outbox (docs/02 A10). Runs as sf_platform; the claim is cross-tenant by design, every
 // write names the row's tenant.
-// Worker → parent login codes due for sending, oldest first. Claimed by pushing next_attempt_at out by a lease, in a
-// short transaction; the SMS is sent after it commits, and each row is settled on its own. A worker that dies
-// mid-send leaves the row to be retried when the lease ends (or skipped as stale). stale: the code (5 min) has
-// expired, so sending it would be useless.
-func (q *Queries) ClaimOTPSMS(ctx context.Context, leaseSecs float64, rowLimit int32) ([]ClaimOTPSMSRow, error) {
-	rows, err := q.db.Query(ctx, claimOTPSMS, leaseSecs, rowLimit)
+// Worker → SMS due for sending: parent login codes ('otp') first, then invites ('invite'), each oldest first, so a
+// school inviting every parent at once never holds up a login code. Claimed by pushing next_attempt_at out by a
+// lease, in a short transaction; the SMS is sent after it commits, and each row is settled on its own. A worker that
+// dies mid-send leaves the row to be retried when the lease ends (or skipped as stale). stale: a login code (5 min)
+// has expired, so sending it would be useless; invites don't go stale.
+func (q *Queries) ClaimSMS(ctx context.Context, leaseSecs float64, rowLimit int32) ([]ClaimSMSRow, error) {
+	rows, err := q.db.Query(ctx, claimSMS, leaseSecs, rowLimit)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	items := []ClaimOTPSMSRow{}
+	items := []ClaimSMSRow{}
 	for rows.Next() {
-		var i ClaimOTPSMSRow
+		var i ClaimSMSRow
 		if err := rows.Scan(
 			&i.ID,
 			&i.TenantID,
+			&i.Event,
 			&i.DedupeKey,
 			&i.Box,
 			&i.Attempts,
 			&i.Stale,
 			&i.Mobile,
 			&i.AppEnabled,
+			&i.SchoolCode,
 			&i.ShortName,
 			&i.IsDemo,
 		); err != nil {

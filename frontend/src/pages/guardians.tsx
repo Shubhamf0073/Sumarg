@@ -6,6 +6,7 @@ import {
   type GuardianUpdate,
   type StudentGuardianIn,
   useGuardians,
+  useInviteGuardian,
   useSetStudentGuardians,
   useStudentGuardians,
   useUpdateGuardian,
@@ -95,14 +96,15 @@ export function GuardiansPage() {
                     )}
                   </td>
                   {canEdit && (
-                    <td>
+                    <td style={{ whiteSpace: "nowrap" }}>
                       <button
                         className="btn btn-sm btn-outline"
                         type="button"
                         onClick={() => setEditing(g)}
                       >
                         Edit
-                      </button>
+                      </button>{" "}
+                      {g.app_enabled && <InviteButton id={g.id} />}
                     </td>
                   )}
                 </tr>
@@ -122,6 +124,36 @@ export function GuardiansPage() {
             </div>
           )}
         </section>
+      )}
+    </>
+  );
+}
+
+/** Sends the app invite SMS; says when one already went today (one per guardian per day). */
+function InviteButton({ id }: { id: number }) {
+  const invite = useInviteGuardian();
+  if (invite.isSuccess) {
+    return (
+      <span className="mut" role="status">
+        {invite.data.queued ? "Invite queued" : "Already sent today"}
+      </span>
+    );
+  }
+  return (
+    <>
+      <button
+        className="btn btn-sm btn-outline"
+        type="button"
+        disabled={invite.isPending}
+        onClick={() => invite.mutate(id)}
+      >
+        Invite
+      </button>
+      {invite.isError && (
+        <span role="alert" className="mut">
+          {" "}
+          {invite.error.message}
+        </span>
       )}
     </>
   );

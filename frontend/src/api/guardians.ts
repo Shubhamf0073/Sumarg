@@ -12,6 +12,7 @@ import type { components } from "./schema";
 export type Guardian = components["schemas"]["Guardian"];
 export type GuardianListItem = components["schemas"]["GuardianListItem"];
 export type GuardianUpdate = components["schemas"]["GuardianUpdate"];
+export type Invite = components["schemas"]["Invite"];
 export type StudentGuardian = components["schemas"]["StudentGuardian"];
 export type StudentGuardianIn = components["schemas"]["StudentGuardianIn"];
 
@@ -53,6 +54,20 @@ export function useUpdateGuardian(id: number) {
     },
     // A 409 (changed meanwhile) also reloads, so the next try starts from the current version.
     onSettled: () => qc.invalidateQueries({ queryKey: GUARDIANS }),
+  });
+}
+
+/** Sends the guardian the invite SMS (at most one per IST day: `queued` false then) and returns the school's
+ * invite page, `/i/<school code>` — the same link and QR for every guardian. */
+export function useInviteGuardian() {
+  return useMutation({
+    mutationFn: async (id: number) => {
+      const { data, error, response } = await api.POST("/api/school/guardians/{id}/invite", {
+        params: { path: { id } },
+      });
+      if (error || !data) fail(response.status, error?.message, "Could not send the invite.");
+      return data;
+    },
   });
 }
 

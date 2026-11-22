@@ -118,10 +118,12 @@ and its host tests, Expo app config.
 - [x] M2.3b Known mobile, other name: `PUT …/students/{id}/guardians` → 409 `guardian_exists` (stored name in the
   message) unless `link_existing: true`, when a known mobile not yet linked to the student comes with a different name;
   portal asks and resends. The M9.2 import goes through the same rule
-- [ ] M2.3a Invites: `POST /school/guardians/{id}/invite` → DLT invite SMS through the worker (`notifications.event`
-  gains `invite`, dedupe per guardian per day) + `{url}`; link and QR carry the **school code** only
+- [x] M2.3a Invites: `POST /school/guardians/{id}/invite` → DLT invite SMS through the worker (`notifications.event`
+  gains `invite`, dedupe per guardian per day) + `{path}`; link carries the **school code** only
   (`/i/<school code>`, no per-guardian token); public portal page `/i/:code` (school code + store links; nginx `/`
-  already serves the portal); QR rendered in the portal with a small JS library (via `/add-dependency`), printable
+  already serves the portal)
+- [ ] M2.3c Printable school QR (`/i/<school code>`) in the portal with a small JS library — blocked on
+  `/add-dependency` (human approval of the package)
 - [ ] M2.4 RFID cards issue/revoke (desk reader via USB HID in the portal, or type UID), roster versioning per unit
 - [ ] M2.5 Daily trip creation job; holidays list
 

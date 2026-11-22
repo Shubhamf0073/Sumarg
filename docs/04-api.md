@@ -55,7 +55,7 @@ Auth errors: 401 `bad_credentials` (one body for unknown school, unknown mobile,
 Dashboard (`GET /school/dashboard` — counts, open alerts, trips today, units online), live board
 (`GET /school/live` — all buses of the user's scope), campuses, vehicles, crew, routes + stops (`PUT /school/routes/{id}/stops`
 → Routes API once), students (+ `POST /school/students/import` CSV/XLSX), cards (`POST /school/students/{id}/card`,
-`DELETE …/card` with reason), guardians + invites (`POST /school/guardians/invite` → link/QR), trips (list, detail,
+`DELETE …/card` with reason), guardians + invites (`POST /school/guardians/{id}/invite` → SMS + link), trips (list, detail,
 cancel), boardings (void with reason), alerts (ack/resolve), incidents, absences, requests (approve/reject),
 announcements, reports (`GET /school/reports/{kind}.csv?from&to&route`), settings, audit, users. All list endpoints
 follow the paging rule; all writes are audited. Permissions and campus scope: docs/05 §2.
@@ -89,6 +89,7 @@ follow the paging rule; all writes are audited. Permissions and campus scope: do
 | `GET /school/guardians` | `transport` | paged by id; `q` (name contains, or mobile prefix); each with `children` (count of current links in scope); a campus user gets only guardians currently linked to a student of their campus |
 | `GET /school/guardians/{id}` | `transport` | out of scope → 404; with `children[{student_id, name, admission_no, relation, is_primary, can_pickup}]` (in scope only) |
 | `PATCH /school/guardians/{id}` | `transport` | name, mobile, language, app_enabled + `version`; stale → 409 `guardian_changed`; taken mobile → 409 `duplicate`; a new mobile or switching the app off ends the guardian's sessions in the same transaction; a campus user may change a guardian's mobile or app access only while the guardian has no current link on another campus (→ 403 `forbidden`, checked again in the UPDATE) — else linking a known mobile and moving it to their own number would take over that parent's login |
+| `POST /school/guardians/{id}/invite` | `transport` | out of scope → 404; app access off → 409 `app_disabled`; queues the invite SMS (DLT invite template: school short name, school code, `https://<domain>/i/<school code>`) in the outbox, at most one per guardian per IST day (dedupe `invite:<guardian id>:<date>`); 202 `{path: "/i/<school code>", queued}` — `queued` false when one already went today. The link carries the school code only (no per-guardian token), so it is the same for every parent; audited without the mobile. The worker sends invites after login codes, skips demo schools, and skips (`invite template not configured`) while `SMS_DLT_TEMPLATE_INVITE` is empty |
 | `GET /school/users` | `settings` | staff and crew, paged by id, with `secret_set` (the user has set their own password/PIN); a campus user gets only their campus's users |
 | `GET /school/users/{id}` | `settings` | out of scope → 404 |
 | `POST /school/users` | `settings` | name, mobile (`^[6-9][0-9]{9}$`), email?, role, campus_id? (owner → none; a campus user only on their campus, never all-campus → 404) → 201 `{user, link?{url, expires_at}, pin?}`: portal roles get a one-time set-password link, crew a 6-digit PIN — each shown once; a role above the caller's → 403 `forbidden`; taken mobile → 409 `duplicate`; inactive campus → 409 `campus_inactive` |
