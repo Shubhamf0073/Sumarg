@@ -42,12 +42,28 @@ WHERE sg.guardian_id = @guardian_id AND sg.is_active
   AND (sqlc.narg(scope)::bigint IS NULL OR st.campus_id = sqlc.narg(scope)::bigint)
 ORDER BY st.name, st.id;
 
+-- name: GuardianLinkedElsewhere :one
+-- Edit guardian → does a campus user's guardian also have a current link to a student of another campus? Then only
+-- a school-wide user may change their login (mobile, app access): otherwise a campus user could link any guardian by
+-- mobile, move the mobile to their own and sign in as them.
+SELECT EXISTS (SELECT 1 FROM student_guardians sg
+               JOIN students st ON st.tenant_id = sg.tenant_id AND st.id = sg.student_id
+               WHERE sg.guardian_id = @guardian_id AND sg.is_active AND st.campus_id <> @scope::bigint)::boolean;
+
 -- name: UpdateGuardian :one
--- Edit guardian, conditional on the version the form was loaded with. No row = gone or changed meanwhile. A taken
--- mobile → unique violation (409 duplicate).
-UPDATE guardians
+-- Edit guardian, conditional on the version the form was loaded with. No row = gone or changed meanwhile, or (scope
+-- set) the login would change while the guardian is linked on another campus — the same rule as
+-- GuardianLinkedElsewhere, repeated here so a link made meanwhile can't slip past it. A taken mobile → unique
+-- violation (409 duplicate).
+UPDATE guardians g
 SET name = @name, mobile = @mobile, language = @language, app_enabled = @app_enabled, version = version + 1
-WHERE id = @id AND version = @version
+WHERE g.id = @id AND g.version = @version
+  AND (sqlc.narg(scope)::bigint IS NULL
+       OR (g.mobile = @mobile AND g.app_enabled = @app_enabled)
+       OR NOT EXISTS (SELECT 1 FROM student_guardians sg
+                      JOIN students st ON st.tenant_id = sg.tenant_id AND st.id = sg.student_id
+                      WHERE sg.tenant_id = g.tenant_id AND sg.guardian_id = g.id AND sg.is_active
+                        AND st.campus_id <> sqlc.narg(scope)::bigint))
 RETURNING id, name, mobile, language, app_enabled, version, created_at;
 
 -- name: EndGuardianSessions :execrows

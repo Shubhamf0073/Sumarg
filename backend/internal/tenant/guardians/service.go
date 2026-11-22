@@ -23,6 +23,8 @@ var (
 	errStudentNotFound = httpx.NewError(http.StatusNotFound, "not_found", "No such student.")
 	errChanged         = httpx.NewError(http.StatusConflict, "guardian_changed",
 		"Someone changed this guardian meanwhile. Reload and try again.")
+	errShared = httpx.NewError(http.StatusForbidden, "forbidden",
+		"This guardian also has children on another campus. Ask a school-wide admin to change their mobile or app access.")
 	errDuplicate = httpx.NewError(http.StatusConflict, "duplicate", "Another guardian already has this mobile number.")
 	errValue     = httpx.NewError(http.StatusUnprocessableEntity, "value_invalid",
 		"One of the values isn't accepted. Check the form and try again.")
@@ -127,9 +129,32 @@ func updateGuardian(ctx context.Context, id int64, b GuardianUpdate) (*Guardian,
 	if err != nil {
 		return nil, fmt.Errorf("guardians: get: %w", err)
 	}
+	// A campus user may change a guardian's login (mobile, app access) only while the guardian has no current link
+	// on another campus; UpdateGuardian repeats the rule, so a link made meanwhile can't slip past it.
+	login := b.Mobile != old.Mobile || b.AppEnabled != old.AppEnabled
+	shared := func() (bool, error) {
+		if !login || p.Scope() == nil {
+			return false, nil
+		}
+		v, err := q.GuardianLinkedElsewhere(ctx, id, *p.Scope())
+		if err != nil {
+			return false, fmt.Errorf("guardians: linked elsewhere: %w", err)
+		}
+		return v, nil
+	}
+	if sh, err := shared(); err != nil {
+		return nil, err
+	} else if sh {
+		return nil, errShared
+	}
 	r, err := q.UpdateGuardian(ctx, tenantq.UpdateGuardianParams{Name: cleanName(b.Name), Mobile: b.Mobile,
-		Language: b.Language, AppEnabled: b.AppEnabled, ID: id, Version: b.Version})
+		Language: b.Language, AppEnabled: b.AppEnabled, ID: id, Version: b.Version, Scope: p.Scope()})
 	if errors.Is(err, pgx.ErrNoRows) {
+		if sh, err := shared(); err != nil {
+			return nil, err
+		} else if sh {
+			return nil, errShared
+		}
 		return nil, errChanged
 	}
 	if err != nil {

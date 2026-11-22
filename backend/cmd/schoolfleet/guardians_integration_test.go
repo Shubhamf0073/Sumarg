@@ -210,6 +210,21 @@ func TestGuardiansTwoSchools(t *testing.T) {
 		t.Fatalf("east sees mother's children: %s", r.raw)
 	}
 
+	// The mother is linked on Main too: the East user can't take over her login (new mobile → sign in as her) or
+	// switch her app off; a rename is fine. A school-wide user can do both (below).
+	takeover := map[string]any{"version": 1, "name": "Meera Shah", "mobile": "9876500099", "language": "gu",
+		"app_enabled": true}
+	wantCode(t, "east moves shared mobile", e.do(t, schoolCall(tm, http.MethodPatch, guardianPath(mother), takeover)),
+		http.StatusForbidden, "forbidden")
+	wantCode(t, "east switches shared app off", e.do(t, schoolCall(tm, http.MethodPatch, guardianPath(mother),
+		with(takeover, "mobile", "9876500001", "app_enabled", false))), http.StatusForbidden, "forbidden")
+	wantCode(t, "east renames shared", e.do(t, schoolCall(tm, http.MethodPatch, guardianPath(mother),
+		with(takeover, "mobile", "9876500001", "name", "Meera R Shah"))), http.StatusOK, "")
+	if n := e.count(t, `SELECT count(*) FROM guardians WHERE id = $1 AND mobile = '9876500001' AND app_enabled
+		AND version = 2`, mother); n != 1 {
+		t.Fatal("shared guardian's login changed by a campus user")
+	}
+
 	// Edit: version lock, duplicate mobile, sessions end on a new mobile / app off, not on a rename.
 	e.parentToken(t, a, father, "install-father-1")
 	live := func() int {
@@ -236,13 +251,13 @@ func TestGuardiansTwoSchools(t *testing.T) {
 	}
 	e.parentToken(t, a, mother, "install-mother-1")
 	wantCode(t, "new mobile", e.do(t, schoolCall(oa, http.MethodPatch, guardianPath(mother),
-		map[string]any{"version": 1, "name": "Meera Shah", "mobile": "9876500055", "language": "gu",
+		map[string]any{"version": 2, "name": "Meera Shah", "mobile": "9876500055", "language": "gu",
 			"app_enabled": true})), http.StatusOK, "")
 	if n := e.count(t, `SELECT count(*) FROM sessions WHERE guardian_id = $1 AND revoked_at IS NULL`, mother); n != 0 {
 		t.Fatal("new mobile kept the session")
 	}
 	if n := e.count(t, `SELECT count(*) FROM audit_log WHERE tenant_id = $1 AND action = 'guardian.updated'
-		AND changes::text NOT LIKE '%98765%'`, a.id); n != 3 {
+		AND changes::text NOT LIKE '%98765%'`, a.id); n != 4 {
 		t.Fatalf("guardian audit rows: %d", n)
 	}
 

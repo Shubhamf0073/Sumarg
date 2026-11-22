@@ -147,6 +147,22 @@ func (q *Queries) GuardianChildren(ctx context.Context, guardianID int64, scope 
 	return items, nil
 }
 
+const guardianLinkedElsewhere = `-- name: GuardianLinkedElsewhere :one
+SELECT EXISTS (SELECT 1 FROM student_guardians sg
+               JOIN students st ON st.tenant_id = sg.tenant_id AND st.id = sg.student_id
+               WHERE sg.guardian_id = $1 AND sg.is_active AND st.campus_id <> $2::bigint)::boolean
+`
+
+// Edit guardian → does a campus user's guardian also have a current link to a student of another campus? Then only
+// a school-wide user may change their login (mobile, app access): otherwise a campus user could link any guardian by
+// mobile, move the mobile to their own and sign in as them.
+func (q *Queries) GuardianLinkedElsewhere(ctx context.Context, guardianID int64, scope int64) (bool, error) {
+	row := q.db.QueryRow(ctx, guardianLinkedElsewhere, guardianID, scope)
+	var column_1 bool
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
 const listGuardians = `-- name: ListGuardians :many
 
 SELECT g.id, g.name, g.mobile, g.language, g.app_enabled, g.version, g.created_at,
@@ -303,9 +319,15 @@ func (q *Queries) StudentGuardians(ctx context.Context, studentID int64) ([]Stud
 }
 
 const updateGuardian = `-- name: UpdateGuardian :one
-UPDATE guardians
+UPDATE guardians g
 SET name = $1, mobile = $2, language = $3, app_enabled = $4, version = version + 1
-WHERE id = $5 AND version = $6
+WHERE g.id = $5 AND g.version = $6
+  AND ($7::bigint IS NULL
+       OR (g.mobile = $2 AND g.app_enabled = $4)
+       OR NOT EXISTS (SELECT 1 FROM student_guardians sg
+                      JOIN students st ON st.tenant_id = sg.tenant_id AND st.id = sg.student_id
+                      WHERE sg.tenant_id = g.tenant_id AND sg.guardian_id = g.id AND sg.is_active
+                        AND st.campus_id <> $7::bigint))
 RETURNING id, name, mobile, language, app_enabled, version, created_at
 `
 
@@ -316,6 +338,7 @@ type UpdateGuardianParams struct {
 	AppEnabled bool
 	ID         int64
 	Version    int32
+	Scope      *int64
 }
 
 type UpdateGuardianRow struct {
@@ -328,8 +351,10 @@ type UpdateGuardianRow struct {
 	CreatedAt  time.Time
 }
 
-// Edit guardian, conditional on the version the form was loaded with. No row = gone or changed meanwhile. A taken
-// mobile → unique violation (409 duplicate).
+// Edit guardian, conditional on the version the form was loaded with. No row = gone or changed meanwhile, or (scope
+// set) the login would change while the guardian is linked on another campus — the same rule as
+// GuardianLinkedElsewhere, repeated here so a link made meanwhile can't slip past it. A taken mobile → unique
+// violation (409 duplicate).
 func (q *Queries) UpdateGuardian(ctx context.Context, arg UpdateGuardianParams) (UpdateGuardianRow, error) {
 	row := q.db.QueryRow(ctx, updateGuardian,
 		arg.Name,
@@ -338,6 +363,7 @@ func (q *Queries) UpdateGuardian(ctx context.Context, arg UpdateGuardianParams) 
 		arg.AppEnabled,
 		arg.ID,
 		arg.Version,
+		arg.Scope,
 	)
 	var i UpdateGuardianRow
 	err := row.Scan(
