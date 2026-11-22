@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { useMe } from "../api/auth";
 import {
+  GuardianExists,
   type GuardianListItem,
   type GuardianUpdate,
   type StudentGuardianIn,
@@ -248,6 +249,16 @@ function GuardianRows({
   const [rows, setRows] = useState<Row[]>(initial);
   const set = (i: number, patch: Partial<Row>) =>
     setRows(rows.map((r, j) => (j === i ? { ...r, ...patch } : r)));
+  // linkExisting: the user confirmed linking the school's guardians the server named (409 guardian_exists).
+  const send = (linkExisting: boolean) =>
+    save.mutate(
+      rows.map(({ known: _k, ...r }) => ({
+        ...r,
+        name: r.name.trim(),
+        ...(linkExisting ? { link_existing: true } : {}),
+      })),
+      { onSuccess: onDone },
+    );
   const mobiles = rows.map((r) => r.mobile);
   const incomplete =
     rows.some((r) => !r.name.trim() || !MOBILE.test(r.mobile)) ||
@@ -259,16 +270,13 @@ function GuardianRows({
       style={{ display: "grid", gap: 12 }}
       onSubmit={(e) => {
         e.preventDefault();
-        save.mutate(
-          rows.map(({ known: _k, ...r }) => ({ ...r, name: r.name.trim() })),
-          { onSuccess: onDone },
-        );
+        send(false);
       }}
     >
       <h2 className="fs16 b">Guardians of {title}</h2>
       <p className="mut">
-        A mobile the school already has links that guardian as they are; edit their name on the
-        Guardians page.
+        A mobile the school already has links that guardian as they are (you are asked first if the
+        name you typed differs); edit their name on the Guardians page.
       </p>
       <table className="tbl">
         <thead>
@@ -373,7 +381,25 @@ function GuardianRows({
           ))}
         </tbody>
       </table>
-      {save.error && <p role="alert">{save.error.message}</p>}
+      {save.error instanceof GuardianExists ? (
+        <div
+          role="alert"
+          className="row"
+          style={{ gap: 8, flexWrap: "wrap", alignItems: "center" }}
+        >
+          <span>{save.error.message}</span>
+          <button
+            className="btn btn-sm btn-primary"
+            type="button"
+            disabled={save.isPending}
+            onClick={() => send(true)}
+          >
+            Link them as they are
+          </button>
+        </div>
+      ) : (
+        save.error && <p role="alert">{save.error.message}</p>
+      )}
       <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
         <button
           className="btn btn-outline"

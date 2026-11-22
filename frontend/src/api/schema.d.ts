@@ -1718,6 +1718,8 @@ export interface components {
              * @enum {string}
              */
             language: "en" | "gu" | "hi";
+            /** @description confirm linking the school's guardian with this mobile though the stored name differs (else 409 guardian_exists) */
+            link_existing?: boolean;
             mobile: string;
             /** @description used only when the mobile is new to the school */
             name: string;
@@ -5354,6 +5356,15 @@ export interface operations {
             };
             /** @description Not Found */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Conflict */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };

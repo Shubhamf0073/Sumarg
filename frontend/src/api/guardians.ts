@@ -70,6 +70,9 @@ export function useStudentGuardians(studentId: number) {
   });
 }
 
+/** 409 guardian_exists: a known mobile came with another name; the message names the stored guardian(s). */
+export class GuardianExists extends Error {}
+
 export function useSetStudentGuardians(studentId: number) {
   const qc = useQueryClient();
   return useMutation({
@@ -78,6 +81,7 @@ export function useSetStudentGuardians(studentId: number) {
         params: { path: { id: studentId } },
         body: { guardians },
       });
+      if (error?.code === "guardian_exists") throw new GuardianExists(error.message);
       if (error || !data) fail(response.status, error?.message, "Could not save the guardians.");
       return data.items ?? [];
     },

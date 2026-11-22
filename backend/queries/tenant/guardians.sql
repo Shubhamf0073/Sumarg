@@ -87,6 +87,17 @@ JOIN guardians g ON g.tenant_id = sg.tenant_id AND g.id = sg.guardian_id
 WHERE sg.student_id = @student_id AND sg.is_active
 ORDER BY sg.is_primary DESC, g.name, g.id;
 
+-- name: KnownGuardians :many
+-- Student → set guardians, before linking: the school's guardians with these mobiles, and whether each is already a
+-- current guardian of this student. A known mobile not yet linked whose stored name differs from the typed one
+-- needs link_existing (409 guardian_exists), so a typo matching another family's number isn't linked silently.
+SELECT g.mobile, g.name,
+       EXISTS (SELECT 1 FROM student_guardians sg
+               WHERE sg.tenant_id = g.tenant_id AND sg.guardian_id = g.id AND sg.student_id = @student_id
+                 AND sg.is_active)::boolean AS linked
+FROM guardians g
+WHERE g.mobile = ANY (@mobiles::text[]);
+
 -- name: CreateGuardianIfNew :many
 -- Student → set guardians: a mobile the school doesn't have yet becomes a guardian. No row = the mobile is taken
 -- (then GuardianByMobile links the stored one as it is).

@@ -42,7 +42,7 @@ func Register(api huma.API) {
 	huma.Register(api, huma.Operation{
 		OperationID: "student-guardians-set", Method: http.MethodPut, Path: StudentPath, Tags: []string{"school"},
 		Summary: "Replace a student's guardians (by mobile: new ones are made, known ones linked as stored)",
-		Errors: []int{http.StatusUnauthorized, http.StatusForbidden, http.StatusNotFound,
+		Errors: []int{http.StatusUnauthorized, http.StatusForbidden, http.StatusNotFound, http.StatusConflict,
 			http.StatusUnprocessableEntity, http.StatusLocked},
 	}, setForStudent)
 }
@@ -112,6 +112,8 @@ type StudentGuardianIn struct {
 	Relation  string `json:"relation" enum:"mother,father,guardian,grandparent,sibling,other"`
 	IsPrimary bool   `json:"is_primary" doc:"at most one per student"`
 	CanPickup bool   `json:"can_pickup" doc:"may receive the child at the drop stop"`
+	// LinkExisting confirms linking a guardian the school already has under this mobile with another name.
+	LinkExisting bool `json:"link_existing,omitempty" doc:"confirm linking the school's guardian with this mobile though the stored name differs (else 409 guardian_exists)"`
 }
 
 type listIn struct {

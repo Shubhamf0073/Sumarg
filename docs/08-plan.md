@@ -115,6 +115,9 @@ and its host tests, Expo app config.
   unique index; `can_pickup`), `GET/PATCH /school/guardians[/{id}]` (campus user: guardians linked to their campus's
   students; version → 409 `guardian_changed`; new mobile / app off ends their sessions). Parent-scope queries read
   active links only. Portal: guardians on the student form + `/guardians` list/edit
+- [x] M2.3b Known mobile, other name: `PUT …/students/{id}/guardians` → 409 `guardian_exists` (stored name in the
+  message) unless `link_existing: true`, when a known mobile not yet linked to the student comes with a different name;
+  portal asks and resends. The M9.2 import goes through the same rule
 - [ ] M2.3a Invites: `POST /school/guardians/{id}/invite` → DLT invite SMS through the worker (`notifications.event`
   gains `invite`, dedupe per guardian per day) + `{url}`; link and QR carry the **school code** only
   (`/i/<school code>`, no per-guardian token); public portal page `/i/:code` (school code + store links; nginx `/`

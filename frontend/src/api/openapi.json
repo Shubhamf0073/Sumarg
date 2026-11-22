@@ -2921,6 +2921,10 @@
             ],
             "type": "string"
           },
+          "link_existing": {
+            "description": "confirm linking the school's guardian with this mobile though the stored name differs (else 409 guardian_exists)",
+            "type": "boolean"
+          },
           "mobile": {
             "pattern": "^[6-9][0-9]{9}$",
             "type": "string"
@@ -7896,6 +7900,16 @@
               }
             },
             "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Conflict"
           },
           "422": {
             "content": {

@@ -242,6 +242,9 @@ func setStudentLinks(ctx context.Context, studentID int64, in []StudentGuardianI
 	if err != nil {
 		return nil, err
 	}
+	if err := confirmKnown(ctx, q, studentID, in); err != nil {
+		return nil, err
+	}
 	ids := make([]int64, len(in))
 	for i, l := range in {
 		if ids[i], err = resolve(ctx, q, l); err != nil {
@@ -287,6 +290,44 @@ func validate(in []StudentGuardianIn) error {
 	}
 	return nil
 }
+
+// confirmKnown refuses (409 guardian_exists) a mobile the school already has, not yet linked to this student, whose
+// stored name differs from the typed one, unless the entry says link_existing: a one-digit typo matching another
+// family's number would otherwise give that parent this child. The message names each stored guardian (the accepted
+// in-school disclosure, docs/04) so the portal can ask and resend.
+func confirmKnown(ctx context.Context, q *tenantq.Queries, studentID int64, in []StudentGuardianIn) error {
+	if len(in) == 0 {
+		return nil
+	}
+	mobiles := make([]string, len(in))
+	for i, l := range in {
+		mobiles[i] = l.Mobile
+	}
+	known, err := q.KnownGuardians(ctx, studentID, mobiles)
+	if err != nil {
+		return fmt.Errorf("guardians: known: %w", err)
+	}
+	byMobile := make(map[string]tenantq.KnownGuardiansRow, len(known))
+	for _, k := range known {
+		byMobile[k.Mobile] = k
+	}
+	var clash []string
+	for _, l := range in {
+		k, ok := byMobile[l.Mobile]
+		if !ok || k.Linked || l.LinkExisting || sameName(k.Name, l.Name) {
+			continue
+		}
+		clash = append(clash, l.Mobile+" is "+k.Name)
+	}
+	if len(clash) == 0 {
+		return nil
+	}
+	return httpx.NewError(http.StatusConflict, "guardian_exists", "The school already has "+
+		strings.Join(clash, "; ")+". Check the number, or confirm to link them as they are.")
+}
+
+// sameName compares names ignoring case and spacing.
+func sameName(a, b string) bool { return strings.EqualFold(cleanName(a), cleanName(b)) }
 
 // resolve returns the school's guardian for l.Mobile, making one with l's name and language if the mobile is new.
 func resolve(ctx context.Context, q *tenantq.Queries, l StudentGuardianIn) (int64, error) {

@@ -163,6 +163,44 @@ func (q *Queries) GuardianLinkedElsewhere(ctx context.Context, guardianID int64,
 	return column_1, err
 }
 
+const knownGuardians = `-- name: KnownGuardians :many
+SELECT g.mobile, g.name,
+       EXISTS (SELECT 1 FROM student_guardians sg
+               WHERE sg.tenant_id = g.tenant_id AND sg.guardian_id = g.id AND sg.student_id = $1
+                 AND sg.is_active)::boolean AS linked
+FROM guardians g
+WHERE g.mobile = ANY ($2::text[])
+`
+
+type KnownGuardiansRow struct {
+	Mobile string
+	Name   string
+	Linked bool
+}
+
+// Student → set guardians, before linking: the school's guardians with these mobiles, and whether each is already a
+// current guardian of this student. A known mobile not yet linked whose stored name differs from the typed one
+// needs link_existing (409 guardian_exists), so a typo matching another family's number isn't linked silently.
+func (q *Queries) KnownGuardians(ctx context.Context, studentID int64, mobiles []string) ([]KnownGuardiansRow, error) {
+	rows, err := q.db.Query(ctx, knownGuardians, studentID, mobiles)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []KnownGuardiansRow{}
+	for rows.Next() {
+		var i KnownGuardiansRow
+		if err := rows.Scan(&i.Mobile, &i.Name, &i.Linked); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listGuardians = `-- name: ListGuardians :many
 
 SELECT g.id, g.name, g.mobile, g.language, g.app_enabled, g.version, g.created_at,

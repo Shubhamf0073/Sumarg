@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"os"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/jackc/pgx/v5"
@@ -85,9 +86,25 @@ func TestGuardiansTwoSchools(t *testing.T) {
 		t.Fatalf("set audit rows: %d", n)
 	}
 
-	// A sibling: the known mobile links the stored guardian as it is (the sent name is ignored).
+	// A sibling: a known mobile with another name is refused until confirmed (a typo matching another family's
+	// number mustn't link silently); the message names the stored guardian; nothing is saved.
 	r = e.do(t, schoolCall(oa, http.MethodPut, studentGuardiansPath(s2), setGuardians(
 		linkBody("9876500001", "Someone Else", "mother", true, true))))
+	wantCode(t, "known mobile, other name", r, http.StatusConflict, "guardian_exists")
+	if msg, _ := r.body["message"].(string); !strings.Contains(msg, "9876500001 is Meera Shah") {
+		t.Fatalf("guardian_exists message: %s", r.raw)
+	}
+	if n := e.count(t, `SELECT count(*) FROM student_guardians WHERE tenant_id = $1 AND student_id = $2`, a.id, s2); n != 0 {
+		t.Fatalf("refused save linked %d", n)
+	}
+	// The same name (any case and spacing) links without asking.
+	wantCode(t, "known mobile, same name", e.do(t, schoolCall(oa, http.MethodPut, studentGuardiansPath(s2),
+		setGuardians(linkBody("9876500001", " meera  SHAH", "mother", true, true)))), http.StatusOK, "")
+	wantCode(t, "unlink s2 again", e.do(t, schoolCall(oa, http.MethodPut, studentGuardiansPath(s2), setGuardians())),
+		http.StatusOK, "")
+	// Confirmed: linked as stored (the sent name is ignored).
+	r = e.do(t, schoolCall(oa, http.MethodPut, studentGuardiansPath(s2), setGuardians(
+		with(linkBody("9876500001", "Someone Else", "mother", true, true), "link_existing", true))))
 	wantCode(t, "set s2", r, http.StatusOK, "")
 	if ids := linkedIDs(t, r); !slices.Equal(ids, []int64{mother}) ||
 		r.body["items"].([]any)[0].(map[string]any)["guardian"].(map[string]any)["name"] != "Meera Shah" {
@@ -203,7 +220,7 @@ func TestGuardiansTwoSchools(t *testing.T) {
 	wantCode(t, "east, blank name", e.do(t, schoolCall(tm, http.MethodPut, studentGuardiansPath(sEast), setGuardians(
 		linkBody("9876500001", "", "mother", false, true)))), http.StatusBadRequest, "validation_failed") // name required
 	wantCode(t, "east links mother", e.do(t, schoolCall(tm, http.MethodPut, studentGuardiansPath(sEast), setGuardians(
-		linkBody("9876500001", "Meera", "mother", false, true)))), http.StatusOK, "")
+		with(linkBody("9876500001", "Meera", "mother", false, true), "link_existing", true)))), http.StatusOK, "")
 	r = e.do(t, schoolCall(tm, http.MethodGet, guardianPath(mother), nil))
 	wantCode(t, "east gets mother", r, http.StatusOK, "")
 	if kids := r.body["children"].([]any); len(kids) != 1 || int64(kids[0].(map[string]any)["student_id"].(float64)) != sEast {
