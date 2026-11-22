@@ -282,6 +282,112 @@ func TestStudentsStopRace(t *testing.T) {
 	wantCode(t, "assign racing retire", <-got, http.StatusConflict, "assignment_invalid")
 }
 
+// Route edits vs students: while an active student rides a route (either way), it can't move campus, flip direction
+// or be switched off (409 route_in_use, nothing saved); other edits go through. Left students don't hold it, and
+// another school's students never count.
+func TestStudentsRouteInUse(t *testing.T) {
+	e, a, b := newAuthEnv(t)
+	oa, ob := e.owner(t, a), e.owner(t, b)
+	mainA, mainB := e.campusOf(t, a), e.campusOf(t, b)
+	r := e.do(t, schoolCall(oa, http.MethodPost, campuses.Path, campusBody("EAST")))
+	wantCode(t, "create campus", r, http.StatusCreated, "")
+	east := idOf(r)
+	am, amStops := e.routeWithStops(t, oa, mainA, "R-01", "to_school", 1)
+	pm, pmStops := e.routeWithStops(t, oa, mainA, "R-01", "from_school", 1)
+	spare, spareStops := e.routeWithStops(t, oa, mainA, "R-02", "to_school", 1)
+	bm, bmStops := e.routeWithStops(t, ob, mainB, "B-01", "to_school", 1)
+
+	wantCode(t, "S1 both ways", e.do(t, schoolCall(oa, http.MethodPost, students.Path, with(studentBody(mainA, "S1"),
+		"to_route_id", am, "to_stop_id", amStops[0], "from_route_id", pm, "from_stop_id", pmStops[0]))),
+		http.StatusCreated, "")
+	wantCode(t, "S2 left on spare", e.do(t, schoolCall(oa, http.MethodPost, students.Path, with(studentBody(mainA, "S2"),
+		"status", "left", "to_route_id", spare, "to_stop_id", spareStops[0]))), http.StatusCreated, "")
+	wantCode(t, "B's student", e.do(t, schoolCall(ob, http.MethodPost, students.Path, with(studentBody(mainB, "S1"),
+		"to_route_id", bm, "to_stop_id", bmStops[0]))), http.StatusCreated, "")
+
+	amBody := with(routeBody(mainA, "R-01", "to_school"), "version", 2)
+	pmBody := with(routeBody(mainA, "R-01", "from_school"), "version", 2)
+	for name, c := range map[string]struct {
+		id   int64
+		body map[string]any
+	}{
+		"move campus":    {am, with(amBody, "campus_id", east)},
+		"flip direction": {am, with(amBody, "direction", "from_school", "code", "R-01X")},
+		"switch off":     {am, with(amBody, "is_active", false)},
+		"switch off pm":  {pm, with(pmBody, "is_active", false)},
+	} {
+		wantCode(t, name, e.do(t, schoolCall(oa, http.MethodPatch, routePath(c.id), c.body)),
+			http.StatusConflict, "route_in_use")
+	}
+	if n := e.count(t, `SELECT count(*) FROM routes WHERE tenant_id = $1 AND id = ANY ($2) AND version = 2
+		AND campus_id = $3 AND is_active`, a.id, []int64{am, pm}, mainA); n != 2 {
+		t.Fatalf("refused edits saved: %d routes unchanged", n)
+	}
+	if n := e.count(t, `SELECT count(*) FROM audit_log WHERE tenant_id = $1 AND action = 'route.updated'`, a.id); n != 0 {
+		t.Fatalf("refused edits audited: %d", n)
+	}
+
+	// A rename on a busy route goes through; a left student doesn't hold a route; B's student doesn't hold A's.
+	wantCode(t, "rename busy route", e.do(t, schoolCall(oa, http.MethodPatch, routePath(am),
+		with(amBody, "name", "Morning loop"))), http.StatusOK, "")
+	wantCode(t, "switch off spare", e.do(t, schoolCall(oa, http.MethodPatch, routePath(spare),
+		with(routeBody(mainA, "R-02", "to_school"), "version", 2, "is_active", false))), http.StatusOK, "")
+	wantCode(t, "B can't touch A's route", e.do(t, schoolCall(ob, http.MethodPatch, routePath(am),
+		with(routeBody(mainB, "R-01", "to_school"), "version", 3, "is_active", false))), http.StatusNotFound, "not_found")
+	wantCode(t, "B's busy route", e.do(t, schoolCall(ob, http.MethodPatch, routePath(bm),
+		with(routeBody(mainB, "B-01", "to_school"), "version", 2, "is_active", false))), http.StatusConflict, "route_in_use")
+}
+
+// The route lock: an assignment holding the route FOR SHARE makes the route edit wait, and the edit then sees the
+// student it committed (the check runs after the route row is locked, not before).
+func TestStudentsRouteRace(t *testing.T) {
+	e, a, _ := newAuthEnv(t)
+	oa := e.owner(t, a)
+	mainA := e.campusOf(t, a)
+	am, amStops := e.routeWithStops(t, oa, mainA, "R-01", "to_school", 1)
+	r := e.do(t, schoolCall(oa, http.MethodPost, students.Path, with(studentBody(mainA, "S1"),
+		"status", "left", "to_route_id", am, "to_stop_id", amStops[0])))
+	wantCode(t, "left student", r, http.StatusCreated, "")
+	s1 := idOf(r)
+
+	ctx := context.Background()
+	got := make(chan resp, 1)
+	err := e.plat(ctx, func(tx pgx.Tx) error {
+		if _, err := tx.Exec(ctx, `SELECT 1 FROM routes WHERE id = $1 FOR SHARE`, am); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `UPDATE students SET status = 'active', left_on = NULL WHERE id = $1`, s1); err != nil {
+			return err
+		}
+		go func() {
+			got <- e.do(t, schoolCall(oa, http.MethodPatch, routePath(am),
+				with(routeBody(mainA, "R-01", "to_school"), "version", 2, "is_active", false)))
+		}()
+		for deadline := time.Now().Add(10 * time.Second); ; {
+			var waiting int
+			if err := tx.QueryRow(ctx, `SELECT count(*) FROM pg_locks
+				WHERE NOT granted AND pg_backend_pid() = ANY (pg_blocking_pids(pid))`).Scan(&waiting); err != nil {
+				return err
+			}
+			if waiting > 0 {
+				return nil
+			}
+			select {
+			case r := <-got:
+				return fmt.Errorf("route edit didn't wait for the assignment's lock: %d %s", r.code, r.raw)
+			default:
+			}
+			if time.Now().After(deadline) {
+				return fmt.Errorf("route edit never waited on the route lock")
+			}
+		}
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantCode(t, "switch off racing assignment", <-got, http.StatusConflict, "route_in_use")
+}
+
 func TestStudentsRolesAndScope(t *testing.T) {
 	e, a, b := newAuthEnv(t)
 	oa := e.owner(t, a)

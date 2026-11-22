@@ -33,9 +33,11 @@ var (
 	errAssignmentCampus  = httpx.NewError(http.StatusConflict, "assignment_campus", "That vehicle or crew member belongs to another campus than the route.")
 	errAssignmentInvalid = httpx.NewError(http.StatusConflict, "assignment_invalid",
 		"That vehicle or crew member can't be assigned: check it is active, and a driver in the driver slot, an attendant in the attendant slot.")
-	errStopInUse = httpx.NewError(http.StatusConflict, "stop_in_use", "Students are still assigned to a stop you removed. Move them to another stop first.")
-	errValue     = httpx.NewError(http.StatusUnprocessableEntity, "value_invalid", "One of the values isn't accepted. Check the form and try again.")
-	errNoTx      = errors.New("routes: no request transaction")
+	errStopInUse  = httpx.NewError(http.StatusConflict, "stop_in_use", "Students are still assigned to a stop you removed. Move them to another stop first.")
+	errRouteInUse = httpx.NewError(http.StatusConflict, "route_in_use",
+		"Students are still assigned to this route. Move them to another route before changing its campus or direction or switching it off.")
+	errValue = httpx.NewError(http.StatusUnprocessableEntity, "value_invalid", "One of the values isn't accepted. Check the form and try again.")
+	errNoTx  = errors.New("routes: no request transaction")
 )
 
 func queries(ctx context.Context) (*tenantq.Queries, error) {
@@ -249,6 +251,17 @@ func updateRoute(ctx context.Context, id int64, b RouteUpdate) (*Route, error) {
 	}
 	if err != nil {
 		return nil, dbError(err)
+	}
+	// After the route row is locked by the update above: a student assignment (M2.2) locks the route FOR SHARE and
+	// checks campus, direction and is_active, so it either committed before this reads, or waits and is refused.
+	if moved || b.Direction != old.Direction || (old.IsActive && !b.IsActive) {
+		inUse, err := q.RouteInUse(ctx, id)
+		if err != nil {
+			return nil, fmt.Errorf("routes: route in use: %w", err)
+		}
+		if inUse {
+			return nil, errRouteInUse
+		}
 	}
 	r, err := load(ctx, q, p, id)
 	if err != nil {

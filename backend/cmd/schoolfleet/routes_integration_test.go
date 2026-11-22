@@ -263,9 +263,12 @@ func TestRoutesTwoSchools(t *testing.T) {
 		t.Fatalf("retry: %s", r.raw)
 	}
 
-	// A new direction clears the path (recomputed on the next stops save).
+	// A new direction clears the path (recomputed on the next stops save) — refused while the student rides it (M2.2a).
 	g := e.do(t, schoolCall(oa, http.MethodGet, routePath(r1), nil))
 	wantCode(t, "get", g, http.StatusOK, "")
+	wantCode(t, "flip direction with a student", e.do(t, schoolCall(oa, http.MethodPatch, routePath(r1),
+		with(body, "code", "R-02", "direction", "from_school", "version", version(g)))), http.StatusConflict, "route_in_use")
+	e.exec(t, `UPDATE students SET status = 'left', left_on = current_date WHERE tenant_id = $1 AND admission_no = 'A-001'`, a.id)
 	r = e.do(t, schoolCall(oa, http.MethodPatch, routePath(r1),
 		with(body, "code", "R-02", "direction", "from_school", "version", version(g))))
 	wantCode(t, "flip direction", r, http.StatusOK, "")

@@ -90,6 +90,14 @@ SELECT EXISTS (SELECT 1 FROM students
                WHERE status = 'active'
                  AND (to_stop_id = ANY (@ids::bigint[]) OR from_stop_id = ANY (@ids::bigint[])))::boolean AS in_use;
 
+-- name: RouteInUse :one
+-- Edit route: moving it to another campus, flipping its direction or switching it off is refused while an active
+-- student rides it either way (409 route_in_use). Run after the route row is locked; a student assignment holds it
+-- FOR SHARE, so it either committed before this reads or waits and then sees the new values.
+SELECT EXISTS (SELECT 1 FROM students
+               WHERE status = 'active' AND transport
+                 AND (to_route_id = @id::bigint OR from_route_id = @id::bigint))::boolean AS in_use;
+
 -- name: ParkRouteStops :exec
 -- Stops save, step 1: move every stop of the route to seq 20000+ so the final numbering can't collide midway.
 -- (seq is smallint: this holds while a route has < 12 700 stops ever, inactive included — years of edits.)

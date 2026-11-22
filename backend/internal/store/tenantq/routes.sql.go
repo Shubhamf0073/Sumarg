@@ -347,6 +347,22 @@ func (q *Queries) RetireRouteStops(ctx context.Context, routeID int64, removed [
 	return err
 }
 
+const routeInUse = `-- name: RouteInUse :one
+SELECT EXISTS (SELECT 1 FROM students
+               WHERE status = 'active' AND transport
+                 AND (to_route_id = $1::bigint OR from_route_id = $1::bigint))::boolean AS in_use
+`
+
+// Edit route: moving it to another campus, flipping its direction or switching it off is refused while an active
+// student rides it either way (409 route_in_use). Run after the route row is locked; a student assignment holds it
+// FOR SHARE, so it either committed before this reads or waits and then sees the new values.
+func (q *Queries) RouteInUse(ctx context.Context, id int64) (bool, error) {
+	row := q.db.QueryRow(ctx, routeInUse, id)
+	var in_use bool
+	err := row.Scan(&in_use)
+	return in_use, err
+}
+
 const saveRouteStopsHead = `-- name: SaveRouteStopsHead :one
 UPDATE routes
 SET polyline   = CASE WHEN $1::boolean THEN polyline ELSE $2::text END,

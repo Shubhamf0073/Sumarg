@@ -107,7 +107,7 @@ and its host tests, Expo app config.
   else 422, active else `assignment_invalid`) — a left student's stops only need the right route/campus/direction;
   left_on defaults to today, at most today (IST). Portal `/students` list + form with route/stop pickers. Photo
   upload waits for a files endpoint
-- [ ] M2.2a Route edits vs students: `PATCH /school/routes/{id}` moving the route to another campus, flipping its
+- [x] M2.2a Route edits vs students: `PATCH /school/routes/{id}` moving the route to another campus, flipping its
   direction or switching it off while active students are on it → 409 `route_in_use` (like `stop_in_use`; the
   student assignment already locks the route FOR SHARE, so the check serialises with it)
 - [ ] M2.3 Guardians, invites (link + QR), pickup permissions
