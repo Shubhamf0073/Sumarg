@@ -78,6 +78,9 @@ func (d Deps) Resolve(r *http.Request) (db.Resolved, error) {
 	if err != nil {
 		return db.Resolved{}, err
 	}
+	if p.Client == ClientDriverApp && p.MustChangeSecret && !allowedBeforePINChange(r.URL.Path) {
+		return db.Resolved{}, ErrSecretChangeRequired
+	}
 	p.IP = httpx.ClientIP(r.RemoteAddr, r.Header.Get("X-Forwarded-For"), d.TrustedProxies)
 	return db.Resolved{TenantID: p.TenantID, ReadOnly: p.ReadOnly, Ctx: withPrincipal(r.Context(), p)}, nil
 }
@@ -137,6 +140,21 @@ func (d Deps) Authenticate(r *http.Request) (*Principal, error) {
 		return nil, ErrSchoolClosed
 	}
 	return principalFrom(tenantID, row), nil
+}
+
+// ErrSecretChangeRequired: a crew session still on the PIN an admin set may only change it (docs/05 §10). The PIN
+// was shown to the admin, so the server, not only the app, keeps it from being used for anything else.
+var ErrSecretChangeRequired = httpx.NewError(http.StatusForbidden, "secret_change_required",
+	"Change your PIN in the app first.")
+
+// allowedBeforePINChange: what a crew session on an admin-set PIN may reach — who it is, the change itself, push
+// registration and sign-out.
+func allowedBeforePINChange(path string) bool {
+	switch path {
+	case PathMe, PathCrewPIN, PathPushToken, PathLogout:
+		return true
+	}
+	return false
 }
 
 func checkPresentation(r *http.Request, row tenantq.GetSessionRow, bearer bool) error {

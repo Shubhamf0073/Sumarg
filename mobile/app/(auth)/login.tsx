@@ -90,6 +90,14 @@ export default function Login() {
             <Text style={ui.buttonText}>{t("auth.sendCode")}</Text>
           )}
         </Pressable>
+
+        <Pressable
+          style={ui.link}
+          onPress={() => router.replace("/(auth)/staff")}
+          accessibilityRole="button"
+        >
+          <Text style={ui.linkText}>{t("auth.staffLink")}</Text>
+        </Pressable>
       </View>
     </KeyboardAvoidingView>
   );

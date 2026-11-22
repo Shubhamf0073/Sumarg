@@ -77,10 +77,12 @@ and its host tests, Expo app config.
 - [x] M1.5d Crew: driver/attendant compliance records (`crew`, licence required for drivers, expiries); portal
   Fleet → Crew. Driver ↔ attendant on the user moves the record's kind (no licence → 422 `licence_required`);
   blocking a driver with no record / an expired licence is open (docs/09 V15, M2.1/M3)
-- [ ] M1.5e Change own secret (M1.5c follow-up: a PIN shown to the admin stays in use until then):
+- [x] M1.5e Change own secret (M1.5c follow-up: a PIN shown to the admin stays in use until then):
   `POST /api/crew/me/pin` (current PIN + new 6-digit PIN, backoff as sign-in, clears `must_change_secret`, ends the
   user's other sessions) and a portal "change password" for staff; the driver app forces the change screen while
-  `must_change_secret` is set; then the portal's PIN card can say "they must change it"
+  `must_change_secret` is set; then the portal's PIN card can say "they must change it" — also the app's driver/attendant PIN
+  sign-in screen (there was none); the server refuses a crew session on an admin-set PIN everything but `/me`, the
+  change, push-token and logout (403 `secret_change_required`); `POST /api/me/password` + portal `/account`
 
 ### M2 — Routes, students, cards (2.5 d)
 - [ ] M2.1 Routes + stops map editor (portal), Routes API once on save → polyline + offsets **[review]**

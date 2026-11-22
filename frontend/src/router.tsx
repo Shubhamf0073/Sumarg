@@ -1,4 +1,5 @@
 import { createBrowserRouter, Navigate } from "react-router";
+import { AccountPage } from "./pages/account";
 import { CampusesPage } from "./pages/campuses";
 import { CrewPage } from "./pages/crew";
 import { FleetPage } from "./pages/fleet";
@@ -25,6 +26,7 @@ export const router = createBrowserRouter([
       { path: "fleet", element: <FleetPage /> },
       { path: "fleet/crew", element: <CrewPage /> },
       { path: "settings/users", element: <UsersPage /> },
+      { path: "account", element: <AccountPage /> },
       ...NAV.filter((n) => !BUILT.has(n.to)).map((n) => ({
         path: n.to.slice(1),
         element: <Placeholder title={n.label} />,

@@ -92,8 +92,9 @@ func newAuthEnv(t *testing.T) (*authEnv, school, school) {
 				VALUES ($1, NULL, 'Owner', $2, 'owner', $3) RETURNING id`, id, ownerMobile, pw).Scan(&s.ownerID); err != nil {
 				return fmt.Errorf("owner: %w", err)
 			}
-			if err := tx.QueryRow(ctx, `INSERT INTO users (tenant_id, campus_id, name, mobile, role, pin_hash)
-				VALUES ($1, $2, 'Driver', $3, 'driver', $4) RETURNING id`, id, campus, driverMobile, pinHash).Scan(&s.driverID); err != nil {
+			// The driver has already changed the PIN an admin set (TestChangeOwnPIN sets must_change_secret back).
+			if err := tx.QueryRow(ctx, `INSERT INTO users (tenant_id, campus_id, name, mobile, role, pin_hash, must_change_secret)
+				VALUES ($1, $2, 'Driver', $3, 'driver', $4, false) RETURNING id`, id, campus, driverMobile, pinHash).Scan(&s.driverID); err != nil {
 				return fmt.Errorf("driver: %w", err)
 			}
 		}

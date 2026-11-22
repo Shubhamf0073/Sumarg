@@ -3,7 +3,14 @@ import { describe, expect, it, jest } from "@jest/globals";
 jest.mock("expo-notifications", () => ({}));
 jest.mock("expo-secure-store", () => ({}));
 
-import { CODE_RE, MOBILE_RE, normalise, SCHOOL_CODE_RE, signInErrorKey } from "./auth";
+import {
+  CODE_RE,
+  changePinErrorKey,
+  MOBILE_RE,
+  normalise,
+  SCHOOL_CODE_RE,
+  signInErrorKey,
+} from "./auth";
 
 describe("signInErrorKey", () => {
   it("maps statuses to one line each, without saying whether the mobile is known", () => {
@@ -12,6 +19,18 @@ describe("signInErrorKey", () => {
     expect(signInErrorKey(423, "school_closed")).toBe("auth.err.schoolClosed");
     expect(signInErrorKey(422)).toBe("auth.err.invalid");
     expect(signInErrorKey(500)).toBe("auth.err.network");
+    expect(signInErrorKey(401, "bad_credentials", "auth.err.badPin")).toBe("auth.err.badPin");
+  });
+});
+
+describe("changePinErrorKey", () => {
+  it("maps the change-PIN answers", () => {
+    expect(changePinErrorKey(422, "current_secret_wrong")).toBe("pin.err.wrong");
+    expect(changePinErrorKey(422, "value_invalid")).toBe("pin.err.same");
+    expect(changePinErrorKey(409, "secret_changed")).toBe("pin.err.changed");
+    expect(changePinErrorKey(423, "tenant_read_only")).toBe("pin.err.readOnly");
+    expect(changePinErrorKey(400, "validation_failed")).toBe("pin.err.invalid");
+    expect(changePinErrorKey(500)).toBe("auth.err.network");
   });
 });
 

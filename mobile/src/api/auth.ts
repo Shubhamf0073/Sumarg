@@ -4,7 +4,7 @@ import { Platform } from "react-native";
 import appJson from "../../app.json";
 import type { StringKey } from "../i18n";
 import { installId } from "../session/install";
-import { saveSession } from "../session/store";
+import { clearSession, saveSession, setMustChangePin } from "../session/store";
 import { api } from "./client";
 
 /** A sign-in failure the screen shows as one translated line. */
@@ -15,10 +15,14 @@ export class SignInError extends Error {
 }
 
 /** Maps a sign-in response to the message the parent sees. No message says whether the mobile is known. */
-export function signInErrorKey(status: number, code?: string): StringKey {
+export function signInErrorKey(
+  status: number,
+  code?: string,
+  wrong: StringKey = "auth.err.badCode",
+): StringKey {
   if (status === 429 || code === "rate_limited") return "auth.err.tooMany";
   if (status === 423 || code === "school_closed") return "auth.err.schoolClosed";
-  if (status === 401) return "auth.err.badCode";
+  if (status === 401) return wrong;
   if (status === 422 || status === 400) return "auth.err.invalid";
   return "auth.err.network";
 }
@@ -35,10 +39,16 @@ export function normalise(input: CodeRequest): CodeRequest {
 export const SCHOOL_CODE_RE = /^[a-z0-9-]{3,30}$/;
 export const MOBILE_RE = /^[6-9][0-9]{9}$/;
 export const CODE_RE = /^[0-9]{6}$/;
+/** Crew PINs are 6 digits, like SMS codes. */
+export const PIN_RE = CODE_RE;
 
-async function fail(response: Response, error: unknown): Promise<never> {
+async function fail(
+  response: Response,
+  error: unknown,
+  wrong: StringKey = "auth.err.badCode",
+): Promise<never> {
   const code = (error as { code?: string } | undefined)?.code;
-  throw new SignInError(signInErrorKey(response.status, code));
+  throw new SignInError(signInErrorKey(response.status, code, wrong));
 }
 
 /** Step 1: ask for an SMS code. The server answers 202 for every mobile, so success says nothing about the number. */
@@ -65,6 +75,58 @@ export function useVerifyCode() {
         });
         if (!data) return await fail(response, error);
         await saveSession({ token: data.token, principal: "parent" });
+      } catch (e) {
+        throw e instanceof SignInError ? e : new SignInError("auth.err.network");
+      }
+    },
+  });
+}
+
+/** Driver/attendant sign-in: school code, mobile and PIN → a crew session; an admin-set PIN must be changed first. */
+export function useStaffSignIn() {
+  return useMutation({
+    mutationFn: async (input: CodeRequest & { pin: string }) => {
+      try {
+        const { data, error, response } = await api.POST("/api/auth/app/pin", {
+          body: { ...input, install_id: await installId() },
+        });
+        if (!data) return await fail(response, error, "auth.err.badPin");
+        const mustChangePin = data.user?.must_change_secret === true;
+        await saveSession({
+          token: data.token,
+          principal: "driver",
+          ...(mustChangePin ? { mustChangePin } : {}),
+        });
+      } catch (e) {
+        throw e instanceof SignInError ? e : new SignInError("auth.err.network");
+      }
+    },
+  });
+}
+
+/** Maps a change-PIN response to one line. 409: changed or reset meanwhile — the session is gone, sign in again. */
+export function changePinErrorKey(status: number, code?: string): StringKey {
+  if (code === "current_secret_wrong") return "pin.err.wrong";
+  if (code === "value_invalid") return "pin.err.same";
+  if (status === 409) return "pin.err.changed";
+  if (status === 423) return "pin.err.readOnly";
+  if (status === 400 || status === 422) return "pin.err.invalid";
+  return "auth.err.network";
+}
+
+/** Change own PIN (current + new). Success: the session stays and the driver tabs open. */
+export function useChangePin() {
+  return useMutation({
+    mutationFn: async (body: { current_pin: string; new_pin: string }) => {
+      try {
+        const { error, response } = await api.POST("/api/crew/me/pin", { body });
+        if (response.status === 204) {
+          await setMustChangePin(false);
+          return;
+        }
+        const code = (error as { code?: string } | undefined)?.code;
+        if (response.status === 409) await clearSession();
+        throw new SignInError(changePinErrorKey(response.status, code));
       } catch (e) {
         throw e instanceof SignInError ? e : new SignInError("auth.err.network");
       }

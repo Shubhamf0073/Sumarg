@@ -223,3 +223,30 @@ UPDATE sessions SET revoked_at = now() WHERE user_id = @user_id AND revoked_at I
 INSERT INTO audit_log (tenant_id, user_id, action, entity, entity_id, summary, ip, request_id)
 VALUES (app_tenant(), sqlc.narg(user_id), @action, @entity, sqlc.narg(entity_id), @summary, sqlc.narg(ip),
         sqlc.narg(request_id));
+
+-- name: SecretForChange :one
+-- Change own PIN/password, after the try was claimed: the user's stored secrets (RLS: only this school's users).
+SELECT password_hash, pin_hash FROM users WHERE id = @id AND is_active;
+
+-- name: SetOwnPIN :one
+-- Change own PIN (driver app): only if the PIN verified is still the stored one (a racing change or reset → no row).
+-- The run of failures is cleared and a counted try taken back out, as on sign-in; the daily window is kept.
+UPDATE users
+SET pin_hash = @new_hash, must_change_secret = false, failed_logins = 0,
+    fail_window_count = CASE WHEN @counted::boolean THEN greatest(fail_window_count - 1, 0) ELSE fail_window_count END,
+    version = version + 1
+WHERE id = @id AND is_active AND pin_hash = @old_hash
+RETURNING id;
+
+-- name: SetOwnPassword :one
+-- Change own password (portal): as SetOwnPIN, for the password.
+UPDATE users
+SET password_hash = @new_hash, must_change_secret = false, failed_logins = 0,
+    fail_window_count = CASE WHEN @counted::boolean THEN greatest(fail_window_count - 1, 0) ELSE fail_window_count END,
+    version = version + 1
+WHERE id = @id AND is_active AND password_hash = @old_hash
+RETURNING id;
+
+-- name: RevokeOtherUserSessions :exec
+-- Change own PIN/password: every other session of the user ends; the one that made the change stays.
+UPDATE sessions SET revoked_at = now() WHERE user_id = @user_id AND id <> @keep_id AND revoked_at IS NULL;

@@ -14,8 +14,13 @@ describe("homeGroup", () => {
     expect(homeGroup(driver)).toBe("(driver)");
   });
 
+  it("keeps a driver on an admin-set PIN on the change screen", () => {
+    expect(homeGroup({ ...driver, mustChangePin: true })).toBe("(pin)");
+    expect(homeGroup({ ...parent, mustChangePin: true })).toBe("(parent)");
+  });
+
   it("has a landing screen for every group", () => {
-    for (const g of ["(auth)", "(parent)", "(driver)"] as const) {
+    for (const g of ["(auth)", "(parent)", "(driver)", "(pin)"] as const) {
       expect(LANDING[g]).toContain(g);
     }
   });

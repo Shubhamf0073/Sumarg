@@ -44,8 +44,9 @@ func mountAPI(r chi.Router, d auth.Deps, a adminauth.Deps) {
 }
 
 // gate picks what runs in front of each operation. Sign-in (portal, PIN, parent OTP) resolves its own tenant from
-// the school code, and set-password from its one-time link; logout
-// needs the session but not the request transaction (a read-only session must still be able to end itself).
+// the school code, and set-password from its one-time link; logout needs the session but not the request transaction
+// (a read-only session must still be able to end itself), and so does changing one's own PIN/password (a wrong guess
+// stays counted against the daily cap although the request fails).
 func gate(d auth.Deps, requestTx, admin func(http.Handler) http.Handler) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		signedIn, sessionOnly, asAdmin := requestTx(next), d.SessionOnly(next), admin(next)
@@ -57,7 +58,7 @@ func gate(d auth.Deps, requestTx, admin func(http.Handler) http.Handler) func(ht
 			switch r.URL.Path {
 			case auth.PathLogin, auth.PathPIN, auth.PathOTP, auth.PathOTPVerify, auth.PathSetPassword:
 				next.ServeHTTP(w, r)
-			case auth.PathLogout:
+			case auth.PathLogout, auth.PathCrewPIN, auth.PathMePassword:
 				sessionOnly.ServeHTTP(w, r)
 			default:
 				signedIn.ServeHTTP(w, r)

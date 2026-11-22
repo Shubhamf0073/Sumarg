@@ -56,6 +56,16 @@ export function useSetPassword() {
   });
 }
 
+/** Change one's own password (current + new). The server ends the user's other sessions; this one stays. */
+export function useChangePassword() {
+  return useMutation({
+    mutationFn: async (body: { current_password: string; new_password: string }) => {
+      const { error, response } = await api.POST("/api/me/password", { body });
+      if (!response.ok) throw new Error(error?.message ?? "Could not change the password.");
+    },
+  });
+}
+
 export function useLogout() {
   const qc = useQueryClient();
   return useMutation({

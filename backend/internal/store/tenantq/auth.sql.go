@@ -392,6 +392,16 @@ func (q *Queries) RevokeGuardianInstallSessions(ctx context.Context, guardianID 
 	return err
 }
 
+const revokeOtherUserSessions = `-- name: RevokeOtherUserSessions :exec
+UPDATE sessions SET revoked_at = now() WHERE user_id = $1 AND id <> $2 AND revoked_at IS NULL
+`
+
+// Change own PIN/password: every other session of the user ends; the one that made the change stays.
+func (q *Queries) RevokeOtherUserSessions(ctx context.Context, userID *int64, keepID int64) error {
+	_, err := q.db.Exec(ctx, revokeOtherUserSessions, userID, keepID)
+	return err
+}
+
 const revokeSession = `-- name: RevokeSession :exec
 UPDATE sessions SET revoked_at = now() WHERE id = $1 AND revoked_at IS NULL
 `
@@ -422,6 +432,23 @@ func (q *Queries) RevokeUserSessions(ctx context.Context, userID *int64) error {
 	return err
 }
 
+const secretForChange = `-- name: SecretForChange :one
+SELECT password_hash, pin_hash FROM users WHERE id = $1 AND is_active
+`
+
+type SecretForChangeRow struct {
+	PasswordHash *string
+	PinHash      *string
+}
+
+// Change own PIN/password, after the try was claimed: the user's stored secrets (RLS: only this school's users).
+func (q *Queries) SecretForChange(ctx context.Context, id int64) (SecretForChangeRow, error) {
+	row := q.db.QueryRow(ctx, secretForChange, id)
+	var i SecretForChangeRow
+	err := row.Scan(&i.PasswordHash, &i.PinHash)
+	return i, err
+}
+
 const secretLinkIsLive = `-- name: SecretLinkIsLive :one
 
 SELECT EXISTS (SELECT 1 FROM user_secret_links l JOIN users u ON u.id = l.user_id
@@ -436,6 +463,51 @@ func (q *Queries) SecretLinkIsLive(ctx context.Context, tokenHash []byte) (bool,
 	var column_1 bool
 	err := row.Scan(&column_1)
 	return column_1, err
+}
+
+const setOwnPIN = `-- name: SetOwnPIN :one
+UPDATE users
+SET pin_hash = $1, must_change_secret = false, failed_logins = 0,
+    fail_window_count = CASE WHEN $2::boolean THEN greatest(fail_window_count - 1, 0) ELSE fail_window_count END,
+    version = version + 1
+WHERE id = $3 AND is_active AND pin_hash = $4
+RETURNING id
+`
+
+// Change own PIN (driver app): only if the PIN verified is still the stored one (a racing change or reset → no row).
+// The run of failures is cleared and a counted try taken back out, as on sign-in; the daily window is kept.
+func (q *Queries) SetOwnPIN(ctx context.Context, newHash *string, counted bool, iD int64, oldHash *string) (int64, error) {
+	row := q.db.QueryRow(ctx, setOwnPIN,
+		newHash,
+		counted,
+		iD,
+		oldHash,
+	)
+	var id int64
+	err := row.Scan(&id)
+	return id, err
+}
+
+const setOwnPassword = `-- name: SetOwnPassword :one
+UPDATE users
+SET password_hash = $1, must_change_secret = false, failed_logins = 0,
+    fail_window_count = CASE WHEN $2::boolean THEN greatest(fail_window_count - 1, 0) ELSE fail_window_count END,
+    version = version + 1
+WHERE id = $3 AND is_active AND password_hash = $4
+RETURNING id
+`
+
+// Change own password (portal): as SetOwnPIN, for the password.
+func (q *Queries) SetOwnPassword(ctx context.Context, newHash *string, counted bool, iD int64, oldHash *string) (int64, error) {
+	row := q.db.QueryRow(ctx, setOwnPassword,
+		newHash,
+		counted,
+		iD,
+		oldHash,
+	)
+	var id int64
+	err := row.Scan(&id)
+	return id, err
 }
 
 const setStaffPassword = `-- name: SetStaffPassword :exec

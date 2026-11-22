@@ -1,4 +1,4 @@
-import { Navigate, NavLink, Outlet, useNavigate } from "react-router";
+import { Link, Navigate, NavLink, Outlet, useNavigate } from "react-router";
 import { SignedOut, useLogout, useMe } from "../api/auth";
 import { can } from "../lib/perms";
 import type { NavItem } from "./nav";
@@ -43,7 +43,9 @@ export function Shell({ items, brand }: { items: NavItem[]; brand: string }) {
         <header className="tb">
           <span className="sp" />
           {me.data.read_only && <span className="mut">Read-only</span>}
-          <span className="mut">{me.data.user?.name}</span>
+          <Link className="mut" to="/account" title="Change password">
+            {me.data.user?.name}
+          </Link>
           <button
             className="btn btn-sm btn-outline"
             type="button"

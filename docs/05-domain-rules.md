@@ -142,7 +142,13 @@ settled code-SMS rows are deleted by the worker after 24 h (the sealed code is w
   links for their own staff come from Settings → Users (M1.5c), the same way: a new portal user gets an unusable
   password and a link, shown once to the owner/admin who made it.
 - Crew PINs: a new driver/attendant, or a PIN reset, gets a random 6-digit PIN (crypto/rand) shown once, with
-  `must_change_secret`; a reset clears the failure counters and ends the user's sessions.
+  `must_change_secret`; a reset clears the failure counters and ends the user's sessions. The app shows only the
+  change-PIN screen while `must_change_secret` is set, and the server refuses that session everything but `/me`,
+  `/crew/me/pin`, push-token and logout (403 `secret_change_required`): the admin saw the PIN.
+- Changing one's own secret (crew PIN in the app, staff password in the portal) needs the current one. Each try is
+  claimed against the user's daily sign-in cap before Argon2 and backs off per user like sign-in; a wrong current
+  secret, the backoff and the cap all get the same 422. Success clears `must_change_secret` and the failure run,
+  ends the user's other sessions (this one stays), spends unused set-password links, and writes `audit_log`.
 - Support view: Previa support gets a 30-min read-only session (`InTenantReadOnly`), shown in the school's audit.
 
 ## 11. Packages and billing (Previa → school)
