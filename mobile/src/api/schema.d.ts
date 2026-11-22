@@ -486,6 +486,41 @@ export interface paths {
         patch: operations["crew-update"];
         trace?: never;
     };
+    "/api/school/guardians": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Guardians of the school (a campus-scoped user gets those linked to their campus's students), paged by id */
+        get: operations["guardians-list"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/school/guardians/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** One guardian with their children */
+        get: operations["guardians-get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Edit a guardian (transport), conditional on version; a new mobile or app off ends their sessions */
+        patch: operations["guardians-update"];
+        trace?: never;
+    };
     "/api/school/routes": {
         parameters: {
             query?: never;
@@ -574,6 +609,24 @@ export interface paths {
         head?: never;
         /** Edit a student and their stops (transport), conditional on version */
         patch: operations["students-update"];
+        trace?: never;
+    };
+    "/api/school/students/{id}/guardians": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** A student's guardians and pickup permissions, primary first */
+        get: operations["student-guardians-get"];
+        /** Replace a student's guardians (by mobile: new ones are made, known ones linked as stored) */
+        put: operations["student-guardians-set"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/api/school/users": {
@@ -912,10 +965,112 @@ export interface components {
             /** @description Where the problem is, e.g. body.name or query.limit */
             path: string;
         };
+        Guardian: {
+            /** @description may sign in to the parent app */
+            app_enabled: boolean;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: int64 */
+            id: number;
+            /**
+             * @description language of their notifications
+             * @enum {string}
+             */
+            language: "en" | "gu" | "hi";
+            /** @description 10-digit Indian mobile; the parent app login */
+            mobile: string;
+            name: string;
+            /**
+             * Format: int32
+             * @description send it back on PATCH
+             */
+            version: number;
+        };
         GuardianBody: {
             /** Format: int64 */
             id: number;
             name: string;
+        };
+        GuardianChild: {
+            admission_no: string;
+            can_pickup: boolean;
+            is_primary: boolean;
+            name: string;
+            /** @enum {string} */
+            relation: "mother" | "father" | "guardian" | "grandparent" | "sibling" | "other";
+            /** Format: int64 */
+            student_id: number;
+        };
+        GuardianDetail: {
+            /** @description may sign in to the parent app */
+            app_enabled: boolean;
+            children: components["schemas"]["GuardianChild"][] | null;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: int64 */
+            id: number;
+            /**
+             * @description language of their notifications
+             * @enum {string}
+             */
+            language: "en" | "gu" | "hi";
+            /** @description 10-digit Indian mobile; the parent app login */
+            mobile: string;
+            name: string;
+            /**
+             * Format: int32
+             * @description send it back on PATCH
+             */
+            version: number;
+        };
+        GuardianListItem: {
+            /** @description may sign in to the parent app */
+            app_enabled: boolean;
+            /**
+             * Format: int32
+             * @description students currently linked (in the user's scope)
+             */
+            children: number;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: int64 */
+            id: number;
+            /**
+             * @description language of their notifications
+             * @enum {string}
+             */
+            language: "en" | "gu" | "hi";
+            /** @description 10-digit Indian mobile; the parent app login */
+            mobile: string;
+            name: string;
+            /**
+             * Format: int32
+             * @description send it back on PATCH
+             */
+            version: number;
+        };
+        GuardianSummary: {
+            app_enabled: boolean;
+            /** Format: int64 */
+            id: number;
+            /** @enum {string} */
+            language: "en" | "gu" | "hi";
+            mobile: string;
+            name: string;
+        };
+        GuardianUpdate: {
+            /** @description may sign in to the parent app */
+            app_enabled: boolean;
+            /**
+             * @description language of their notifications
+             * @enum {string}
+             */
+            language: "en" | "gu" | "hi";
+            /** @description 10-digit Indian mobile; the parent app login */
+            mobile: string;
+            name: string;
+            /** Format: int32 */
+            version: number;
         };
         Issued: {
             link?: components["schemas"]["Link"];
@@ -941,6 +1096,9 @@ export interface components {
             url: string;
             /** Format: int64 */
             user_id: number;
+        };
+        LinksOutBody: {
+            items: components["schemas"]["StudentGuardian"][] | null;
         };
         ListOutBody: {
             items: components["schemas"]["Campus"][] | null;
@@ -983,7 +1141,7 @@ export interface components {
             next: number | null;
         };
         ListOutBody5: {
-            items: components["schemas"]["User"][] | null;
+            items: components["schemas"]["GuardianListItem"][] | null;
             /**
              * Format: int64
              * @description null on the last page
@@ -991,6 +1149,14 @@ export interface components {
             next: number | null;
         };
         ListOutBody6: {
+            items: components["schemas"]["User"][] | null;
+            /**
+             * Format: int64
+             * @description null on the last page
+             */
+            next: number | null;
+        };
+        ListOutBody7: {
             /**
              * Format: int64
              * @description pass as ?after= for the next page; null = last page
@@ -1305,6 +1471,9 @@ export interface components {
             /** @enum {string} */
             status: "trial" | "active" | "past_due" | "suspended" | "cancelled";
         };
+        SetInBody: {
+            guardians: components["schemas"]["StudentGuardianIn"][] | null;
+        };
         SetPasswordInBody: {
             password: string;
             /** @description from the link's #fragment */
@@ -1529,6 +1698,31 @@ export interface components {
             to_stop_id?: number;
             /** @description uses school transport (billed); false drops both stops */
             transport: boolean;
+        };
+        StudentGuardian: {
+            /** @description may receive the child at the drop stop */
+            can_pickup: boolean;
+            guardian: components["schemas"]["GuardianSummary"];
+            is_primary: boolean;
+            /** @enum {string} */
+            relation: "mother" | "father" | "guardian" | "grandparent" | "sibling" | "other";
+        };
+        StudentGuardianIn: {
+            /** @description may receive the child at the drop stop */
+            can_pickup: boolean;
+            /** @description at most one per student */
+            is_primary: boolean;
+            /**
+             * @description used only when the mobile is new to the school
+             * @default en
+             * @enum {string}
+             */
+            language: "en" | "gu" | "hi";
+            mobile: string;
+            /** @description used only when the mobile is new to the school */
+            name: string;
+            /** @enum {string} */
+            relation: "mother" | "father" | "guardian" | "grandparent" | "sibling" | "other";
         };
         StudentUpdate: {
             /** @description stored uppercased */
@@ -2149,7 +2343,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ListOutBody6"];
+                    "application/json": components["schemas"]["ListOutBody7"];
                 };
             };
             /** @description Unauthorized */
@@ -4063,6 +4257,224 @@ export interface operations {
             };
         };
     };
+    "guardians-list": {
+        parameters: {
+            query?: {
+                /** @description cursor from the previous page's next */
+                after?: number;
+                limit?: number;
+                /** @description name contains, or mobile starts with */
+                q?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ListOutBody5"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+        };
+    };
+    "guardians-get": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GuardianDetail"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+        };
+    };
+    "guardians-update": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["GuardianUpdate"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Guardian"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Locked */
+            423: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+        };
+    };
     "routes-list": {
         parameters: {
             query?: {
@@ -4831,6 +5243,153 @@ export interface operations {
             };
         };
     };
+    "student-guardians-get": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LinksOutBody"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+        };
+    };
+    "student-guardians-set": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SetInBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LinksOutBody"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Locked */
+            423: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+        };
+    };
     "users-list": {
         parameters: {
             query?: {
@@ -4850,7 +5409,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ListOutBody5"];
+                    "application/json": components["schemas"]["ListOutBody6"];
                 };
             };
             /** @description Unauthorized */

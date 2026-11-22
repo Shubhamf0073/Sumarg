@@ -13,6 +13,7 @@ import {
 import { formatDate } from "../lib/dates";
 import { can } from "../lib/perms";
 import { Field } from "../shell/field";
+import { StudentGuardiansForm } from "./guardians";
 
 type Direction = "to_school" | "from_school";
 
@@ -24,6 +25,7 @@ export function StudentsPage() {
   const [filter, setFilter] = useState<StudentFilter>({ q: "", status: "active" });
   const students = useStudents(filter);
   const [editing, setEditing] = useState<Student | "new" | null>(null);
+  const [guardiansOf, setGuardiansOf] = useState<Student | null>(null);
   const perms = new Set(me.data?.permissions ?? []);
   const canEdit = can(perms, "transport") && !me.data?.read_only;
   const campusName = new Map((campuses.data ?? []).map((c) => [c.id, c.code]));
@@ -46,6 +48,14 @@ export function StudentsPage() {
           key={editing === "new" ? "new" : `${editing.id}.${editing.version}`}
           student={editing === "new" ? null : editing}
           onDone={() => setEditing(null)}
+        />
+      )}
+      {guardiansOf !== null && (
+        <StudentGuardiansForm
+          key={guardiansOf.id}
+          studentId={guardiansOf.id}
+          title={`${guardiansOf.name} (${guardiansOf.admission_no})`}
+          onDone={() => setGuardiansOf(null)}
         />
       )}
       <div className="row mb12" style={{ gap: 12, flexWrap: "wrap" }}>
@@ -124,13 +134,22 @@ export function StudentsPage() {
                   </td>
                   {canEdit && (
                     <td>
-                      <button
-                        className="btn btn-sm btn-outline"
-                        type="button"
-                        onClick={() => setEditing(s)}
-                      >
-                        Edit
-                      </button>
+                      <div className="row" style={{ gap: 6 }}>
+                        <button
+                          className="btn btn-sm btn-outline"
+                          type="button"
+                          onClick={() => setEditing(s)}
+                        >
+                          Edit
+                        </button>
+                        <button
+                          className="btn btn-sm btn-outline"
+                          type="button"
+                          onClick={() => setGuardiansOf(s)}
+                        >
+                          Guardians
+                        </button>
+                      </div>
                     </td>
                   )}
                 </tr>

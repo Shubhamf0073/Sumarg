@@ -3,6 +3,7 @@ import { AccountPage } from "./pages/account";
 import { CampusesPage } from "./pages/campuses";
 import { CrewPage } from "./pages/crew";
 import { FleetPage } from "./pages/fleet";
+import { GuardiansPage } from "./pages/guardians";
 import { Login } from "./pages/login";
 import { Placeholder } from "./pages/placeholder";
 import { RoutesPage } from "./pages/routes";
@@ -13,7 +14,14 @@ import { NAV } from "./shell/nav";
 import { Shell } from "./shell/shell";
 
 /** Screens with their own page; the rest of NAV shows a placeholder. */
-const BUILT = new Set(["/settings/campuses", "/settings/users", "/fleet", "/routes", "/students"]);
+const BUILT = new Set([
+  "/settings/campuses",
+  "/settings/users",
+  "/fleet",
+  "/routes",
+  "/students",
+  "/guardians",
+]);
 
 /** School portal at `/`, Previa superadmin at `/admin` (lazy chunk, own shell). */
 export const router = createBrowserRouter([
@@ -35,6 +43,7 @@ export const router = createBrowserRouter([
         },
       },
       { path: "students", element: <StudentsPage /> },
+      { path: "guardians", element: <GuardiansPage /> },
       { path: "fleet", element: <FleetPage /> },
       { path: "fleet/crew", element: <CrewPage /> },
       { path: "settings/users", element: <UsersPage /> },

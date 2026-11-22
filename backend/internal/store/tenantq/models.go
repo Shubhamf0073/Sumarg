@@ -203,6 +203,7 @@ type Guardian struct {
 	Language   string
 	AppEnabled bool
 	CreatedAt  time.Time
+	Version    int32
 }
 
 type Incident struct {
@@ -479,6 +480,7 @@ type StudentGuardian struct {
 	Relation   string
 	IsPrimary  bool
 	CanPickup  bool
+	IsActive   bool
 }
 
 type Subscription struct {

@@ -19,7 +19,7 @@ WHERE r.id = $1
   AND EXISTS (SELECT 1
               FROM student_guardians sg
               JOIN students st ON st.tenant_id = sg.tenant_id AND st.id = sg.student_id
-              WHERE sg.tenant_id = r.tenant_id AND sg.guardian_id = $2 AND st.status = 'active'
+              WHERE sg.tenant_id = r.tenant_id AND sg.guardian_id = $2 AND sg.is_active AND st.status = 'active'
                 AND r.id IN (st.to_route_id, st.from_route_id))
   AND (NOT ts.parent_sees_live_only_on_trip
        OR EXISTS (SELECT 1 FROM trips tr
@@ -40,7 +40,7 @@ type LiveForRouteRow struct {
 }
 
 // Parent app → Tracking (polled every 10 s while the screen is open). Scoped in SQL (invariant 3): the route must
-// carry one of this guardian's active children, and while tenant_settings.parent_sees_live_only_on_trip is on the
+// carry one of this guardian's active children (current links only), and while tenant_settings.parent_sees_live_only_on_trip is on the
 // bus's current trip must be started. No row (→ 404) otherwise.
 func (q *Queries) LiveForRoute(ctx context.Context, routeID int64, guardianID int64) (LiveForRouteRow, error) {
 	row := q.db.QueryRow(ctx, liveForRoute, routeID, guardianID)
@@ -66,7 +66,7 @@ SELECT st.id, st.name, st.class_name, st.section, st.to_route_id, st.from_route_
        sg.relation, sg.is_primary
 FROM student_guardians sg
 JOIN students st ON st.tenant_id = sg.tenant_id AND st.id = sg.student_id
-WHERE sg.guardian_id = $1 AND st.status = 'active'
+WHERE sg.guardian_id = $1 AND sg.is_active AND st.status = 'active'
 ORDER BY st.name
 `
 
@@ -84,7 +84,7 @@ type MyChildrenRow struct {
 }
 
 // Parent app queries (docs/04 §parent). Run inside db.InTenantReadOnly for the guardian's session.
-// Parent app → Home: the guardian's children with today's routes. One statement for the whole screen.
+// Parent app → Home: the guardian's children (current links only) with today's routes. One statement for the whole screen.
 func (q *Queries) MyChildren(ctx context.Context, guardianID int64) ([]MyChildrenRow, error) {
 	rows, err := q.db.Query(ctx, myChildren, guardianID)
 	if err != nil {

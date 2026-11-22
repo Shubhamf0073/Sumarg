@@ -473,6 +473,7 @@ CREATE TABLE guardians (                          -- parents / authorised pickup
     language         text    NOT NULL DEFAULT 'en' CHECK (language IN ('en','gu','hi')),
     app_enabled      boolean NOT NULL DEFAULT true,
     created_at       timestamptz NOT NULL DEFAULT now(),
+    version          integer NOT NULL DEFAULT 1,
     UNIQUE (tenant_id, id),
     UNIQUE (tenant_id, mobile)
 );
@@ -483,12 +484,15 @@ CREATE TABLE student_guardians (
     guardian_id    bigint  NOT NULL,
     relation       text    NOT NULL CHECK (relation IN ('mother','father','guardian','grandparent','sibling','other')),
     is_primary     boolean NOT NULL DEFAULT false,
-    can_pickup     boolean NOT NULL DEFAULT true,
+    can_pickup     boolean NOT NULL DEFAULT true,     -- may receive the child at the drop stop
+    is_active      boolean NOT NULL DEFAULT true,     -- false = unlinked (sf_app has no DELETE)
     PRIMARY KEY (tenant_id, student_id, guardian_id),
     FOREIGN KEY (tenant_id, student_id)  REFERENCES students (tenant_id, id),
     FOREIGN KEY (tenant_id, guardian_id) REFERENCES guardians (tenant_id, id)
 );
 CREATE INDEX student_guardians_guardian ON student_guardians (tenant_id, guardian_id);
+CREATE UNIQUE INDEX student_guardians_one_primary ON student_guardians (tenant_id, student_id)
+    WHERE is_primary AND is_active;
 
 -- ═══════════════════════════════ Sessions and app identity ═══════════════════════════════
 

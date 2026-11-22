@@ -110,7 +110,15 @@ and its host tests, Expo app config.
 - [x] M2.2a Route edits vs students: `PATCH /school/routes/{id}` moving the route to another campus, flipping its
   direction or switching it off while active students are on it → 409 `route_in_use` (like `stop_in_use`; the
   student assignment already locks the route FOR SHARE, so the check serialises with it)
-- [ ] M2.3 Guardians, invites (link + QR), pickup permissions
+- [x] M2.3 Guardians + pickup permissions: `GET/PUT /school/students/{id}/guardians` (0–6, by mobile: new → guardian
+  made, known → linked as stored; left out → link `is_active` false, no DELETE; one primary per student, partial
+  unique index; `can_pickup`), `GET/PATCH /school/guardians[/{id}]` (campus user: guardians linked to their campus's
+  students; version → 409 `guardian_changed`; new mobile / app off ends their sessions). Parent-scope queries read
+  active links only. Portal: guardians on the student form + `/guardians` list/edit
+- [ ] M2.3a Invites: `POST /school/guardians/{id}/invite` → DLT invite SMS through the worker (`notifications.event`
+  gains `invite`, dedupe per guardian per day) + `{url}`; link and QR carry the **school code** only
+  (`/i/<school code>`, no per-guardian token); public portal page `/i/:code` (school code + store links; nginx `/`
+  already serves the portal); QR rendered in the portal with a small JS library (via `/add-dependency`), printable
 - [ ] M2.4 RFID cards issue/revoke (desk reader via USB HID in the portal, or type UID), roster versioning per unit
 - [ ] M2.5 Daily trip creation job; holidays list
 
