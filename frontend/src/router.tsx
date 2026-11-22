@@ -5,13 +5,14 @@ import { CrewPage } from "./pages/crew";
 import { FleetPage } from "./pages/fleet";
 import { Login } from "./pages/login";
 import { Placeholder } from "./pages/placeholder";
+import { RoutesPage } from "./pages/routes";
 import { SetPassword } from "./pages/set-password";
 import { UsersPage } from "./pages/users";
 import { NAV } from "./shell/nav";
 import { Shell } from "./shell/shell";
 
 /** Screens with their own page; the rest of NAV shows a placeholder. */
-const BUILT = new Set(["/settings/campuses", "/settings/users", "/fleet"]);
+const BUILT = new Set(["/settings/campuses", "/settings/users", "/fleet", "/routes"]);
 
 /** School portal at `/`, Previa superadmin at `/admin` (lazy chunk, own shell). */
 export const router = createBrowserRouter([
@@ -23,6 +24,15 @@ export const router = createBrowserRouter([
     children: [
       { index: true, element: <Navigate to="/dashboard" replace /> },
       { path: "settings/campuses", element: <CampusesPage /> },
+      { path: "routes", element: <RoutesPage /> },
+      {
+        // The map editor (and Google Maps with it) is a lazy chunk.
+        path: "routes/:id",
+        lazy: async () => {
+          const m = await import("./pages/route-editor");
+          return { Component: m.RouteEditorPage };
+        },
+      },
       { path: "fleet", element: <FleetPage /> },
       { path: "fleet/crew", element: <CrewPage /> },
       { path: "settings/users", element: <UsersPage /> },

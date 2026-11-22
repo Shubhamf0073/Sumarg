@@ -85,7 +85,19 @@ and its host tests, Expo app config.
   change, push-token and logout (403 `secret_change_required`); `POST /api/me/password` + portal `/account`
 
 ### M2 — Routes, students, cards (2.5 d)
-- [ ] M2.1 Routes + stops map editor (portal), Routes API once on save → polyline + offsets **[review]**
+- [x] M2.1 Routes + stops map editor (portal), Routes API once on save → polyline + offsets **[review]** —
+  `/school/routes` list/get/create/patch (transport, campus scope → 404, version lock → 409 `route_changed`; vehicle
+  and driver/attendant on the route's campus → else 409 `assignment_campus`, active + right kind → else
+  `assignment_invalid`, unchanged ones re-checked only for campus on a move; licences flagged only, V15) and
+  `GET/PUT …/{id}/stops` (≤ 25, kept by id, removed ones deactivated at seq 100+, a student still on one → 409
+  `stop_in_use`); `platform/maps` Routes API client (8 s, no redirects, key only in a header) called once per save,
+  only when the ordered positions changed or no path is stored (campus = to_school destination / from_school origin);
+  offsets from the legs, else typed ones kept; a failed/unconfigured call saves without a path, `routing_failed`; a new
+  campus/direction clears the path. Portal Routes list + lazy map editor (`/routes/:id`, click to add, drag, reorder;
+  table fallback without a key). The request tx holds its pool connection during the call (≤ 8 s)
+- [ ] M2.1a Route follow-ups (M2.1 review): a campus lat/lon edit should clear its routes' paths; M2.2 student → stop
+  assignment must lock the stop FOR SHARE and check `is_active`; refuse a stops save while the route's trip runs
+  (M3); per-route singleflight / rate limit on Routes calls if double saves show up in logs
 - [ ] M2.2 Students CRUD + stop assignment (bulk CSV/XLSX import of all onboarding templates is M9.2)
 - [ ] M2.3 Guardians, invites (link + QR), pickup permissions
 - [ ] M2.4 RFID cards issue/revoke (desk reader via USB HID in the portal, or type UID), roster versioning per unit

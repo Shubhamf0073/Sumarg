@@ -24,6 +24,7 @@ import (
 	"github.com/Shubhamf0073/previa-school-fleet/backend/internal/admin/adminauth"
 	"github.com/Shubhamf0073/previa-school-fleet/backend/internal/shared/otp"
 	"github.com/Shubhamf0073/previa-school-fleet/backend/internal/tenant/auth"
+	"github.com/Shubhamf0073/previa-school-fleet/backend/internal/tenant/routes"
 	"github.com/Shubhamf0073/previa-school-fleet/backend/internal/worker"
 	"github.com/Shubhamf0073/previa-school-fleet/backend/platform/clock"
 	"github.com/Shubhamf0073/previa-school-fleet/backend/platform/config"
@@ -380,7 +381,7 @@ func TestOTPPerIPLimit(t *testing.T) {
 	t.Cleanup(app.Close)
 	r := chi.NewRouter()
 	fake := clock.NewFake(time.Date(2026, 11, 20, 8, 0, 0, 0, time.UTC))
-	mountAPI(r, auth.Deps{DB: db.Bind(app), OTP: e.keys, Limits: auth.NewLimits(fake), TrustedProxies: testProxy}, adminauth.Deps{})
+	mountAPI(r, auth.Deps{DB: db.Bind(app), OTP: e.keys, Limits: auth.NewLimits(fake), TrustedProxies: testProxy}, adminauth.Deps{}, routes.Deps{})
 	ip := func(addr string) map[string]string { return map[string]string{"X-Forwarded-For": addr} }
 	body := map[string]string{"school_code": a.code, "mobile": "9855555555"}
 	for i := range 30 {
@@ -460,7 +461,7 @@ func TestPushTokenLimit(t *testing.T) {
 	t.Cleanup(app.Close)
 	r := chi.NewRouter()
 	fake := clock.NewFake(time.Date(2026, 11, 20, 8, 0, 0, 0, time.UTC))
-	mountAPI(r, auth.Deps{DB: db.Bind(app), OTP: e.keys, Limits: auth.NewLimits(fake), TrustedProxies: testProxy}, adminauth.Deps{})
+	mountAPI(r, auth.Deps{DB: db.Bind(app), OTP: e.keys, Limits: auth.NewLimits(fake), TrustedProxies: testProxy}, adminauth.Deps{}, routes.Deps{})
 	tokA := e.parentToken(t, a, e.guardian(t, a, parentMobile, true), installOne)
 	tokB := e.parentToken(t, b, e.guardian(t, b, parentMobile, true), installOne)
 	push := func(tok string, i int) int {

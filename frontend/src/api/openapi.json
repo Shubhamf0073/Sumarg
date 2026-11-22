@@ -712,6 +712,28 @@
         ],
         "type": "object"
       },
+      "LatLon": {
+        "additionalProperties": false,
+        "properties": {
+          "lat": {
+            "format": "double",
+            "maximum": 90,
+            "minimum": -90,
+            "type": "number"
+          },
+          "lon": {
+            "format": "double",
+            "maximum": 180,
+            "minimum": -180,
+            "type": "number"
+          }
+        },
+        "required": [
+          "lat",
+          "lon"
+        ],
+        "type": "object"
+      },
       "Link": {
         "additionalProperties": false,
         "properties": {
@@ -838,7 +860,7 @@
         "properties": {
           "items": {
             "items": {
-              "$ref": "#/components/schemas/User"
+              "$ref": "#/components/schemas/Route"
             },
             "type": [
               "array",
@@ -861,6 +883,33 @@
         "type": "object"
       },
       "ListOutBody4": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/User"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "next": {
+            "description": "null on the last page",
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "items",
+          "next"
+        ],
+        "type": "object"
+      },
+      "ListOutBody5": {
         "additionalProperties": false,
         "properties": {
           "next": {
@@ -1292,6 +1341,264 @@
           "platform",
           "fcm_token",
           "app_version"
+        ],
+        "type": "object"
+      },
+      "Route": {
+        "additionalProperties": false,
+        "properties": {
+          "attendant_crew_id": {
+            "description": "an attendant's crew record id",
+            "format": "int64",
+            "minimum": 1,
+            "type": "integer"
+          },
+          "campus_id": {
+            "format": "int64",
+            "minimum": 1,
+            "type": "integer"
+          },
+          "code": {
+            "description": "e.g. R-01",
+            "pattern": "^[A-Z0-9-]{2,12}$",
+            "type": "string"
+          },
+          "created_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "direction": {
+            "enum": [
+              "to_school",
+              "from_school"
+            ],
+            "type": "string"
+          },
+          "distance_m": {
+            "description": "from the stored path; null until computed",
+            "format": "int32",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "driver_crew_id": {
+            "description": "a driver's crew record id",
+            "format": "int64",
+            "minimum": 1,
+            "type": "integer"
+          },
+          "has_path": {
+            "description": "a Routes API path is stored (route deviation needs it)",
+            "type": "boolean"
+          },
+          "id": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "is_active": {
+            "type": "boolean"
+          },
+          "name": {
+            "description": "not blank",
+            "maxLength": 80,
+            "minLength": 1,
+            "pattern": "\\S",
+            "type": "string"
+          },
+          "planned_start": {
+            "description": "HH:MM, IST",
+            "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$",
+            "type": "string"
+          },
+          "shift": {
+            "enum": [
+              "regular",
+              "half_day",
+              "activity"
+            ],
+            "type": "string"
+          },
+          "stop_count": {
+            "description": "active stops",
+            "format": "int32",
+            "type": "integer"
+          },
+          "vehicle_id": {
+            "format": "int64",
+            "minimum": 1,
+            "type": "integer"
+          },
+          "version": {
+            "description": "send it back on PATCH and on PUT …/stops",
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "stop_count",
+          "distance_m",
+          "has_path",
+          "version",
+          "created_at",
+          "campus_id",
+          "code",
+          "name",
+          "direction",
+          "shift",
+          "planned_start",
+          "is_active"
+        ],
+        "type": "object"
+      },
+      "RouteFields": {
+        "additionalProperties": false,
+        "properties": {
+          "attendant_crew_id": {
+            "description": "an attendant's crew record id",
+            "format": "int64",
+            "minimum": 1,
+            "type": "integer"
+          },
+          "campus_id": {
+            "format": "int64",
+            "minimum": 1,
+            "type": "integer"
+          },
+          "code": {
+            "description": "e.g. R-01",
+            "pattern": "^[A-Z0-9-]{2,12}$",
+            "type": "string"
+          },
+          "direction": {
+            "enum": [
+              "to_school",
+              "from_school"
+            ],
+            "type": "string"
+          },
+          "driver_crew_id": {
+            "description": "a driver's crew record id",
+            "format": "int64",
+            "minimum": 1,
+            "type": "integer"
+          },
+          "is_active": {
+            "type": "boolean"
+          },
+          "name": {
+            "description": "not blank",
+            "maxLength": 80,
+            "minLength": 1,
+            "pattern": "\\S",
+            "type": "string"
+          },
+          "planned_start": {
+            "description": "HH:MM, IST",
+            "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$",
+            "type": "string"
+          },
+          "shift": {
+            "enum": [
+              "regular",
+              "half_day",
+              "activity"
+            ],
+            "type": "string"
+          },
+          "vehicle_id": {
+            "format": "int64",
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "campus_id",
+          "code",
+          "name",
+          "direction",
+          "shift",
+          "planned_start",
+          "is_active"
+        ],
+        "type": "object"
+      },
+      "RouteUpdate": {
+        "additionalProperties": false,
+        "properties": {
+          "attendant_crew_id": {
+            "description": "an attendant's crew record id",
+            "format": "int64",
+            "minimum": 1,
+            "type": "integer"
+          },
+          "campus_id": {
+            "format": "int64",
+            "minimum": 1,
+            "type": "integer"
+          },
+          "code": {
+            "description": "e.g. R-01",
+            "pattern": "^[A-Z0-9-]{2,12}$",
+            "type": "string"
+          },
+          "direction": {
+            "enum": [
+              "to_school",
+              "from_school"
+            ],
+            "type": "string"
+          },
+          "driver_crew_id": {
+            "description": "a driver's crew record id",
+            "format": "int64",
+            "minimum": 1,
+            "type": "integer"
+          },
+          "is_active": {
+            "type": "boolean"
+          },
+          "name": {
+            "description": "not blank",
+            "maxLength": 80,
+            "minLength": 1,
+            "pattern": "\\S",
+            "type": "string"
+          },
+          "planned_start": {
+            "description": "HH:MM, IST",
+            "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$",
+            "type": "string"
+          },
+          "shift": {
+            "enum": [
+              "regular",
+              "half_day",
+              "activity"
+            ],
+            "type": "string"
+          },
+          "vehicle_id": {
+            "format": "int64",
+            "minimum": 1,
+            "type": "integer"
+          },
+          "version": {
+            "format": "int32",
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "version",
+          "campus_id",
+          "code",
+          "name",
+          "direction",
+          "shift",
+          "planned_start",
+          "is_active"
         ],
         "type": "object"
       },
@@ -1790,6 +2097,199 @@
         },
         "required": [
           "status"
+        ],
+        "type": "object"
+      },
+      "Stop": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "lat": {
+            "format": "double",
+            "maximum": 90,
+            "minimum": -90,
+            "type": "number"
+          },
+          "lon": {
+            "format": "double",
+            "maximum": 180,
+            "minimum": -180,
+            "type": "number"
+          },
+          "name": {
+            "type": "string"
+          },
+          "planned_offset_s": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "radius_m": {
+            "format": "int32",
+            "maximum": 32767,
+            "minimum": -32768,
+            "type": "integer"
+          },
+          "seq": {
+            "format": "int32",
+            "maximum": 32767,
+            "minimum": -32768,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "seq",
+          "name",
+          "radius_m",
+          "planned_offset_s",
+          "lat",
+          "lon"
+        ],
+        "type": "object"
+      },
+      "StopIn": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "description": "an active stop of this route to keep; left out = a new stop",
+            "format": "int64",
+            "minimum": 1,
+            "type": "integer"
+          },
+          "lat": {
+            "format": "double",
+            "maximum": 90,
+            "minimum": -90,
+            "type": "number"
+          },
+          "lon": {
+            "format": "double",
+            "maximum": 180,
+            "minimum": -180,
+            "type": "number"
+          },
+          "name": {
+            "maxLength": 80,
+            "minLength": 1,
+            "pattern": "\\S",
+            "type": "string"
+          },
+          "planned_offset_s": {
+            "description": "seconds from the route start; used only when the positions didn't change (else computed)",
+            "format": "int32",
+            "maximum": 86400,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "radius_m": {
+            "description": "arrival geofence",
+            "format": "int32",
+            "maximum": 300,
+            "minimum": 20,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "name",
+          "radius_m",
+          "lat",
+          "lon"
+        ],
+        "type": "object"
+      },
+      "StopsBody": {
+        "additionalProperties": false,
+        "properties": {
+          "campus": {
+            "$ref": "#/components/schemas/LatLon",
+            "description": "the route ends here to_school and starts here from_school"
+          },
+          "direction": {
+            "enum": [
+              "to_school",
+              "from_school"
+            ],
+            "type": "string"
+          },
+          "distance_m": {
+            "format": "int32",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "maps_key": {
+            "description": "Maps JavaScript browser key (referrer-restricted); empty when not configured",
+            "type": "string"
+          },
+          "polyline": {
+            "description": "Google encoded polyline; null until computed",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "route_id": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "routing_failed": {
+            "type": "boolean"
+          },
+          "stops": {
+            "items": {
+              "$ref": "#/components/schemas/Stop"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "version": {
+            "description": "the route's version; send it back on PUT",
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "route_id",
+          "version",
+          "direction",
+          "campus",
+          "polyline",
+          "distance_m",
+          "stops",
+          "maps_key",
+          "routing_failed"
+        ],
+        "type": "object"
+      },
+      "StopsUpdate": {
+        "additionalProperties": false,
+        "properties": {
+          "stops": {
+            "description": "in route order; empty clears the route",
+            "items": {
+              "$ref": "#/components/schemas/StopIn"
+            },
+            "maxItems": 25,
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "version": {
+            "format": "int32",
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "version",
+          "stops"
         ],
         "type": "object"
       },
@@ -2818,7 +3318,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ListOutBody4"
+                  "$ref": "#/components/schemas/ListOutBody5"
                 }
               }
             },
@@ -5214,6 +5714,580 @@
         ]
       }
     },
+    "/api/school/routes": {
+      "get": {
+        "operationId": "routes-list",
+        "parameters": [
+          {
+            "description": "cursor from the previous page's next",
+            "explode": false,
+            "in": "query",
+            "name": "after",
+            "schema": {
+              "description": "cursor from the previous page's next",
+              "format": "int64",
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          {
+            "explode": false,
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "default": 50,
+              "format": "int32",
+              "maximum": 200,
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ListOutBody3"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Routes of the school (a campus-scoped user gets only their campus's), paged by id",
+        "tags": [
+          "school"
+        ]
+      },
+      "post": {
+        "operationId": "routes-create",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RouteFields"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Route"
+                }
+              }
+            },
+            "description": "Created"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "423": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Locked"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Add a route (transport; a campus user on their own campus)",
+        "tags": [
+          "school"
+        ]
+      }
+    },
+    "/api/school/routes/{id}": {
+      "get": {
+        "operationId": "routes-get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Route"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "One route",
+        "tags": [
+          "school"
+        ]
+      },
+      "patch": {
+        "operationId": "routes-update",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RouteUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Route"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "423": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Locked"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Edit a route (transport), conditional on version",
+        "tags": [
+          "school"
+        ]
+      }
+    },
+    "/api/school/routes/{id}/stops": {
+      "get": {
+        "operationId": "routes-stops-get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StopsBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "The route's stops editor: active stops in order, stored path, campus, maps browser key",
+        "tags": [
+          "school"
+        ]
+      },
+      "put": {
+        "operationId": "routes-stops-put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StopsUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StopsBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "423": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Locked"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Replace the route's stops; when their positions change, Google Routes is called once for the path and planned offsets",
+        "tags": [
+          "school"
+        ]
+      }
+    },
     "/api/school/users": {
       "get": {
         "operationId": "users-list",
@@ -5248,7 +6322,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ListOutBody3"
+                  "$ref": "#/components/schemas/ListOutBody4"
                 }
               }
             },

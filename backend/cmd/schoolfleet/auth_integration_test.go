@@ -22,6 +22,7 @@ import (
 	"github.com/Shubhamf0073/previa-school-fleet/backend/internal/admin/adminauth"
 	"github.com/Shubhamf0073/previa-school-fleet/backend/internal/shared/otp"
 	"github.com/Shubhamf0073/previa-school-fleet/backend/internal/tenant/auth"
+	"github.com/Shubhamf0073/previa-school-fleet/backend/internal/tenant/routes"
 	"github.com/Shubhamf0073/previa-school-fleet/backend/internal/worker"
 	"github.com/Shubhamf0073/previa-school-fleet/backend/platform/argon2id"
 	"github.com/Shubhamf0073/previa-school-fleet/backend/platform/clock"
@@ -50,6 +51,8 @@ type authEnv struct {
 	plat  worker.InPlatform
 	exec  func(t *testing.T, sql string, args ...any)
 	q     func(t *testing.T, sql string, dst any, args ...any)
+	// router stands in for the Google Routes API (routes_integration_test.go counts its calls).
+	router *fakeRouter
 }
 
 type school struct {
@@ -105,6 +108,7 @@ func newAuthEnv(t *testing.T) (*authEnv, school, school) {
 	}
 
 	keys := testOTPKeys(t)
+	router := &fakeRouter{}
 	r := chi.NewRouter()
 	r.Use(httpx.Middleware(slog.New(slog.DiscardHandler))...) // request id, timeout, panic recovery, as in main
 	fake := clock.NewFake(time.Date(2026, 11, 21, 8, 0, 0, 0, time.UTC))
@@ -121,8 +125,8 @@ func newAuthEnv(t *testing.T) (*authEnv, school, school) {
 		t.Fatal(err)
 	}
 	mountAPI(r, auth.Deps{DB: db.Bind(app), Origins: []string{testOrigin}, OTP: keys, Device: device,
-		Limits: auth.NewLimits(fake)}, admin)
-	env := &authEnv{h: r, clock: fake, keys: keys, plat: inPlat}
+		Limits: auth.NewLimits(fake)}, admin, routes.Deps{Router: router, BrowserKey: testMapsKey})
+	env := &authEnv{h: r, clock: fake, keys: keys, plat: inPlat, router: router}
 	env.exec = func(t *testing.T, sql string, args ...any) {
 		t.Helper()
 		if _, err := plat.Exec(t.Context(), sql, args...); err != nil {

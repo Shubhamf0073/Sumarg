@@ -22,12 +22,14 @@ import (
 	"github.com/Shubhamf0073/previa-school-fleet/backend/internal/config"
 	"github.com/Shubhamf0073/previa-school-fleet/backend/internal/shared/otp"
 	"github.com/Shubhamf0073/previa-school-fleet/backend/internal/tenant/auth"
+	"github.com/Shubhamf0073/previa-school-fleet/backend/internal/tenant/routes"
 	"github.com/Shubhamf0073/previa-school-fleet/backend/internal/worker"
 	"github.com/Shubhamf0073/previa-school-fleet/backend/platform/app"
 	"github.com/Shubhamf0073/previa-school-fleet/backend/platform/clock"
 	"github.com/Shubhamf0073/previa-school-fleet/backend/platform/db"
 	"github.com/Shubhamf0073/previa-school-fleet/backend/platform/db/platformdb"
 	"github.com/Shubhamf0073/previa-school-fleet/backend/platform/httpx"
+	"github.com/Shubhamf0073/previa-school-fleet/backend/platform/maps"
 )
 
 func main() {
@@ -118,8 +120,13 @@ func setup(ctx context.Context, cfg config.Config, log *slog.Logger) (*app.Runti
 	if err != nil {
 		return fail(err)
 	}
+	// The Routes API is called only on a stops save (invariant 9); no server key (local) = routes save without a path.
+	rt := routes.Deps{BrowserKey: cfg.MapsBrowserKey}
+	if c := maps.NewClient(cfg.MapsServerKey); c != nil {
+		rt.Router = c // never a typed nil in the interface
+	}
 	return &app.Runtime{
-		Routes: func(r chi.Router) { mountAPI(r, deps, admin) },
+		Routes: func(r chi.Router) { mountAPI(r, deps, admin, rt) },
 		Workers: []func(context.Context) error{
 			worker.OTPSender{DB: inPlatform, Keys: keys, SMS: sms, Log: log}.Run,
 		},

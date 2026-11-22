@@ -486,6 +486,60 @@ export interface paths {
         patch: operations["crew-update"];
         trace?: never;
     };
+    "/api/school/routes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Routes of the school (a campus-scoped user gets only their campus's), paged by id */
+        get: operations["routes-list"];
+        put?: never;
+        /** Add a route (transport; a campus user on their own campus) */
+        post: operations["routes-create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/school/routes/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** One route */
+        get: operations["routes-get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Edit a route (transport), conditional on version */
+        patch: operations["routes-update"];
+        trace?: never;
+    };
+    "/api/school/routes/{id}/stops": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The route's stops editor: active stops in order, stored path, campus, maps browser key */
+        get: operations["routes-stops-get"];
+        /** Replace the route's stops; when their positions change, Google Routes is called once for the path and planned offsets */
+        put: operations["routes-stops-put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/school/users": {
         parameters: {
             query?: never;
@@ -833,6 +887,12 @@ export interface components {
             pin?: string;
             user: components["schemas"]["User"];
         };
+        LatLon: {
+            /** Format: double */
+            lat: number;
+            /** Format: double */
+            lon: number;
+        };
         Link: {
             /** Format: date-time */
             expires_at: string;
@@ -871,7 +931,7 @@ export interface components {
             next: number | null;
         };
         ListOutBody3: {
-            items: components["schemas"]["User"][] | null;
+            items: components["schemas"]["Route"][] | null;
             /**
              * Format: int64
              * @description null on the last page
@@ -879,6 +939,14 @@ export interface components {
             next: number | null;
         };
         ListOutBody4: {
+            items: components["schemas"]["User"][] | null;
+            /**
+             * Format: int64
+             * @description null on the last page
+             */
+            next: number | null;
+        };
+        ListOutBody5: {
             /**
              * Format: int64
              * @description pass as ?after= for the next page; null = last page
@@ -1010,6 +1078,110 @@ export interface components {
             fcm_token: string;
             /** @enum {string} */
             platform: "android" | "ios";
+        };
+        Route: {
+            /**
+             * Format: int64
+             * @description an attendant's crew record id
+             */
+            attendant_crew_id?: number;
+            /** Format: int64 */
+            campus_id: number;
+            /** @description e.g. R-01 */
+            code: string;
+            /** Format: date-time */
+            created_at: string;
+            /** @enum {string} */
+            direction: "to_school" | "from_school";
+            /**
+             * Format: int32
+             * @description from the stored path; null until computed
+             */
+            distance_m: number | null;
+            /**
+             * Format: int64
+             * @description a driver's crew record id
+             */
+            driver_crew_id?: number;
+            /** @description a Routes API path is stored (route deviation needs it) */
+            has_path: boolean;
+            /** Format: int64 */
+            id: number;
+            is_active: boolean;
+            /** @description not blank */
+            name: string;
+            /** @description HH:MM, IST */
+            planned_start: string;
+            /** @enum {string} */
+            shift: "regular" | "half_day" | "activity";
+            /**
+             * Format: int32
+             * @description active stops
+             */
+            stop_count: number;
+            /** Format: int64 */
+            vehicle_id?: number;
+            /**
+             * Format: int32
+             * @description send it back on PATCH and on PUT …/stops
+             */
+            version: number;
+        };
+        RouteFields: {
+            /**
+             * Format: int64
+             * @description an attendant's crew record id
+             */
+            attendant_crew_id?: number;
+            /** Format: int64 */
+            campus_id: number;
+            /** @description e.g. R-01 */
+            code: string;
+            /** @enum {string} */
+            direction: "to_school" | "from_school";
+            /**
+             * Format: int64
+             * @description a driver's crew record id
+             */
+            driver_crew_id?: number;
+            is_active: boolean;
+            /** @description not blank */
+            name: string;
+            /** @description HH:MM, IST */
+            planned_start: string;
+            /** @enum {string} */
+            shift: "regular" | "half_day" | "activity";
+            /** Format: int64 */
+            vehicle_id?: number;
+        };
+        RouteUpdate: {
+            /**
+             * Format: int64
+             * @description an attendant's crew record id
+             */
+            attendant_crew_id?: number;
+            /** Format: int64 */
+            campus_id: number;
+            /** @description e.g. R-01 */
+            code: string;
+            /** @enum {string} */
+            direction: "to_school" | "from_school";
+            /**
+             * Format: int64
+             * @description a driver's crew record id
+             */
+            driver_crew_id?: number;
+            is_active: boolean;
+            /** @description not blank */
+            name: string;
+            /** @description HH:MM, IST */
+            planned_start: string;
+            /** @enum {string} */
+            shift: "regular" | "half_day" | "activity";
+            /** Format: int64 */
+            vehicle_id?: number;
+            /** Format: int32 */
+            version: number;
         };
         SchoolBody: {
             code: string;
@@ -1158,6 +1330,70 @@ export interface components {
         StatusOutBody: {
             /** @enum {string} */
             status: "trial" | "active" | "past_due" | "suspended" | "cancelled";
+        };
+        Stop: {
+            /** Format: int64 */
+            id: number;
+            /** Format: double */
+            lat: number;
+            /** Format: double */
+            lon: number;
+            name: string;
+            /** Format: int32 */
+            planned_offset_s: number;
+            /** Format: int32 */
+            radius_m: number;
+            /** Format: int32 */
+            seq: number;
+        };
+        StopIn: {
+            /**
+             * Format: int64
+             * @description an active stop of this route to keep; left out = a new stop
+             */
+            id?: number;
+            /** Format: double */
+            lat: number;
+            /** Format: double */
+            lon: number;
+            name: string;
+            /**
+             * Format: int32
+             * @description seconds from the route start; used only when the positions didn't change (else computed)
+             */
+            planned_offset_s?: number;
+            /**
+             * Format: int32
+             * @description arrival geofence
+             */
+            radius_m: number;
+        };
+        StopsBody: {
+            /** @description the route ends here to_school and starts here from_school */
+            campus: components["schemas"]["LatLon"];
+            /** @enum {string} */
+            direction: "to_school" | "from_school";
+            /** Format: int32 */
+            distance_m: number | null;
+            /** @description Maps JavaScript browser key (referrer-restricted); empty when not configured */
+            maps_key: string;
+            /** @description Google encoded polyline; null until computed */
+            polyline: string | null;
+            /** Format: int64 */
+            route_id: number;
+            routing_failed: boolean;
+            stops: components["schemas"]["Stop"][] | null;
+            /**
+             * Format: int32
+             * @description the route's version; send it back on PUT
+             */
+            version: number;
+        };
+        StopsUpdate: {
+            /** @description in route order; empty clears the route */
+            stops: components["schemas"]["StopIn"][] | null;
+            /** Format: int32 */
+            version: number;
         };
         User: {
             /**
@@ -1735,7 +1971,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ListOutBody4"];
+                    "application/json": components["schemas"]["ListOutBody5"];
                 };
             };
             /** @description Unauthorized */
@@ -3649,7 +3885,7 @@ export interface operations {
             };
         };
     };
-    "users-list": {
+    "routes-list": {
         parameters: {
             query?: {
                 /** @description cursor from the previous page's next */
@@ -3669,6 +3905,465 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ListOutBody3"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+        };
+    };
+    "routes-create": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RouteFields"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Route"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Locked */
+            423: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+        };
+    };
+    "routes-get": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Route"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+        };
+    };
+    "routes-update": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RouteUpdate"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Route"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Locked */
+            423: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+        };
+    };
+    "routes-stops-get": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StopsBody"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+        };
+    };
+    "routes-stops-put": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StopsUpdate"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StopsBody"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Locked */
+            423: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+        };
+    };
+    "users-list": {
+        parameters: {
+            query?: {
+                /** @description cursor from the previous page's next */
+                after?: number;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ListOutBody4"];
                 };
             };
             /** @description Unauthorized */

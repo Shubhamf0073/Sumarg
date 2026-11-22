@@ -12,6 +12,7 @@ import (
 	"github.com/Shubhamf0073/previa-school-fleet/backend/internal/tenant/auth"
 	"github.com/Shubhamf0073/previa-school-fleet/backend/internal/tenant/campuses"
 	"github.com/Shubhamf0073/previa-school-fleet/backend/internal/tenant/crew"
+	"github.com/Shubhamf0073/previa-school-fleet/backend/internal/tenant/routes"
 	"github.com/Shubhamf0073/previa-school-fleet/backend/internal/tenant/users"
 	"github.com/Shubhamf0073/previa-school-fleet/backend/internal/tenant/vehicles"
 	"github.com/Shubhamf0073/previa-school-fleet/backend/platform/httpx"
@@ -25,20 +26,22 @@ func registerAPI(api huma.API) {
 	campuses.Register(api)
 	vehicles.Register(api)
 	crew.Register(api)
+	routes.Register(api)
 	users.Register(api)
 	adminauth.Register(api)
 	schools.Register(api)
 }
 
 // mountAPI serves registerAPI's operations on r. main and the isolation walker both use it, so the walker tests
-// the real middleware.
+// the real middleware. rt is the Routes API client and maps browser key (zero = not configured: stops save without a
+// path).
 //
 // Every operation runs signed in, inside one tenant transaction (db.RequestTx with the session resolver), unless
 // it is listed in gate: a new route is protected by default. /api/admin/* never gets a tenant transaction: it runs
 // behind the admin passkey session instead (adminauth.Middleware), and its services use the platform pool.
-func mountAPI(r chi.Router, d auth.Deps, a adminauth.Deps) {
+func mountAPI(r chi.Router, d auth.Deps, a adminauth.Deps, rt routes.Deps) {
 	r.Group(func(r chi.Router) {
-		r.Use(auth.Provide(d), gate(d, d.DB.RequestTx(d.Resolve), adminauth.Middleware(a)))
+		r.Use(auth.Provide(d), routes.Provide(rt), gate(d, d.DB.RequestTx(d.Resolve), adminauth.Middleware(a)))
 		registerAPI(httpx.NewAPI(r, apiTitle, apiVersion))
 	})
 }
