@@ -25,6 +25,28 @@ func (q *Queries) CampusInUse(ctx context.Context, campusID int64) (*bool, error
 	return in_use, err
 }
 
+const clearCampusRoutePaths = `-- name: ClearCampusRoutePaths :one
+WITH moved AS (
+    UPDATE routes r
+    SET polyline = NULL, distance_m = NULL, version = r.version + 1
+    FROM routes o
+    WHERE r.campus_id = $1::bigint AND o.tenant_id = r.tenant_id AND o.id = r.id
+    RETURNING o.polyline IS NOT NULL AS had_path
+)
+SELECT count(*) FILTER (WHERE had_path)::int AS paths_cleared FROM moved
+`
+
+// Campus moved (lat/lon changed): its routes' stored paths start or end at the old position. They are cleared and
+// recomputed on each route's next stops save. Every route of the campus gets a version bump, with a path or not: an
+// editor loaded before the move gets 409, and a stops save already computing from the old position waits on these
+// row locks and then fails its version check instead of storing a wrong path. Returns the routes that had a path.
+func (q *Queries) ClearCampusRoutePaths(ctx context.Context, campusID int64) (int32, error) {
+	row := q.db.QueryRow(ctx, clearCampusRoutePaths, campusID)
+	var paths_cleared int32
+	err := row.Scan(&paths_cleared)
+	return paths_cleared, err
+}
+
 const createCampus = `-- name: CreateCampus :one
 INSERT INTO campuses (tenant_id, code, name, address, lat, lon, geofence_m)
 VALUES (app_tenant(), $1, $2, $3, $4, $5, $6)

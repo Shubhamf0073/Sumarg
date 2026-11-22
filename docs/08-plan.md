@@ -95,10 +95,11 @@ and its host tests, Expo app config.
   offsets from the legs, else typed ones kept; a failed/unconfigured call saves without a path, `routing_failed`; a new
   campus/direction clears the path. Portal Routes list + lazy map editor (`/routes/:id`, click to add, drag, reorder;
   table fallback without a key). The request tx holds its pool connection during the call (≤ 8 s)
-- [ ] M2.1a Route follow-ups (M2.1 review): a campus lat/lon edit should clear its routes' paths; M2.2 student → stop
-  assignment must lock the stop FOR SHARE and check `is_active`; refuse a stops save while the route's trip runs
-  (M3); per-route singleflight / rate limit on Routes calls if double saves show up in logs
-- [ ] M2.2 Students CRUD + stop assignment (bulk CSV/XLSX import of all onboarding templates is M9.2)
+- [x] M2.1a Route follow-ups (M2.1 review): a campus lat/lon edit clears the paths of all its routes and bumps their
+  versions (a stops save racing it → 409 `route_changed`; audited `paths_cleared`). Moved on: student → stop
+  assignment locks the stop FOR SHARE and checks `is_active` (M2.2); refuse a stops save while the route's trip runs
+  (M3); per-route singleflight / rate limit on Routes calls only if double saves show up in logs
+- [ ] M2.2 Students CRUD + stop assignment (lock the stop FOR SHARE, active only — M2.1a; bulk CSV/XLSX import of all onboarding templates is M9.2)
 - [ ] M2.3 Guardians, invites (link + QR), pickup permissions
 - [ ] M2.4 RFID cards issue/revoke (desk reader via USB HID in the portal, or type UID), roster versioning per unit
 - [ ] M2.5 Daily trip creation job; holidays list

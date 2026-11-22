@@ -158,12 +158,23 @@ func updateCampus(ctx context.Context, id int64, b CampusUpdate) (*Campus, error
 			return nil, errInUse // the error status rolls the update back
 		}
 	}
+	// A moved campus is the end (to_school) or start (from_school) of its routes' stored paths (M2.1a).
+	var cleared int32
+	if old.Lat != r.Lat || old.Lon != r.Lon {
+		if cleared, err = q.ClearCampusRoutePaths(ctx, id); err != nil {
+			return nil, fmt.Errorf("campuses: clear route paths: %w", err)
+		}
+	}
 	before, after := from(old), from(r)
+	changes := map[string]any{
+		"before": state{CampusFields: before.CampusFields, IsActive: before.IsActive},
+		"after":  state{CampusFields: after.CampusFields, IsActive: after.IsActive},
+	}
+	if cleared > 0 {
+		changes["paths_cleared"] = cleared
+	}
 	if err := audit.Record(ctx, q, p, audit.Entry{Action: "campus.updated", Entity: "campus", EntityID: id,
-		Summary: summary(before, after), Changes: map[string]any{
-			"before": state{CampusFields: before.CampusFields, IsActive: before.IsActive},
-			"after":  state{CampusFields: after.CampusFields, IsActive: after.IsActive},
-		}}); err != nil {
+		Summary: summary(before, after), Changes: changes}); err != nil {
 		return nil, err
 	}
 	return &after, nil

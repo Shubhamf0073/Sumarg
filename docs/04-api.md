@@ -65,7 +65,7 @@ follow the paging rule; all writes are audited. Permissions and campus scope: do
 | `GET /school/campuses` | `settings` or `transport` | paged by id; a campus user gets only their campus |
 | `GET /school/campuses/{id}` | `settings` or `transport` | out of scope → 404 |
 | `POST /school/campuses` | `settings`, all-campus user | `code` (`^[A-Z0-9]{2,8}$`; editable — only a lookup key for the onboarding CSVs, rows link by id), name, address, lat, lon, geofence_m (30–1000); taken code → 409 `duplicate` |
-| `PATCH /school/campuses/{id}` | `settings`, all-campus user | body carries `version`; stale → 409 `campus_changed`; `is_active: false` while in use → 409 `campus_in_use` |
+| `PATCH /school/campuses/{id}` | `settings`, all-campus user | body carries `version`; stale → 409 `campus_changed`; `is_active: false` while in use → 409 `campus_in_use`; a new lat/lon clears the stored path of every route on the campus and bumps their versions (recomputed on each one's next stops save) |
 | `GET /school/vehicles` | `transport` | paged by id; a campus user gets only their campus's vehicles |
 | `GET /school/vehicles/{id}` | `transport` | out of scope → 404 |
 | `POST /school/vehicles` | `transport` | campus_id, reg_no (`^[A-Z]{2}[0-9]{1,2}[A-Z]{0,3}[0-9]{1,4}$`, the portal uppercases and drops spaces/hyphens; editable), label, make_model, seats (4–80), ownership `school`/`contractor` (+ contractor_name, required for a contractor, dropped for school), fitness/insurance/permit/puc expiry dates (optional), vltd_vendor, status `active`/`off_road`/`retired`; a campus user only on their campus (another → 404); taken reg_no → 409 `duplicate`; inactive campus → 409 `campus_inactive`; contractor without a name → 422 `value_invalid` |

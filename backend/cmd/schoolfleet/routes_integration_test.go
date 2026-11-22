@@ -419,3 +419,102 @@ func TestRoutesRolesReadOnlyAndParent(t *testing.T) {
 	c.path = routes.Path
 	wantCode(t, "driver lists routes", e.do(t, c), http.StatusForbidden, "forbidden")
 }
+
+// A campus moved on the map makes its routes' paths wrong (the campus is the to_school end / from_school start):
+// they are cleared and the routes' versions bumped, so a stops editor still open gets 409 and the next save
+// recomputes. Other edits of the campus, other campuses and other schools keep their paths.
+func TestRoutesCampusMoveClearsPaths(t *testing.T) {
+	e, a, b := newAuthEnv(t)
+	oa, ob := e.owner(t, a), e.owner(t, b)
+	mainA, mainB := e.campusOf(t, a), e.campusOf(t, b)
+	r := e.do(t, schoolCall(oa, http.MethodPost, campuses.Path, campusBody("EAST")))
+	wantCode(t, "create campus", r, http.StatusCreated, "")
+	east := idOf(r)
+
+	stops := []stopIn{newStop("Sargasan", 23.19, 72.62), newStop("Koba", 23.15, 72.61)}
+	withPath := func(p portal, campus int64, code, dir string) int64 {
+		t.Helper()
+		r := e.do(t, schoolCall(p, http.MethodPost, routes.Path, routeBody(campus, code, dir)))
+		wantCode(t, "create "+code, r, http.StatusCreated, "")
+		id := idOf(r)
+		r = e.do(t, schoolCall(p, http.MethodPut, stopsPath(id), map[string]any{"version": 1, "stops": stops}))
+		wantCode(t, "stops "+code, r, http.StatusOK, "")
+		return id
+	}
+	morning, evening := withPath(oa, east, "E-01", "to_school"), withPath(oa, east, "E-01", "from_school")
+	onMain, onB := withPath(oa, mainA, "M-01", "to_school"), withPath(ob, mainB, "B-01", "to_school")
+	state := func(p portal, id int64) (bool, int) {
+		t.Helper()
+		r := e.do(t, schoolCall(p, http.MethodGet, routePath(id), nil))
+		wantCode(t, "get route", r, http.StatusOK, "")
+		return r.body["has_path"] == true, version(r)
+	}
+	for _, id := range []int64{morning, evening, onMain} {
+		if has, v := state(oa, id); !has || v != 2 {
+			t.Fatalf("route %d before: path %v, version %d", id, has, v)
+		}
+	}
+
+	// Renaming the campus (same position) keeps every path.
+	c := campusBody("EAST")
+	c["name"] = "East wing"
+	wantCode(t, "rename campus", e.do(t, schoolCall(oa, http.MethodPatch, campusPath(east), patchBody(c, 1, true))),
+		http.StatusOK, "")
+	if has, v := state(oa, morning); !has || v != 2 {
+		t.Fatalf("after rename: path %v, version %d", has, v)
+	}
+
+	// Moving it clears both east routes' paths, not main's nor school B's.
+	c["lat"] = 23.07
+	before := e.router.count()
+	wantCode(t, "move campus", e.do(t, schoolCall(oa, http.MethodPatch, campusPath(east), patchBody(c, 2, true))),
+		http.StatusOK, "")
+	if e.router.count() != before {
+		t.Fatal("a campus edit called the Routes API")
+	}
+	for _, id := range []int64{morning, evening} {
+		if has, v := state(oa, id); has || v != 3 {
+			t.Fatalf("east route %d after move: path %v, version %d", id, has, v)
+		}
+	}
+	if has, v := state(oa, onMain); !has || v != 2 {
+		t.Fatalf("main route after move: path %v, version %d", has, v)
+	}
+	if has, v := state(ob, onB); !has || v != 2 {
+		t.Fatalf("school B route after move: path %v, version %d", has, v)
+	}
+	var n int
+	e.q(t, `SELECT count(*) FROM audit_log WHERE tenant_id = $1 AND action = 'campus.updated' AND entity_id = $2
+		AND (changes->>'paths_cleared')::int = 2`, &n, a.id, east)
+	if n != 1 {
+		t.Fatalf("move audit rows: %d", n)
+	}
+
+	// The editor loaded before the move is stale; the next save recomputes from the new campus position.
+	put := func(v int) resp {
+		return e.do(t, schoolCall(oa, http.MethodPut, stopsPath(morning), map[string]any{"version": v, "stops": keepAll(t,
+			e.do(t, schoolCall(oa, http.MethodGet, stopsPath(morning), nil)))}))
+	}
+	wantCode(t, "stale editor", put(2), http.StatusConflict, "route_changed")
+	before = e.router.count()
+	r = put(3)
+	wantCode(t, "save after move", r, http.StatusOK, "")
+	if got := e.router.count() - before; got != 1 {
+		t.Fatalf("save after move made %d Routes calls", got)
+	}
+	if last := e.router.last[len(e.router.last)-1]; last.Lat != 23.07 {
+		t.Fatalf("to_school path ends at %v, want the moved campus", last)
+	}
+	if has, _ := state(oa, morning); !has {
+		t.Fatal("no path after the save")
+	}
+}
+
+func keepAll(t *testing.T, r resp) []stopIn {
+	t.Helper()
+	var out []stopIn
+	for _, s := range stopsOfResp(t, r) {
+		out = append(out, keep(s))
+	}
+	return out
+}

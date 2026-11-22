@@ -47,3 +47,17 @@ SELECT is_active
 FROM campuses
 WHERE id = @id
 FOR SHARE;
+
+-- name: ClearCampusRoutePaths :one
+-- Campus moved (lat/lon changed): its routes' stored paths start or end at the old position. They are cleared and
+-- recomputed on each route's next stops save. Every route of the campus gets a version bump, with a path or not: an
+-- editor loaded before the move gets 409, and a stops save already computing from the old position waits on these
+-- row locks and then fails its version check instead of storing a wrong path. Returns the routes that had a path.
+WITH moved AS (
+    UPDATE routes r
+    SET polyline = NULL, distance_m = NULL, version = r.version + 1
+    FROM routes o
+    WHERE r.campus_id = @campus_id::bigint AND o.tenant_id = r.tenant_id AND o.id = r.id
+    RETURNING o.polyline IS NOT NULL AS had_path
+)
+SELECT count(*) FILTER (WHERE had_path)::int AS paths_cleared FROM moved;
