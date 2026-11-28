@@ -53,14 +53,16 @@ export function useCancelTrip() {
       id,
       version,
       reason,
+      replaced,
     }: {
       id: number;
       version: number;
       reason: string;
+      replaced: boolean;
     }) => {
       const { data, error, response } = await api.POST("/api/school/trips/{id}/cancel", {
         params: { path: { id } },
-        body: { version, reason },
+        body: { version, reason, replaced },
       });
       if (error || !data) fail(response.status, error?.message, "Could not cancel the trip.");
       return data;

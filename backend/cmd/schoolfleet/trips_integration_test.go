@@ -290,6 +290,16 @@ func TestTripCancelNotifiesGuardians(t *testing.T) {
 		t.Fatalf("after a second cancel: %d rows", n)
 	}
 
+	// Ticked "replaced" (a half-day bus takes them): the cancel goes through, nobody is told.
+	r = e.do(t, addTrip(oa, routeA, addDays(t, today, 1)))
+	tomorrow, tv := tripOf(r)
+	r = e.do(t, schoolCall(oa, http.MethodPost, tripPath(tomorrow)+"/cancel",
+		map[string]any{"version": tv, "reason": "Half day", "replaced": true}))
+	wantCode(t, "replaced cancel", r, http.StatusOK, "")
+	if n := queued(tomorrow); n != 0 || r.body["status"] != "cancelled" {
+		t.Fatalf("replaced cancel: %d queued, %s", n, r.raw)
+	}
+
 	// A holiday for today tells R-22's riders; B's school hears nothing from A.
 	r = e.do(t, addTrip(oa, routeA2, today))
 	trip2, _ := tripOf(r)

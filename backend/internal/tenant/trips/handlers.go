@@ -126,6 +126,8 @@ type createOut struct {
 type TripCancel struct {
 	Version int32  `json:"version" minimum:"1"`
 	Reason  string `json:"reason" minLength:"1" maxLength:"200" pattern:"\\S" doc:"why, shown on the Trips page"`
+	// Replaced: a half-day/activity bus takes these children instead, so their parents aren't told "not running".
+	Replaced bool `json:"replaced,omitempty" doc:"another bus (half day, activity) replaces it: no trip_cancelled to parents"`
 }
 
 type cancelIn struct {

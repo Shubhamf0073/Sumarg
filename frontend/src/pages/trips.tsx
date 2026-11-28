@@ -144,6 +144,7 @@ function TripRow({
 function TripDetail({ trip: t, canEdit }: { trip: Trip; canEdit: boolean }) {
   const cancel = useCancelTrip();
   const [reason, setReason] = useState("");
+  const [replaced, setReplaced] = useState(false);
   return (
     <div style={{ display: "grid", gap: 6 }}>
       <div>
@@ -165,7 +166,7 @@ function TripDetail({ trip: t, canEdit }: { trip: Trip; canEdit: boolean }) {
           onSubmit={(e) => {
             e.preventDefault();
             cancel.mutate(
-              { id: t.id, version: t.version, reason },
+              { id: t.id, version: t.version, reason, replaced },
               { onSuccess: () => setReason("") },
             );
           }}
@@ -180,6 +181,14 @@ function TripDetail({ trip: t, canEdit }: { trip: Trip; canEdit: boolean }) {
               onChange={(e) => setReason(e.target.value)}
             />
           </Field>
+          <label className="row" style={{ gap: 6, alignItems: "center" }}>
+            <input
+              type="checkbox"
+              checked={replaced}
+              onChange={(e) => setReplaced(e.target.checked)}
+            />
+            <span>Replaced by a half-day or activity bus: don't alert parents</span>
+          </label>
           <button className="btn btn-outline" type="submit" disabled={cancel.isPending}>
             Cancel trip
           </button>
@@ -187,8 +196,9 @@ function TripDetail({ trip: t, canEdit }: { trip: Trip; canEdit: boolean }) {
       )}
       {canEdit && t.status === "scheduled" && (
         <p className="mut fs12">
-          The parents of this route's children get a "bus not running" message once app
-          notifications are switched on; until then, phone them.
+          Unless ticked, the parents of this route's children get a "bus not running" message once
+          app notifications are switched on; until then, phone them. Ticked: tell them the new bus
+          and time yourself.
         </p>
       )}
       {cancel.error && <p role="alert">{cancel.error.message}</p>}

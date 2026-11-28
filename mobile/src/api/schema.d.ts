@@ -2051,6 +2051,8 @@ export interface components {
         TripCancel: {
             /** @description why, shown on the Trips page */
             reason: string;
+            /** @description another bus (half day, activity) replaces it: no trip_cancelled to parents */
+            replaced?: boolean;
             /** Format: int32 */
             version: number;
         };

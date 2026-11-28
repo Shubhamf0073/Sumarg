@@ -3453,6 +3453,10 @@
             "pattern": "\\S",
             "type": "string"
           },
+          "replaced": {
+            "description": "another bus (half day, activity) replaces it: no trip_cancelled to parents",
+            "type": "boolean"
+          },
           "version": {
             "format": "int32",
             "minimum": 1,

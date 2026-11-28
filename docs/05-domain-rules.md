@@ -13,7 +13,8 @@
   on during the day gets its first automatic trip on the next school day.
 - Cancel (Trips page, `transport`): only a `scheduled` trip, with a reason (1–200 chars, stored in `cancel_reason`;
   a holiday stores `holiday`). A started trip is ended, not cancelled. Every cancel (by hand or by a holiday) queues `trip_cancelled`
-  for the riders' guardians in the same transaction (§6); bringing a trip back sends nothing.
+  for the riders' guardians in the same transaction (§6), except a cancel ticked "replaced" (a half-day/activity
+  bus takes those children; staff tell parents the new time themselves); bringing a trip back sends nothing.
 - School days (calendar, `GET /school/calendar`): the school's weekdays (`tenant_settings.school_days`, ISO, default
   Mon–Fri; a school open on Saturdays adds 6) minus the holidays the owner/admin enters (school-wide, one per date,
   today up to 400 days ahead). A holiday added for today cancels today's trips that haven't started; removing a
@@ -99,7 +100,7 @@ is within 1.5 km of the stop, once per trip per student.
 | arrived_school | to-school trip ends in campus geofence | "Bus 12 reached school at 8:05" |
 | delay | §1 | "Bus 12 is running ~12 min late" |
 | absence_ack | parent marked absent | "Noted: Aarav won't travel on 21 Nov" |
-| trip_cancelled | a scheduled trip is cancelled (Trips page or a holiday for the day) — to the guardians (active links) of the active transport students on that route in its direction, once per guardian per trip; a trip brought back and cancelled again sends nothing more | "Bus 12 (R-03) won't run today: Bus breakdown" / "… on 3 Dec: school holiday" |
+| trip_cancelled | a scheduled trip is cancelled (Trips page, unless ticked "replaced", or a holiday for the day) — to the guardians (active links) of the active transport students on that route in its direction, once per guardian per trip; a trip brought back and cancelled again sends nothing more | "Bus 12 (R-03) won't run today: Bus breakdown" / "… on 3 Dec: school holiday" |
 Language per guardian (en/gu/hi). Delivered via FCM; dedupe key per event+guardian; late updates (> 10 min old)
 say "(delayed update)". SMS only if `sms_fallback` and the guardian has no push token (costs, docs/10). Rows are queued as `push` with
 English text and the facts in `data`; the sender (M4.4) renders the guardian's language and picks push, SMS fallback or skip.

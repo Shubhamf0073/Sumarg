@@ -136,7 +136,7 @@ and its host tests, Expo app config.
 - [x] M2.6 Trips page: list/detail, cancel with reason, add a trip by hand for a `half_day`/`activity` route (or a
   regular one on a half day) — needed before a school's first half day (docs/05 §1)
 - [x] M2.6a Trip cancelled → queue `trip_cancelled` for the riders' guardians (Trips page cancel and holiday cancel, same
-  tx, once per guardian per trip; migration 00014). Sending is M4.4. Open: half-day/activity routes have no riders
+  tx, once per guardian per trip; migration 00014; a cancel ticked "replaced" queues nothing). Sending is M4.4. Open: half-day/activity routes have no riders
   of their own (students carry one to/from route), so their cancels reach nobody — decide how riders map to them
 
 ### M3 — Ingest and simulator (3 d)
