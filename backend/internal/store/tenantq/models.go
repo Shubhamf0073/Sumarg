@@ -655,3 +655,11 @@ type VehicleLive struct {
 	EtaNextAt  *time.Time
 	Online     bool
 }
+
+type VehicleRoster struct {
+	ID        int64
+	TenantID  int64
+	VehicleID int64
+	Ver       int64
+	ChangedAt time.Time
+}

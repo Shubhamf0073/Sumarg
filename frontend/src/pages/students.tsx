@@ -14,6 +14,7 @@ import { formatDate } from "../lib/dates";
 import { can } from "../lib/perms";
 import { Field } from "../shell/field";
 import { StudentGuardiansForm } from "./guardians";
+import { StudentCardForm } from "./student-card";
 
 type Direction = "to_school" | "from_school";
 
@@ -26,6 +27,7 @@ export function StudentsPage() {
   const students = useStudents(filter);
   const [editing, setEditing] = useState<Student | "new" | null>(null);
   const [guardiansOf, setGuardiansOf] = useState<Student | null>(null);
+  const [cardOf, setCardOf] = useState<Student | null>(null);
   const perms = new Set(me.data?.permissions ?? []);
   const canEdit = can(perms, "transport") && !me.data?.read_only;
   const campusName = new Map((campuses.data ?? []).map((c) => [c.id, c.code]));
@@ -56,6 +58,14 @@ export function StudentsPage() {
           studentId={guardiansOf.id}
           title={`${guardiansOf.name} (${guardiansOf.admission_no})`}
           onDone={() => setGuardiansOf(null)}
+        />
+      )}
+      {cardOf !== null && (
+        <StudentCardForm
+          key={cardOf.id}
+          studentId={cardOf.id}
+          title={`${cardOf.name} (${cardOf.admission_no})`}
+          onDone={() => setCardOf(null)}
         />
       )}
       <div className="row mb12" style={{ gap: 12, flexWrap: "wrap" }}>
@@ -148,6 +158,13 @@ export function StudentsPage() {
                           onClick={() => setGuardiansOf(s)}
                         >
                           Guardians
+                        </button>
+                        <button
+                          className="btn btn-sm btn-outline"
+                          type="button"
+                          onClick={() => setCardOf(s)}
+                        >
+                          Card
                         </button>
                       </div>
                     </td>

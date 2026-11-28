@@ -123,7 +123,15 @@ and its host tests, Expo app config.
   (`/i/<school code>`, no per-guardian token); public portal page `/i/:code` (school code + store links; nginx `/`
   already serves the portal)
 - [x] M2.3c Printable school QR (`/i/<school code>`) in the portal (`/guardians/qr`, lazy chunk, `qrcode-generator`)
-- [ ] M2.4 RFID cards issue/revoke (desk reader via USB HID in the portal, or type UID), roster versioning per unit
+- [x] M2.4 RFID cards issue/revoke (desk reader via USB HID in the portal, or type UID), roster versioning per unit:
+  `POST/DELETE /school/students/{id}/card` (hex 8/14/20 after dropping separators, else 422 `uid_invalid`; one current
+  card per student, a new uid replaces it; uid taken in the school → 409 `card_in_use`; left → 409 `student_left`;
+  revoke with reason, no DELETE); `GET /school/students/{id}` carries `card`. Roster version per bus in
+  `vehicle_rosters` (migration 00012; global `roster_ver_seq`, upserted in vehicle id order), bumped in the same tx
+  by card issue/revoke, a carded student's name/routes/status/transport edit and a route's vehicle change or on/off
+  (a side table, so route saves' vehicle FOR SHARE → route lock order can't deadlock with student saves). A leaver
+  keeps their card (off the rosters). Portal: Card panel per student (focused UID box for the desk reader). The
+  roster query and publishing are M3.5
 - [ ] M2.5 Daily trip creation job; holidays list
 
 ### M3 — Ingest and simulator (3 d)

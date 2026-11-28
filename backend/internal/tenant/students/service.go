@@ -105,6 +105,9 @@ func getStudent(ctx context.Context, id int64) (*Student, error) {
 		return nil, fmt.Errorf("students: get: %w", err)
 	}
 	s := from(r)
+	if s.Card, err = activeCard(ctx, q, id); err != nil {
+		return nil, err
+	}
 	return &s, nil
 }
 
@@ -260,6 +263,12 @@ func updateStudent(ctx context.Context, id int64, b StudentUpdate) (*Student, er
 		Summary: summary(before, after), Changes: map[string]any{
 			"before": before.StudentFields, "after": after.StudentFields,
 		}}); err != nil {
+		return nil, err
+	}
+	if err := afterStudentEdit(ctx, q, old, r); err != nil {
+		return nil, err
+	}
+	if after.Card, err = activeCard(ctx, q, id); err != nil {
 		return nil, err
 	}
 	return &after, nil

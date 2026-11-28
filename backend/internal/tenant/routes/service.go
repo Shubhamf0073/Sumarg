@@ -263,6 +263,9 @@ func updateRoute(ctx context.Context, id int64, b RouteUpdate) (*Route, error) {
 			return nil, errRouteInUse
 		}
 	}
+	if err := bumpRosters(ctx, q, old.VehicleID, b.VehicleID, old.IsActive != b.IsActive); err != nil {
+		return nil, err
+	}
 	r, err := load(ctx, q, p, id)
 	if err != nil {
 		return nil, err
@@ -276,6 +279,33 @@ func updateRoute(ctx context.Context, id int64, b RouteUpdate) (*Route, error) {
 	}
 	return &after, nil
 }
+
+// bumpRosters gives the buses that gain or lose this route's students (docs/13 §6 roster.ver) a new roster version:
+// the old and the new vehicle when the vehicle changes, the route's vehicle when the route is switched on or off.
+// The route row is already locked by the update, so a student or card save on this route (which locks the route or
+// student first and bumps last) can't interleave in the other order.
+func bumpRosters(ctx context.Context, q *tenantq.Queries, was, now *int64, toggled bool) error {
+	var ids []int64
+	switch {
+	case !sameID(was, now):
+		for _, v := range []*int64{was, now} {
+			if v != nil {
+				ids = append(ids, *v)
+			}
+		}
+	case toggled && now != nil:
+		ids = append(ids, *now)
+	}
+	if len(ids) == 0 {
+		return nil
+	}
+	if err := q.BumpRosters(ctx, []int64{}, ids); err != nil {
+		return fmt.Errorf("routes: bump rosters: %w", err)
+	}
+	return nil
+}
+
+func sameID(a, b *int64) bool { return (a == nil) == (b == nil) && (a == nil || *a == *b) }
 
 func summary(before, after Route) string {
 	switch {

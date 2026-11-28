@@ -2,6 +2,7 @@ import {
   keepPreviousData,
   useInfiniteQuery,
   useMutation,
+  useQuery,
   useQueryClient,
 } from "@tanstack/react-query";
 import { SignedOut } from "./auth";
@@ -72,5 +73,51 @@ export function useUpdateStudent(id: number) {
     },
     // A 409 (changed meanwhile) also reloads, so the next try starts from the current version.
     onSettled: () => qc.invalidateQueries({ queryKey: STUDENTS }),
+  });
+}
+
+export type Card = components["schemas"]["Card"];
+
+/** One student with their current card (the list doesn't carry cards). */
+export function useStudent(id: number) {
+  return useQuery({
+    queryKey: [...STUDENTS, "one", id],
+    queryFn: async () => {
+      const { data, error, response } = await api.GET("/api/school/students/{id}", {
+        params: { path: { id } },
+      });
+      if (error || !data) fail(response.status, error?.message, "Could not load the student.");
+      return data;
+    },
+  });
+}
+
+/** Issues a card (uid as the desk reader typed it, or typed by hand); replaces the student's current one. */
+export function useIssueCard(id: number) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (uid: string) => {
+      const { data, error, response } = await api.POST("/api/school/students/{id}/card", {
+        params: { path: { id } },
+        body: { uid },
+      });
+      if (error || !data) fail(response.status, error?.message, "Could not issue the card.");
+      return data;
+    },
+    onSettled: () => qc.invalidateQueries({ queryKey: [...STUDENTS, "one", id] }),
+  });
+}
+
+export function useRevokeCard(id: number) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (reason: string) => {
+      const { error, response } = await api.DELETE("/api/school/students/{id}/card", {
+        params: { path: { id } },
+        body: { reason },
+      });
+      if (error) fail(response.status, error.message, "Could not revoke the card.");
+    },
+    onSettled: () => qc.invalidateQueries({ queryKey: [...STUDENTS, "one", id] }),
   });
 }

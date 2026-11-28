@@ -465,6 +465,24 @@ CREATE TABLE rfid_cards (
 CREATE UNIQUE INDEX rfid_cards_active_uid ON rfid_cards (tenant_id, uid) WHERE revoked_at IS NULL;
 CREATE UNIQUE INDEX rfid_cards_one_active ON rfid_cards (tenant_id, student_id) WHERE revoked_at IS NULL;
 
+-- Roster version per bus (docs/13 §6 roster.ver). A unit's roster = active cards of active transport students on the
+-- routes of its vehicle. Every portal change to that set (card issued/revoked, student name/routes/status/transport,
+-- route vehicle/active) moves ver to nextval(roster_ver_seq) in the same tx; the config publisher (M3.5) sends a new
+-- roster when it differs from the unit's. One global sequence, so a unit moved to another bus never sees an old number
+-- reused. Rows are upserted in vehicle id order (lock order); kept apart from vehicles so route saves, which lock the
+-- vehicle FOR SHARE before the route, don't deadlock with student saves that lock the route and then bump.
+CREATE SEQUENCE roster_ver_seq;
+CREATE TABLE vehicle_rosters (
+    id          bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    tenant_id   bigint  NOT NULL REFERENCES tenants(id),
+    vehicle_id  bigint  NOT NULL,
+    ver         bigint  NOT NULL,
+    changed_at  timestamptz NOT NULL DEFAULT now(),
+    UNIQUE (tenant_id, id),
+    UNIQUE (tenant_id, vehicle_id),
+    FOREIGN KEY (tenant_id, vehicle_id) REFERENCES vehicles (tenant_id, id)
+);
+
 CREATE TABLE guardians (                          -- parents / authorised pickup persons (mobile app users)
     id               bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     tenant_id        bigint  NOT NULL REFERENCES tenants(id),
@@ -904,9 +922,9 @@ GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO sf_platform;
 -- sf_app (school portal + apps): no DELETE anywhere. Units, positions, live state and alerts from units are
 -- written by ingest (sf_platform); the app reads them.
 GRANT SELECT, INSERT, UPDATE ON
-    tenant_settings, campuses, users, user_secret_links, crew, vehicles, routes, stops, students, rfid_cards, guardians,
-    student_guardians, sessions, otp_challenges, push_tokens, files, trips, trip_stops, inspections, boardings,
-    absences, alerts, incidents, notifications, announcements, requests
+    tenant_settings, campuses, users, user_secret_links, crew, vehicles, routes, stops, students, rfid_cards,
+    vehicle_rosters, guardians, student_guardians, sessions, otp_challenges, push_tokens, files, trips, trip_stops,
+    inspections, boardings, absences, alerts, incidents, notifications, announcements, requests
     TO sf_app;
 GRANT SELECT ON tenants, subscriptions, platform_invoices, positions, vehicle_live TO sf_app;
 -- bus_units: column grant, never secret_hash (the MQTT secret's argon2id hash is read by ingest only).
