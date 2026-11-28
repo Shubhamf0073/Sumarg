@@ -132,7 +132,9 @@ and its host tests, Expo app config.
   (a side table, so route saves' vehicle FOR SHARE → route lock order can't deadlock with student saves). A leaver
   keeps their card (off the rosters). Portal: Card panel per student (focused UID box for the desk reader). The
   roster query and publishing are M3.5
-- [ ] M2.5 Daily trip creation job; holidays list
+- [x] M2.5 Daily trip creation job; holidays list (+ per-school weekdays; regular routes only, half-day/activity → M2.6)
+- [ ] M2.6 Trips page: list/detail, cancel with reason, add a trip by hand for a `half_day`/`activity` route (or a
+  regular one on a half day) — needed before a school's first half day (docs/05 §1)
 
 ### M3 — Ingest and simulator (3 d)
 - [ ] M3.1 Embedded MQTT broker (mochi): TLS with cert reload, auth hook (argon2 semaphore, unknown-uid fast reject), ACL hook, limits **[opus] [review]**

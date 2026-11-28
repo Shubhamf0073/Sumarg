@@ -67,6 +67,39 @@
         ],
         "type": "object"
       },
+      "Calendar": {
+        "additionalProperties": false,
+        "properties": {
+          "holidays": {
+            "description": "from today (IST) on, by date",
+            "items": {
+              "$ref": "#/components/schemas/Holiday"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "school_days": {
+            "description": "ISO weekdays with trips, 1 = Monday … 7 = Sunday, ascending",
+            "items": {
+              "format": "int32",
+              "maximum": 32767,
+              "minimum": -32768,
+              "type": "integer"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "school_days",
+          "holidays"
+        ],
+        "type": "object"
+      },
       "Campus": {
         "additionalProperties": false,
         "properties": {
@@ -455,6 +488,24 @@
       "CreateOutBody": {
         "additionalProperties": false,
         "properties": {
+          "holiday": {
+            "$ref": "#/components/schemas/Holiday"
+          },
+          "trips_cancelled": {
+            "description": "today's trips not yet started, cancelled by a holiday for today",
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "holiday",
+          "trips_cancelled"
+        ],
+        "type": "object"
+      },
+      "CreateOutBody1": {
+        "additionalProperties": false,
+        "properties": {
           "campus_ids": {
             "items": {
               "format": "int64",
@@ -690,6 +741,31 @@
         "required": [
           "version",
           "status"
+        ],
+        "type": "object"
+      },
+      "DaysInBody": {
+        "additionalProperties": false,
+        "properties": {
+          "school_days": {
+            "description": "ISO weekdays, 1 = Monday",
+            "items": {
+              "format": "int32",
+              "maximum": 32767,
+              "minimum": -32768,
+              "type": "integer"
+            },
+            "maxItems": 7,
+            "minItems": 1,
+            "type": [
+              "array",
+              "null"
+            ],
+            "uniqueItems": true
+          }
+        },
+        "required": [
+          "school_days"
         ],
         "type": "object"
       },
@@ -1028,6 +1104,51 @@
           "mobile",
           "language",
           "app_enabled"
+        ],
+        "type": "object"
+      },
+      "Holiday": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "name": {
+            "type": "string"
+          },
+          "on_date": {
+            "description": "IST date",
+            "format": "date",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "on_date",
+          "name"
+        ],
+        "type": "object"
+      },
+      "HolidayFields": {
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "description": "Diwali, Annual day …",
+            "maxLength": 80,
+            "minLength": 1,
+            "pattern": "\\S",
+            "type": "string"
+          },
+          "on_date": {
+            "description": "today up to 400 days ahead (IST)",
+            "format": "date",
+            "type": "string"
+          }
+        },
+        "required": [
+          "on_date",
+          "name"
         ],
         "type": "object"
       },
@@ -4218,7 +4339,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/CreateOutBody"
+                  "$ref": "#/components/schemas/CreateOutBody1"
                 }
               }
             },
@@ -5815,6 +5936,138 @@
         ]
       }
     },
+    "/api/school/calendar": {
+      "get": {
+        "operationId": "calendar-get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Calendar"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "The school's weekdays with trips and its holidays from today on",
+        "tags": [
+          "school"
+        ]
+      }
+    },
+    "/api/school/calendar/school-days": {
+      "put": {
+        "operationId": "calendar-school-days",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DaysInBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Calendar"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "423": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Locked"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Set the weekdays with trips (all-campus owner/admin); applies from the next trip run",
+        "tags": [
+          "school"
+        ]
+      }
+    },
     "/api/school/campuses": {
       "get": {
         "operationId": "campuses-list",
@@ -6935,6 +7188,183 @@
           }
         },
         "summary": "Send a guardian the invite SMS (at most one per guardian per IST day) and get the school's invite link",
+        "tags": [
+          "school"
+        ]
+      }
+    },
+    "/api/school/holidays": {
+      "post": {
+        "operationId": "holidays-create",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/HolidayFields"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CreateOutBody"
+                }
+              }
+            },
+            "description": "Created"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "423": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Locked"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Add a school-wide holiday (all-campus owner/admin); today cancels today's trips not yet started",
+        "tags": [
+          "school"
+        ]
+      }
+    },
+    "/api/school/holidays/{id}": {
+      "delete": {
+        "operationId": "holidays-remove",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "423": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Locked"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Remove a holiday (all-campus owner/admin); trips it cancelled stay cancelled",
         "tags": [
           "school"
         ]

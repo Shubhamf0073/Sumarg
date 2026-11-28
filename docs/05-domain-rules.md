@@ -1,8 +1,16 @@
 # 05 — Domain rules
 
 ## 1. Trips
-- Trips are created by the worker at 00:30 IST for every active route on school days (calendar: tenant holidays,
-  Phase 1 = weekdays minus holidays entered by the admin). One trip per route per day (`UNIQUE (route, date)`).
+- Trips are created by the worker at 00:30 IST (and when the worker starts, to make up a missed run) for every
+  active `regular` route with a vehicle, on an active campus, of every school that isn't cancelled, on school days.
+  One trip per route per day (`UNIQUE (route, date)`, so a second run adds nothing and a cancelled trip stays
+  cancelled). The trip takes the route's vehicle, driver and attendant and the unit installed on that vehicle.
+  `half_day` and `activity` routes get no automatic trips — trips for them are added by hand (M2.6). A route
+  added or switched on during the day gets its first trip on the next school day.
+- School days (calendar, `GET /school/calendar`): the school's weekdays (`tenant_settings.school_days`, ISO, default
+  Mon–Fri; a school open on Saturdays adds 6) minus the holidays the owner/admin enters (school-wide, one per date,
+  today up to 400 days ahead). A holiday added for today cancels today's trips that haven't started; removing a
+  holiday never brings cancelled trips back. Changing the weekdays applies from the next run.
 - Start: driver app (after inspection; failed inspection → alert, trip can still start with admin override) or the
   unit (`geo` rule, docs/14 §4). End: driver app, unit, or auto (docs/14 §4). Times are stored in UTC, shown in IST.
 - Late start: not started 10 min after `planned_start` → `late_start` alert. Delay: ETA at the next stop later than

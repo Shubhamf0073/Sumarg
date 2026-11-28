@@ -206,6 +206,17 @@ type Guardian struct {
 	Version    int32
 }
 
+type Holiday struct {
+	ID        int64
+	TenantID  int64
+	OnDate    pgtype.Date
+	Name      string
+	CreatedBy int64
+	CreatedAt time.Time
+	DeletedAt *time.Time
+	DeletedBy *int64
+}
+
 type Incident struct {
 	ID           int64
 	TenantID     int64
@@ -548,6 +559,7 @@ type TenantSetting struct {
 	NotifyApproach           bool
 	SmsFallback              bool
 	UpdatedAt                time.Time
+	SchoolDays               []int16
 }
 
 type Trip struct {

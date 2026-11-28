@@ -12,4 +12,5 @@ export const NAV: NavItem[] = [
   { to: "/reports", label: "Reports" },
   { to: "/settings/campuses", label: "Campuses", perms: ["settings", "transport"] },
   { to: "/settings/users", label: "Users", perms: ["settings"] },
+  { to: "/settings/calendar", label: "Calendar", perms: ["settings", "transport"] },
 ];

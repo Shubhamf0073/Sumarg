@@ -1,5 +1,6 @@
 import { createBrowserRouter, Navigate } from "react-router";
 import { AccountPage } from "./pages/account";
+import { CalendarPage } from "./pages/calendar";
 import { CampusesPage } from "./pages/campuses";
 import { CrewPage } from "./pages/crew";
 import { FleetPage } from "./pages/fleet";
@@ -18,6 +19,7 @@ import { Shell } from "./shell/shell";
 const BUILT = new Set([
   "/settings/campuses",
   "/settings/users",
+  "/settings/calendar",
   "/fleet",
   "/routes",
   "/students",
@@ -58,6 +60,7 @@ export const router = createBrowserRouter([
       { path: "fleet", element: <FleetPage /> },
       { path: "fleet/crew", element: <CrewPage /> },
       { path: "settings/users", element: <UsersPage /> },
+      { path: "settings/calendar", element: <CalendarPage /> },
       { path: "account", element: <AccountPage /> },
       ...NAV.filter((n) => !BUILT.has(n.to)).map((n) => ({
         path: n.to.slice(1),

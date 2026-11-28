@@ -129,6 +129,7 @@ func setup(ctx context.Context, cfg config.Config, log *slog.Logger) (*app.Runti
 		Routes: func(r chi.Router) { mountAPI(r, deps, admin, rt) },
 		Workers: []func(context.Context) error{
 			worker.OTPSender{DB: inPlatform, Keys: keys, SMS: sms, Log: log}.Run,
+			worker.TripPlanner{DB: inPlatform, Log: log, Clock: clock.System{}}.Run,
 		},
 		Ready: []httpx.Check{
 			{Name: "db-app", Fn: db.Ping(appPool)},

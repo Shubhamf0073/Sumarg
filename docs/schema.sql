@@ -239,7 +239,10 @@ CREATE TABLE tenant_settings (
     notify_alight              boolean  NOT NULL DEFAULT true,
     notify_approach            boolean  NOT NULL DEFAULT true,
     sms_fallback               boolean  NOT NULL DEFAULT false,   -- SMS when a parent has no app (costs; docs/10)
-    updated_at                 timestamptz NOT NULL DEFAULT now()
+    updated_at                 timestamptz NOT NULL DEFAULT now(),
+    school_days                smallint[] NOT NULL DEFAULT '{1,2,3,4,5}'   -- ISO weekdays (1 = Mon) with trips (docs/05 §1)
+                               CHECK (cardinality(school_days) BETWEEN 1 AND 7
+                                      AND school_days <@ '{1,2,3,4,5,6,7}'::smallint[])
 );
 
 CREATE TABLE campuses (
@@ -585,6 +588,22 @@ CREATE INDEX files_expiring ON files (expires_at) WHERE deleted_at IS NULL AND e
 
 -- ═══════════════════════════════ Trips, attendance, positions ═══════════════════════════════
 
+CREATE TABLE holidays (                            -- school-wide days with no trips (docs/05 §1); removed = deleted_at
+    id             bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    tenant_id      bigint  NOT NULL REFERENCES tenants(id),
+    on_date        date    NOT NULL,
+    name           text    NOT NULL CHECK (length(name) BETWEEN 1 AND 80),
+    created_by     bigint  NOT NULL,
+    created_at     timestamptz NOT NULL DEFAULT now(),
+    deleted_at     timestamptz,
+    deleted_by     bigint,
+    UNIQUE (tenant_id, id),
+    FOREIGN KEY (tenant_id, created_by) REFERENCES users (tenant_id, id),
+    FOREIGN KEY (tenant_id, deleted_by) REFERENCES users (tenant_id, id),
+    CHECK ((deleted_at IS NULL) = (deleted_by IS NULL))
+);
+CREATE UNIQUE INDEX holidays_one_per_day ON holidays (tenant_id, on_date) WHERE deleted_at IS NULL;
+
 CREATE TABLE trips (
     id                 bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     tenant_id          bigint  NOT NULL REFERENCES tenants(id),
@@ -923,7 +942,7 @@ GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO sf_platform;
 -- written by ingest (sf_platform); the app reads them.
 GRANT SELECT, INSERT, UPDATE ON
     tenant_settings, campuses, users, user_secret_links, crew, vehicles, routes, stops, students, rfid_cards,
-    vehicle_rosters, guardians, student_guardians, sessions, otp_challenges, push_tokens, files, trips, trip_stops,
+    vehicle_rosters, holidays, guardians, student_guardians, sessions, otp_challenges, push_tokens, files, trips, trip_stops,
     inspections, boardings, absences, alerts, incidents, notifications, announcements, requests
     TO sf_app;
 GRANT SELECT ON tenants, subscriptions, platform_invoices, positions, vehicle_live TO sf_app;
