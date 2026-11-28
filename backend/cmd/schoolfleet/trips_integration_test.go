@@ -5,6 +5,7 @@ package main
 import (
 	"fmt"
 	"net/http"
+	"strings"
 	"testing"
 
 	"github.com/Shubhamf0073/previa-school-fleet/backend/internal/tenant/campuses"
@@ -213,4 +214,91 @@ func TestTripsScopeAndRoles(t *testing.T) {
 	c = meWithBearer(tok, installOne)
 	c.path = trips.Path
 	wantCode(t, "parent reads", e.do(t, c), http.StatusForbidden, "forbidden")
+}
+
+func TestTripCancelNotifiesGuardians(t *testing.T) {
+	e, a, b := newAuthEnv(t)
+	e.exec(t, `INSERT INTO tenant_settings (tenant_id) VALUES ($1)`, a.id)
+	oa, ob := e.owner(t, a), e.owner(t, b)
+	mainA, mainB := e.campusOf(t, a), e.campusOf(t, b)
+	today := e.istToday(t)
+	busA := e.vehicle(t, oa, mainA, "GJ01TN0001")
+	busA2 := e.vehicle(t, oa, mainA, "GJ01TN0002")
+	busB := e.vehicle(t, ob, mainB, "GJ01TN0003")
+	routeA, stopA := e.routeOnBus(t, oa, mainA, busA, "R-21", "to_school")
+	routeA2, stopA2 := e.routeOnBus(t, oa, mainA, busA2, "R-22", "to_school")
+	routeB, stopB := e.routeOnBus(t, ob, mainB, busB, "R-21", "to_school")
+
+	rider := func(s school, campus, route, stop int64, adm, status string, guardians ...int64) {
+		t.Helper()
+		var id int64
+		e.q(t, `INSERT INTO students (tenant_id, campus_id, admission_no, name, class_name, to_route_id, to_stop_id,
+			status, left_on) VALUES ($1, $2, $3, 'Child', 'Grade 2', $4, $5, $6,
+			CASE WHEN $6 = 'left' THEN (now() AT TIME ZONE 'Asia/Kolkata')::date END) RETURNING id`,
+			&id, s.id, campus, adm, route, stop, status)
+		for _, g := range guardians {
+			e.exec(t, `INSERT INTO student_guardians (tenant_id, student_id, guardian_id, relation) VALUES ($1, $2, $3, 'mother')`,
+				s.id, id, g)
+		}
+	}
+	g1, g2, g3, g4, g5 := e.guardian(t, a, randomMobile(t), true), e.guardian(t, a, randomMobile(t), true),
+		e.guardian(t, a, randomMobile(t), true), e.guardian(t, a, randomMobile(t), false), e.guardian(t, a, randomMobile(t), true)
+	gb := e.guardian(t, b, randomMobile(t), true)
+	rider(a, mainA, routeA, stopA, "N-1", "active", g1, g2, g4) // g4's link is switched off below
+	rider(a, mainA, routeA, stopA, "N-2", "active", g1)         // a sibling: g1 hears once
+	rider(a, mainA, routeA, stopA, "N-3", "left", g3)           // a leaver: not told
+	rider(a, mainA, routeA2, stopA2, "N-4", "active", g5)
+	rider(b, mainB, routeB, stopB, "N-1", "active", gb)
+	e.exec(t, `UPDATE student_guardians SET is_active = false WHERE guardian_id = $1`, g4)
+
+	const sel = ` FROM notifications WHERE event = 'trip_cancelled' AND channel = 'push' AND status = 'queued'
+		AND (data->>'trip_id')::bigint = $1`
+	queued := func(trip int64) int { t.Helper(); return e.count(t, `SELECT count(*)`+sel, trip) }
+	bodyFor := func(trip, g int64) string {
+		t.Helper()
+		if e.count(t, `SELECT count(*)`+sel+` AND guardian_id = $2`, trip, g) != 1 {
+			return ""
+		}
+		var b string
+		e.q(t, `SELECT body`+sel+` AND guardian_id = $2`, &b, trip, g)
+		return b
+	}
+
+	r := e.do(t, addTrip(oa, routeA, today))
+	wantCode(t, "add", r, http.StatusCreated, "")
+	trip, ver := tripOf(r)
+	wantCode(t, "stale cancel", e.do(t, cancelTrip(oa, trip, ver+1, "Rain")), http.StatusConflict, "trip_changed")
+	if n := queued(trip); n != 0 {
+		t.Fatalf("a refused cancel queued %d", n)
+	}
+	r = e.do(t, cancelTrip(oa, trip, ver, "Bus breakdown"))
+	wantCode(t, "cancel", r, http.StatusOK, "")
+	// g1 once (two children), g2 once; not the leaver's g3, nor g4 (link off).
+	if n := queued(trip); n != 2 || bodyFor(trip, g2) == "" || bodyFor(trip, g3) != "" || bodyFor(trip, g4) != "" {
+		t.Fatalf("guardians told: %d", n)
+	}
+	if b, want := bodyFor(trip, g1), "Bus 01 (R-21) won't run today: Bus breakdown"; b != want {
+		t.Errorf("body %q, want %q", b, want)
+	}
+
+	// Brought back and cancelled again: nobody hears twice.
+	r = e.do(t, addTrip(oa, routeA, today))
+	wantCode(t, "restore", r, http.StatusOK, "")
+	_, ver = tripOf(r)
+	wantCode(t, "cancel again", e.do(t, cancelTrip(oa, trip, ver, "Rain")), http.StatusOK, "")
+	if n := queued(trip); n != 2 {
+		t.Fatalf("after a second cancel: %d rows", n)
+	}
+
+	// A holiday for today tells R-22's riders; B's school hears nothing from A.
+	r = e.do(t, addTrip(oa, routeA2, today))
+	trip2, _ := tripOf(r)
+	wantCode(t, "B's trip", e.do(t, addTrip(ob, routeB, today)), http.StatusCreated, "")
+	wantCode(t, "holiday today", e.do(t, holiday(oa, today, "Rain day")), http.StatusCreated, "")
+	if n, b := queued(trip2), bodyFor(trip2, g5); n != 1 || !strings.HasSuffix(b, ": school holiday") {
+		t.Fatalf("holiday push: %d %q", n, b)
+	}
+	if n := e.count(t, `SELECT count(*) FROM notifications WHERE tenant_id = $1 AND event = 'trip_cancelled'`, b.id); n != 0 {
+		t.Fatalf("B's guardians told: %d", n)
+	}
 }

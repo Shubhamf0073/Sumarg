@@ -159,9 +159,15 @@ func addHoliday(ctx context.Context, f HolidayFields) (*Holiday, int64, error) {
 	if err != nil {
 		return nil, 0, dbError(err)
 	}
-	cancelled, err := q.CancelTripsForHoliday(ctx, r.OnDate)
+	ids, err := q.CancelTripsForHoliday(ctx, r.OnDate)
 	if err != nil {
 		return nil, 0, fmt.Errorf("calendar: cancel trips: %w", err)
+	}
+	cancelled := int64(len(ids))
+	if cancelled > 0 { // the riders' guardians hear of it, in this tx (docs/05 §6)
+		if _, err := q.QueueTripCancelled(ctx, ids); err != nil {
+			return nil, 0, fmt.Errorf("calendar: notify: %w", err)
+		}
 	}
 	h := Holiday{ID: r.ID, OnDate: dateOut(r.OnDate), Name: r.Name}
 	changes := map[string]any{"after": h}

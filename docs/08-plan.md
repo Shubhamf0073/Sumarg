@@ -135,6 +135,9 @@ and its host tests, Expo app config.
 - [x] M2.5 Daily trip creation job; holidays list (+ per-school weekdays; regular routes only, half-day/activity → M2.6)
 - [x] M2.6 Trips page: list/detail, cancel with reason, add a trip by hand for a `half_day`/`activity` route (or a
   regular one on a half day) — needed before a school's first half day (docs/05 §1)
+- [x] M2.6a Trip cancelled → queue `trip_cancelled` for the riders' guardians (Trips page cancel and holiday cancel, same
+  tx, once per guardian per trip; migration 00014). Sending is M4.4. Open: half-day/activity routes have no riders
+  of their own (students carry one to/from route), so their cancels reach nobody — decide how riders map to them
 
 ### M3 — Ingest and simulator (3 d)
 - [ ] M3.1 Embedded MQTT broker (mochi): TLS with cert reload, auth hook (argon2 semaphore, unknown-uid fast reject), ACL hook, limits **[opus] [review]**
@@ -149,7 +152,7 @@ and its host tests, Expo app config.
 - [ ] M4.1 Live board (portal) + `/parent/live` + `/crew/trips/{id}/live` from memory
 - [ ] M4.2 Trip start/end rules (app, unit, geofence), trip_stops arrival/departure, learned offsets, ETA **[review]**
 - [ ] M4.3 Alerts engine: overspeed, deviation, late start, delay, offline, power cut, tamper, not dropped **[review]**
-- [ ] M4.4 Worker: FCM HTTP v1 sender (service account), dedupe, backoff, token cleanup, language templates en/gu/hi **[review]** — **decide first (human):** iOS rows in `push_tokens` hold the raw **APNs** device token (`expo-notifications` `getDevicePushTokenAsync`), which FCM can't deliver to — either add the Firebase iOS messaging SDK to the app so iOS registers an FCM token (new dependency → `/add-dependency`, ADR A10 note), or send iOS via APNs HTTP/2 directly with the `.p8` key (second sender path, changes A10). Push only to tokens whose session is live (M1.3a).
+- [ ] M4.4 Worker: FCM HTTP v1 sender (service account), dedupe, backoff, token cleanup, language templates en/gu/hi **[review]** — **decide first (human):** iOS rows in `push_tokens` hold the raw **APNs** device token (`expo-notifications` `getDevicePushTokenAsync`), which FCM can't deliver to — either add the Firebase iOS messaging SDK to the app so iOS registers an FCM token (new dependency → `/add-dependency`, ADR A10 note), or send iOS via APNs HTTP/2 directly with the `.p8` key (second sender path, changes A10). Push only to tokens whose session is live (M1.3a). Also sends the `trip_cancelled` rows queued since M2.6a (en/gu/hi from `data`; SMS fallback / skip for guardians without the app).
 - [ ] M4.5 SOS end to end (unit + app) with siren on the portal and repeat until ack **[review]**
 
 ### M5 — Mobile app (3 d, lane 2 from M1)

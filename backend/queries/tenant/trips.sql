@@ -81,3 +81,27 @@ RETURNING id, (xmax <> 0)::boolean AS restored;
 UPDATE trips SET status = 'cancelled', cancel_reason = @reason::text, version = version + 1
 WHERE id = @id::bigint AND version = @version::int AND status = 'scheduled'
 RETURNING id;
+
+-- name: QueueTripCancelled :execrows
+-- Cancel trip / holiday for today, same tx as the cancel: one 'trip_cancelled' push per guardian of the trip's
+-- riders (active transport students on the route in its direction; linked guardians only), once per trip
+-- (dedupe). English text here; the sender (M4.4) renders the guardian's language from data and decides push, SMS
+-- fallback or skip. No other child's name goes in it.
+INSERT INTO notifications (tenant_id, guardian_id, event, channel, title, body, data, dedupe_key)
+SELECT DISTINCT t.tenant_id, sg.guardian_id, 'trip_cancelled', 'push', 'Bus not running',
+       v.label || ' (' || r.code || ') won''t run '
+         || CASE WHEN t.service_date = (now() AT TIME ZONE 'Asia/Kolkata')::date THEN 'today'
+                 ELSE 'on ' || to_char(t.service_date, 'FMDD Mon') END
+         || ': ' || CASE WHEN t.cancel_reason = 'holiday' THEN 'school holiday' ELSE coalesce(t.cancel_reason, 'cancelled') END,
+       jsonb_build_object('screen', 'home', 'trip_id', t.id, 'service_date', t.service_date,
+                          'bus', v.label, 'route', r.code, 'holiday', t.cancel_reason = 'holiday',
+                          'reason', t.cancel_reason),
+       'trip_cancelled:' || t.id || ':' || sg.guardian_id
+FROM trips t
+JOIN routes r   ON r.tenant_id = t.tenant_id AND r.id = t.route_id
+JOIN vehicles v ON v.tenant_id = t.tenant_id AND v.id = t.vehicle_id
+JOIN students s ON s.tenant_id = t.tenant_id AND s.status = 'active' AND s.transport
+               AND CASE r.direction WHEN 'to_school' THEN s.to_route_id ELSE s.from_route_id END = r.id
+JOIN student_guardians sg ON sg.tenant_id = s.tenant_id AND sg.student_id = s.id AND sg.is_active
+WHERE t.id = ANY (@trip_ids::bigint[]) AND t.status = 'cancelled'
+ON CONFLICT (tenant_id, dedupe_key) DO NOTHING;

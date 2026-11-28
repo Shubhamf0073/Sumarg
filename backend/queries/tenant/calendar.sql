@@ -33,11 +33,12 @@ WHERE @on_date::date BETWEEN (now() AT TIME ZONE 'Asia/Kolkata')::date
                          AND (now() AT TIME ZONE 'Asia/Kolkata')::date + 400
 RETURNING id, on_date, name;
 
--- name: CancelTripsForHoliday :execrows
--- Calendar → add holiday: that day's trips that haven't started are cancelled (only today's can exist; the job
--- makes the day's trips at 00:30 IST).
+-- name: CancelTripsForHoliday :many
+-- Calendar → add holiday: that day's trips that haven't started are cancelled (today's from the job, or trips added
+-- by hand for that day); their ids go to QueueTripCancelled.
 UPDATE trips SET status = 'cancelled', cancel_reason = 'holiday', version = version + 1
-WHERE service_date = @on_date::date AND status = 'scheduled';
+WHERE service_date = @on_date::date AND status = 'scheduled'
+RETURNING id;
 
 -- name: RemoveHoliday :one
 -- Calendar → remove holiday (row kept). No row = unknown, another school's or already removed (→ 404).

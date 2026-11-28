@@ -802,12 +802,13 @@ CREATE TABLE notifications (                       -- outbox for push/SMS (worke
     user_id          bigint,
     event            text    NOT NULL CHECK (event IN ('boarded','alighted','approaching','delay','trip_started',
                              'arrived_school','sos','absence_ack','announcement','not_boarded','otp',
-                             'invite')),                 -- invite: the portal's invite SMS, one per guardian per IST day
+                             'invite','trip_cancelled')), -- invite: the portal's invite SMS, one per guardian per IST day;
+                                                         -- trip_cancelled: a scheduled trip cancelled (docs/05 §6)
     channel          text    NOT NULL CHECK (channel IN ('push','sms')),
     title            text    NOT NULL,
     body             text    NOT NULL,
     data             jsonb   NOT NULL DEFAULT '{}',   -- deep link: {"screen":"tracking","trip_id":…}
-    dedupe_key       text    NOT NULL,               -- "boarded:<boarding id>:<guardian id>"
+    dedupe_key       text    NOT NULL,               -- "boarded:<boarding id>:<guardian id>", "trip_cancelled:<trip id>:<guardian id>"
     status           text    NOT NULL DEFAULT 'queued' CHECK (status IN ('queued','sent','failed','skipped')),
     attempts         smallint NOT NULL DEFAULT 0,
     next_attempt_at  timestamptz NOT NULL DEFAULT now(),

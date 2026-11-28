@@ -185,6 +185,12 @@ function TripDetail({ trip: t, canEdit }: { trip: Trip; canEdit: boolean }) {
           </button>
         </form>
       )}
+      {canEdit && t.status === "scheduled" && (
+        <p className="mut fs12">
+          The parents of this route's children get a "bus not running" message once app
+          notifications are switched on; until then, phone them.
+        </p>
+      )}
       {cancel.error && <p role="alert">{cancel.error.message}</p>}
       {canEdit && t.status === "cancelled" && (
         <p className="mut fs12">Add this route below for the same day to bring the trip back.</p>

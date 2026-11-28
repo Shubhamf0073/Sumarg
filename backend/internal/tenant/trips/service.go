@@ -227,6 +227,10 @@ func cancelTrip(ctx context.Context, id int64, in TripCancel) (*Trip, error) {
 	} else if err != nil {
 		return nil, fmt.Errorf("trips: cancel: %w", err)
 	}
+	notified, err := q.QueueTripCancelled(ctx, []int64{id}) // the riders' guardians, in this tx (docs/05 §6)
+	if err != nil {
+		return nil, fmt.Errorf("trips: notify: %w", err)
+	}
 	r, err := load(ctx, q, p, id)
 	if err != nil {
 		return nil, err
@@ -234,7 +238,7 @@ func cancelTrip(ctx context.Context, id int64, in TripCancel) (*Trip, error) {
 	t := from(r)
 	if err := audit.Record(ctx, q, p, audit.Entry{Action: "trip.cancelled", Entity: "trip", EntityID: t.ID,
 		Summary: fmt.Sprintf("Cancelled trip %s (%s) on %s: %s", t.Route.Code, t.Route.Direction, t.ServiceDate, reason),
-		Changes: map[string]any{"reason": reason}}); err != nil {
+		Changes: map[string]any{"reason": reason, "guardians_notified": notified}}); err != nil {
 		return nil, err
 	}
 	return &t, nil

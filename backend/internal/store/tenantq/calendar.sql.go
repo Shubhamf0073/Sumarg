@@ -11,19 +11,32 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
-const cancelTripsForHoliday = `-- name: CancelTripsForHoliday :execrows
+const cancelTripsForHoliday = `-- name: CancelTripsForHoliday :many
 UPDATE trips SET status = 'cancelled', cancel_reason = 'holiday', version = version + 1
 WHERE service_date = $1::date AND status = 'scheduled'
+RETURNING id
 `
 
-// Calendar → add holiday: that day's trips that haven't started are cancelled (only today's can exist; the job
-// makes the day's trips at 00:30 IST).
-func (q *Queries) CancelTripsForHoliday(ctx context.Context, onDate pgtype.Date) (int64, error) {
-	result, err := q.db.Exec(ctx, cancelTripsForHoliday, onDate)
+// Calendar → add holiday: that day's trips that haven't started are cancelled (today's from the job, or trips added
+// by hand for that day); their ids go to QueueTripCancelled.
+func (q *Queries) CancelTripsForHoliday(ctx context.Context, onDate pgtype.Date) ([]int64, error) {
+	rows, err := q.db.Query(ctx, cancelTripsForHoliday, onDate)
 	if err != nil {
-		return 0, err
+		return nil, err
 	}
-	return result.RowsAffected(), nil
+	defer rows.Close()
+	items := []int64{}
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const createHoliday = `-- name: CreateHoliday :one
