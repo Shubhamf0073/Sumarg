@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { Link } from "react-router";
 import { useMe } from "../api/auth";
 import {
   GuardianExists,
@@ -38,6 +39,10 @@ export function GuardiansPage() {
     <>
       <div className="row" style={{ alignItems: "center", marginBottom: 16 }}>
         <h1 className="fs20 b">Guardians</h1>
+        <span className="sp" />
+        <Link className="btn btn-sm btn-outline" to="/guardians/qr">
+          School QR code
+        </Link>
       </div>
       <p className="mut mb12">
         Guardians are added from a student (Students → Guardians). Here you correct a name, mobile

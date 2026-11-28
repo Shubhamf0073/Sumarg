@@ -2870,3 +2870,25 @@ textarea.minp {
     grid-template-columns: repeat(3, 1fr) !important;
   }
 }
+
+/* Printing the school QR poster (/guardians/qr): only the poster, no shell. */
+@media print {
+  .sb,
+  .tb,
+  .no-print {
+    display: none !important;
+  }
+  .dk {
+    display: block !important;
+  }
+  .dk-main,
+  .content {
+    margin: 0 !important;
+    padding: 0 !important;
+  }
+  .qr-poster {
+    border: none !important;
+    box-shadow: none !important;
+    margin-top: 48px !important;
+  }
+}

@@ -47,6 +47,14 @@ export const router = createBrowserRouter([
       },
       { path: "students", element: <StudentsPage /> },
       { path: "guardians", element: <GuardiansPage /> },
+      {
+        // The QR encoder is only needed here, so it stays out of the main chunk.
+        path: "guardians/qr",
+        lazy: async () => {
+          const m = await import("./pages/school-qr");
+          return { Component: m.SchoolQrPage };
+        },
+      },
       { path: "fleet", element: <FleetPage /> },
       { path: "fleet/crew", element: <CrewPage /> },
       { path: "settings/users", element: <UsersPage /> },

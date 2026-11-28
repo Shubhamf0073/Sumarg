@@ -66,3 +66,4 @@ pio vshymanskyy/TinyGSM
 pio miguelbalboa/MFRC522
 pio olikraus/U8g2
 pio espressif/esp32-camera
+npm qrcode-generator  # school QR for /i/<code> in the portal (M2.3c), verified by Shubham, 2026-11-28

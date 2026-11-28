@@ -70,6 +70,8 @@ Approved Go modules beyond Cargo's: `mochi-mqtt/server/v2` (A8), `santhosh-tekur
 from Previa Fleet), `golang.org/x/oauth2` (FCM service-account token), `go-webauthn/webauthn` v0.18 (A24 admin
 passkeys; Cargo turned out to have none, M1.4a). Firmware libraries: ArduinoJson, TinyGSM,
 MFRC522 (or Adafruit PN532), U8g2, esp32-camera. App: see `.claude/approved-deps.txt`.
+Portal: `qrcode-generator` (MIT, no dependencies) for the printable school QR at `/guardians/qr` (M2.3c), in a lazy
+chunk; it encodes `https://sumarg.previasoftwares.com/i/<school code>`, the same link as the invite SMS.
 
 ## 3. Request flows
 

@@ -122,8 +122,7 @@ and its host tests, Expo app config.
   gains `invite`, dedupe per guardian per day) + `{path}`; link carries the **school code** only
   (`/i/<school code>`, no per-guardian token); public portal page `/i/:code` (school code + store links; nginx `/`
   already serves the portal)
-- [ ] M2.3c Printable school QR (`/i/<school code>`) in the portal with a small JS library — blocked on
-  `/add-dependency` (human approval of the package)
+- [x] M2.3c Printable school QR (`/i/<school code>`) in the portal (`/guardians/qr`, lazy chunk, `qrcode-generator`)
 - [ ] M2.4 RFID cards issue/revoke (desk reader via USB HID in the portal, or type UID), roster versioning per unit
 - [ ] M2.5 Daily trip creation job; holidays list
 
