@@ -46,7 +46,7 @@ type svc = Service[config.Base]
 func testService() svc {
 	return svc{
 		Name: "schoolfleet", PublicAddr: "127.0.0.1:0", InternalAddr: "127.0.0.1:0",
-		Modes: []string{ModeAPI, ModeWorker, ModeAll},
+		Modes: []string{ModeAPI, ModeWorker, ModeIngest, ModeAll},
 		Public: func(r chi.Router) {
 			r.Get("/api/healthz", func(w http.ResponseWriter, r *http.Request) { _, _ = io.WriteString(w, "ok") })
 		},
@@ -436,5 +436,44 @@ func TestFailingWorkerStopsTheService(t *testing.T) {
 	}
 	if !strings.Contains(out.String(), "outbox broken") {
 		t.Fatalf("worker error not logged:\n%s", out.String())
+	}
+}
+
+func TestIngestRunsOnlyInIngestModes(t *testing.T) {
+	for mode, wantRun := range map[string]bool{"api": false, "worker": false, "ingest": true, "all": true} {
+		t.Run(mode, func(t *testing.T) {
+			started, stopped := make(chan struct{}, 1), make(chan struct{}, 1)
+			s := testService()
+			s.Setup = func(context.Context, config.Base, *slog.Logger) (*Runtime, error) {
+				return &Runtime{Ingest: []func(context.Context) error{func(ctx context.Context) error {
+					started <- struct{}{}
+					<-ctx.Done()
+					stopped <- struct{}{}
+					return nil
+				}}}, nil
+			}
+			want := []string{"internal"}
+			if mode == "api" || mode == "all" {
+				want = append(want, "public")
+			}
+			st := start(t, s, want, "--mode="+mode)
+			if wantRun {
+				select {
+				case <-started:
+				case <-time.After(5 * time.Second):
+					t.Fatal("ingest did not start")
+				}
+			}
+			st.shutdown(t)
+			if wantRun {
+				select {
+				case <-stopped:
+				default:
+					t.Fatal("ingest was not stopped by shutdown")
+				}
+			} else if len(started) != 0 {
+				t.Fatalf("ingest ran in %s mode", mode)
+			}
+		})
 	}
 }

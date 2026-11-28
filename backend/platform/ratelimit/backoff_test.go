@@ -129,3 +129,23 @@ func TestBackoffOnFullOncePerMax(t *testing.T) {
 		t.Fatalf("onFull called for a tracked key")
 	}
 }
+
+// A refunded try is as if it never happened; tries that really failed stay counted.
+func TestBackoffRefund(t *testing.T) {
+	b, _ := newTestBackoff()
+	for range 20 { // server-side failures only: never backed off, never closes the day
+		if !b.Claim("k") {
+			t.Fatal("refunded tries backed the key off")
+		}
+		b.Refund("k")
+	}
+	for i := range 5 {
+		if !b.Claim("k") {
+			t.Fatalf("real failure %d refused", i+1)
+		}
+	}
+	if b.Claim("k") {
+		t.Fatal("5 real failures did not back off")
+	}
+	b.Refund("missing") // no entry: nothing happens
+}

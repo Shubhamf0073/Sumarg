@@ -140,11 +140,22 @@ and its host tests, Expo app config.
   of their own (students carry one to/from route), so their cancels reach nobody — decide how riders map to them
 
 ### M3 — Ingest and simulator (3 d)
-- [ ] M3.1 Embedded MQTT broker (mochi): TLS with cert reload, auth hook (argon2 semaphore, unknown-uid fast reject), ACL hook, limits **[opus] [review]**
+- [x] M3.1 Embedded MQTT broker (mochi): TLS with cert reload, auth hook (argon2 semaphore, unknown-uid fast reject), ACL hook, limits **[opus] [review]**
+  (`internal/ingest`; the pipeline plugs in as `ingest.Sink`, called before the PUBACK. Open: sessions and retained
+  messages live in memory only, so a restart drops them; units resubscribe on every connect)
+  - [ ] M3.2: the Last Will skips `ingest.Sink`; record the offline status from `OnDisconnect` (hook in `internal/ingest/hook.go`)
+  - [ ] mochi checks `MaximumClients` before auth, so at the cap a unit's reconnect is refused until its old
+    connection drops; revisit if a deployment nears `MQTT_MAX_UNITS`
 - [ ] M3.2 Pipeline: validate v1 schema (`platform/protocol`), positions into partitions, live map + `NOTIFY`, `vehicle_live` every 30 s, status → `bus_units` **[review]**
+  - **first**, via `/device-protocol`: `platform/protocol` still takes Previa Fleet's `PV-…` ids and has no
+    `photo/{seq}` channel, so it would refuse every Sumarg unit; accept `SB-[0-9A-F]{6}` and the photo topic (schema +
+    docs/13 + firmware codec + simulator together, invariant 7)
 - [ ] M3.3 Protocol additions (TAP, SOS, TRIP_*, photo topic, roster/trip config) via `/device-protocol` **[review]**
 - [ ] M3.4 TAP handling: server-side direction, boarding + photo file + notifications in one tx; unknown card alert **[opus] [review]**
 - [ ] M3.5 Config publisher (retained): roster + routes + tap settings per unit when data changes; commands queue (`unit_commands`)
+  - also publish every allocated/installed unit's config **when ingest starts**: the broker's retained store is in
+    memory, so after a restart or deploy a unit that connects would otherwise get no roster until its school's data
+    changes
 - [ ] M3.6 Simulator (port Previa Fleet `tools/simulator`): virtual buses follow route polylines, tap roster cards, SOS, power cut, offline replay; `make sim` **[review]**
 - [ ] M3.7 Partition jobs (ensure ahead, drop old), photo/position retention, unit-offline detector
 
@@ -172,6 +183,8 @@ and its host tests, Expo app config.
 - [ ] M7.2 Drivers: modem/MQTT (TinyGSM, from Previa Fleet), GNSS, reader, camera, SD journal, buzzer/OLED **[hw]**
 - [ ] M7.3 Logic: report policy, trip state, boarding ledger (exists), SOS latch, power states (docs/12 §3, SB-C1 SPEC §6) — host tests **[review]**
 - [ ] M7.4 Net: backlog replay oldest-first, photos after telemetry, config/cmd handling, acks **[review]**
+  - back off before resending when a PUBACK doesn't come (the broker withholds it over the per-unit limit, 300
+    publishes/min, or when the pipeline can't store), instead of resending at once
 - [ ] M7.5 OTA A/B + signature verify + rollback; installer CLI; provisioning image **[opus] [review] [hw]**
 - [ ] M7.6 Soak test: 8 h on the bench with the simulator's server, forced power cuts and no-signal periods **[hw]**
 

@@ -79,10 +79,15 @@ chunk; it encodes `https://sumarg.previasoftwares.com/i/<school code>`, the same
 role/campus scope → handler → commit *(Cargo)*. Parent endpoints additionally check that every student/route/trip id
 in the request belongs to one of the guardian's children (`student_guardians`) — out of scope → 404.
 
-**Unit connect:** MQTT CONNECT (client id = uid, username = uid, password = secret) → ingest looks up `bus_units`
-(platform pool), argon2id verify (2 at a time), unit must be `installed` or `allocated` → ACL: publish only
-`v1/t/{tk}/d/{uid}/{telemetry,status,ack,photo/+}`, subscribe only `…/{config,cmd}` → tenant taken from the DB row,
-never from the topic's `{tk}`.
+**Unit connect:** TCP accept (connects per address per minute, open-connection cap, 10 s for TLS + CONNECT) →
+MQTT 3.1.1 CONNECT (client id = username = uid, password = 32-char secret, keep-alive 10–900 s, Last Will only on
+its own `status`) → backoff per uid + address after 5 failures → ingest looks up `bus_units` (platform pool); unknown,
+`stock`, `repair` and `retired` are refused **before** argon2 and counted → argon2id verify (2 at a time) → ACL:
+publish only `v1/t/{tk}/d/{uid}/{telemetry,status,ack,photo/<seq>}`, subscribe only `…/{config,cmd}`, no wildcards;
+nothing a unit sends is retained by the broker, status and Last Will included (`{tk}` is free-form, and the server takes
+status from the pipeline); ≤ 64 KB per packet, per-unit publish limit → tenant and bus taken from the DB row, never
+from the topic's `{tk}`. The pipeline (`ingest.Sink`) runs before the PUBACK, so an unstored message stays in the
+unit's journal (`internal/ingest`, M3.1).
 
 **Tap → push:** see §1. One transaction: boarding + trip_stops (if at a stop) + notifications + alert (unknown card)
 + audit. Pushes go out within ~2 s of the publish when the bus has signal; with no signal the journal replays later

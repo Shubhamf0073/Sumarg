@@ -20,6 +20,7 @@ import (
 
 	"github.com/Shubhamf0073/previa-school-fleet/backend/internal/admin/adminauth"
 	"github.com/Shubhamf0073/previa-school-fleet/backend/internal/config"
+	"github.com/Shubhamf0073/previa-school-fleet/backend/internal/ingest"
 	"github.com/Shubhamf0073/previa-school-fleet/backend/internal/shared/otp"
 	"github.com/Shubhamf0073/previa-school-fleet/backend/internal/tenant/auth"
 	"github.com/Shubhamf0073/previa-school-fleet/backend/internal/tenant/routes"
@@ -28,6 +29,7 @@ import (
 	"github.com/Shubhamf0073/previa-school-fleet/backend/platform/clock"
 	"github.com/Shubhamf0073/previa-school-fleet/backend/platform/db"
 	"github.com/Shubhamf0073/previa-school-fleet/backend/platform/db/platformdb"
+	"github.com/Shubhamf0073/previa-school-fleet/backend/platform/devicesecret"
 	"github.com/Shubhamf0073/previa-school-fleet/backend/platform/httpx"
 	"github.com/Shubhamf0073/previa-school-fleet/backend/platform/maps"
 )
@@ -131,6 +133,9 @@ func setup(ctx context.Context, cfg config.Config, log *slog.Logger) (*app.Runti
 			worker.OTPSender{DB: inPlatform, Keys: keys, SMS: sms, Log: log}.Run,
 			worker.TripPlanner{DB: inPlatform, Log: log, Clock: clock.System{}}.Run,
 		},
+		Ingest: []func(context.Context) error{func(ctx context.Context) error {
+			return runBroker(ctx, cfg, ingest.DBUnits{DB: inPlatformRead}, log)
+		}},
 		Ready: []httpx.Check{
 			{Name: "db-app", Fn: db.Ping(appPool)},
 			{Name: "db-platform", Fn: db.Ping(platPool)},
@@ -151,4 +156,33 @@ func setup(ctx context.Context, cfg config.Config, log *slog.Logger) (*app.Runti
 			}
 		},
 	}, nil
+}
+
+// brokerConfig maps the MQTT settings (validated by internal/config) to the broker's listeners: TLS on MQTT_PORT when
+// a certificate is configured (always outside local), plain on MQTT_PLAIN_PORT for the local simulator.
+func brokerConfig(cfg config.Config) ingest.Config {
+	b := ingest.Config{CertFile: cfg.MQTTCert, KeyFile: cfg.MQTTKey, MaxUnits: cfg.MQTTMaxUnits}
+	if cfg.MQTTCert != "" {
+		b.TLSAddr = fmt.Sprintf(":%d", cfg.MQTTPort)
+	}
+	if cfg.MQTTPlainPort != 0 {
+		b.PlainAddr = fmt.Sprintf(":%d", cfg.MQTTPlainPort)
+	}
+	return b
+}
+
+// runBroker is the ingest loop. It builds the broker here, not in setup, so api and worker containers (which don't
+// mount /certs) never load the certificate.
+func runBroker(ctx context.Context, cfg config.Config, units ingest.UnitStore, log *slog.Logger) error {
+	bc := brokerConfig(cfg)
+	if bc.TLSAddr == "" && bc.PlainAddr == "" {
+		log.Warn("ingest: no MQTT listener (local without MQTT_CERT or MQTT_PLAIN_PORT)")
+		<-ctx.Done()
+		return nil
+	}
+	b, err := ingest.New(bc, ingest.Deps{Units: units, Verify: devicesecret.Verify, Clock: clock.System{}, Log: log})
+	if err != nil {
+		return err
+	}
+	return b.Run(ctx)
 }

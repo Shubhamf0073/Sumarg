@@ -76,6 +76,10 @@ type Runtime struct {
 	// Workers are background loops run in worker mode (and all). Each runs until ctx is cancelled and then returns
 	// nil; an error stops the whole service, like a failed listener.
 	Workers []func(ctx context.Context) error
+	// Ingest are the device-facing loops (an MQTT broker) run in ingest mode (and all), with the same contract as
+	// Workers. They build what they listen with inside the function, so api and worker processes never load the
+	// device listener's certificate.
+	Ingest []func(ctx context.Context) error
 	// Close releases what Setup opened. It runs once, after the listeners have stopped, with a context that
 	// expires after CloseGrace.
 	Close func(ctx context.Context) error
@@ -225,8 +229,9 @@ func serve[C Configured](ctx context.Context, s Service[C], args []string, stdou
 	if runWorkers && len(rt.Workers) == 0 {
 		log.Info("worker mode: no job workers are registered")
 	}
-	if mode == ModeIngest || mode == ModeAll {
-		log.Info("ingest mode: the MQTT broker and telemetry pipeline arrive in M3")
+	runIngest := mode == ModeIngest || mode == ModeAll
+	if runIngest && len(rt.Ingest) == 0 {
+		log.Info("ingest mode: no ingest loops are registered")
 	}
 
 	// Go note: an errgroup runs each listener in its own goroutine. If one fails, gctx is cancelled, which shuts the
@@ -252,6 +257,11 @@ func serve[C Configured](ctx context.Context, s Service[C], args []string, stdou
 
 	if runWorkers {
 		for _, w := range rt.Workers {
+			g.Go(func() error { return w(gctx) })
+		}
+	}
+	if runIngest {
+		for _, w := range rt.Ingest {
 			g.Go(func() error { return w(gctx) })
 		}
 	}

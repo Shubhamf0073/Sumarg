@@ -56,7 +56,7 @@ the app API · MDM-style app attestation (Play Integrity / App Attest) for drive
 |---|---|
 | Card swapping / proxy taps | photo per tap; unknown-card alert; Phase 2 NTAG 424 DNA |
 | Stalker uses a parent's phone/app | 90-day sessions bound to install; school can revoke a guardian; live only during trips |
-| Fake unit floods the broker | per-unit secret; unknown uids refused before argon2; connect rate limit per IP; max units |
+| Fake unit floods the broker | per-unit secret; unknown uids refused before argon2; connect rate limit per IP; max units; 10 s for TLS + CONNECT; failed connects back off per uid + address (server-side refusals refunded). Accepted: someone behind the same carrier NAT address as a bus, knowing its printed uid, can back that one bus off (≤ 15 min) with wrong secrets |
 | Stolen unit | `retired` status refuses connect; flash encryption keeps the secret unreadable |
 | Malicious firmware | Secure Boot v2 + signed OTA; signing key offline |
 | Driver disables tracking | power-cut/tamper events; unit offline alert during trip windows |

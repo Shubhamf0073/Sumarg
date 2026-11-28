@@ -106,6 +106,26 @@ func (b *Backoff) Succeeded(key string) {
 	delete(b.entries, key)
 }
 
+// Refund takes back one try Claim counted as a failure when the try never reached the secret check (the server was
+// busy or its database failed), so a server-side problem never backs a real user off. Earlier failures stay counted.
+func (b *Backoff) Refund(key string) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	e := b.entries[key]
+	if e == nil {
+		return
+	}
+	if e.fails > 0 {
+		e.fails--
+	}
+	if e.dayFails > 0 {
+		e.dayFails--
+	}
+	if e.fails < b.p.Free {
+		e.until = time.Time{}
+	}
+}
+
 // sweep drops entries whose day is over and whose wait has passed, at most once per Max.
 func (b *Backoff) sweep(now time.Time) {
 	if now.Before(b.nextSweep) {
