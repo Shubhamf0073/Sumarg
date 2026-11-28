@@ -5,6 +5,7 @@ export type NavItem = { to: string; label: string; perms?: string[] };
 export const NAV: NavItem[] = [
   { to: "/dashboard", label: "Dashboard" },
   { to: "/live", label: "Live" },
+  { to: "/trips", label: "Trips", perms: ["transport", "live"] },
   { to: "/routes", label: "Routes", perms: ["transport"] },
   { to: "/students", label: "Students" },
   { to: "/guardians", label: "Guardians", perms: ["transport"] },

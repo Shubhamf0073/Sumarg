@@ -1,0 +1,83 @@
+-- School portal: Trips page — list/detail, cancel, add by hand (docs/04 "School portal", docs/05 §1). RLS limits
+-- every query to the session's school; the scope parameter is the campus-scoped user's own campus (null = all
+-- campuses), matched on the trip's route. "Today" is the IST date.
+
+-- name: ListTrips :many
+-- Trips list: one day's trips (default today), optionally one status, paged by id (limit+1).
+SELECT t.id, t.service_date, t.status, t.route_id, r.code AS route_code, r.name AS route_name, r.direction,
+       r.shift, r.planned_start, t.vehicle_id, v.label AS vehicle_label, v.reg_no, u.uid AS unit_uid,
+       t.driver_crew_id, du.name AS driver_name, t.attendant_crew_id, au.name AS attendant_name,
+       t.started_at, t.started_by, t.ended_at, t.cancel_reason, t.inspection_ok, t.distance_m, t.version,
+       t.created_at
+FROM trips t
+JOIN routes r   ON r.tenant_id = t.tenant_id AND r.id = t.route_id
+JOIN vehicles v ON v.tenant_id = t.tenant_id AND v.id = t.vehicle_id
+LEFT JOIN bus_units u ON u.tenant_id = t.tenant_id AND u.id = t.unit_id
+LEFT JOIN crew dc  ON dc.tenant_id = t.tenant_id AND dc.id = t.driver_crew_id
+LEFT JOIN users du ON du.tenant_id = dc.tenant_id AND du.id = dc.user_id
+LEFT JOIN crew ac  ON ac.tenant_id = t.tenant_id AND ac.id = t.attendant_crew_id
+LEFT JOIN users au ON au.tenant_id = ac.tenant_id AND au.id = ac.user_id
+WHERE t.service_date = COALESCE(sqlc.narg(service_date)::date, (now() AT TIME ZONE 'Asia/Kolkata')::date)
+  AND (sqlc.narg(status)::text IS NULL OR t.status = sqlc.narg(status)::text)
+  AND t.id > @after::bigint
+  AND (sqlc.narg(scope)::bigint IS NULL OR r.campus_id = sqlc.narg(scope)::bigint)
+ORDER BY t.id
+LIMIT @lim::int;
+
+-- name: GetTrip :one
+-- Trip detail, and the trip shown after a cancel/add. No row = not this school's or out of scope (→ 404).
+SELECT t.id, t.service_date, t.status, t.route_id, r.code AS route_code, r.name AS route_name, r.direction,
+       r.shift, r.planned_start, t.vehicle_id, v.label AS vehicle_label, v.reg_no, u.uid AS unit_uid,
+       t.driver_crew_id, du.name AS driver_name, t.attendant_crew_id, au.name AS attendant_name,
+       t.started_at, t.started_by, t.ended_at, t.cancel_reason, t.inspection_ok, t.distance_m, t.version,
+       t.created_at
+FROM trips t
+JOIN routes r   ON r.tenant_id = t.tenant_id AND r.id = t.route_id
+JOIN vehicles v ON v.tenant_id = t.tenant_id AND v.id = t.vehicle_id
+LEFT JOIN bus_units u ON u.tenant_id = t.tenant_id AND u.id = t.unit_id
+LEFT JOIN crew dc  ON dc.tenant_id = t.tenant_id AND dc.id = t.driver_crew_id
+LEFT JOIN users du ON du.tenant_id = dc.tenant_id AND du.id = dc.user_id
+LEFT JOIN crew ac  ON ac.tenant_id = t.tenant_id AND ac.id = t.attendant_crew_id
+LEFT JOIN users au ON au.tenant_id = ac.tenant_id AND au.id = ac.user_id
+WHERE t.id = @id::bigint
+  AND (sqlc.narg(scope)::bigint IS NULL OR r.campus_id = sqlc.narg(scope)::bigint);
+
+-- name: TripRouteCampus :one
+-- Add trip, step 1: the route's campus, to lock it before the route (campus → route, the order a campus edit
+-- takes). No row = not this school's route or out of scope (→ 404).
+SELECT campus_id FROM routes
+WHERE id = @id::bigint
+  AND (sqlc.narg(scope)::bigint IS NULL OR campus_id = sqlc.narg(scope)::bigint);
+
+-- name: LockTripRoute :one
+-- Add trip, step 2 (after LockCampusActive): the route FOR SHARE, so a racing route edit serialises with the trip
+-- taking its vehicle and crew; and whether the date is today … +30 days (IST).
+SELECT campus_id, is_active, vehicle_id,
+       (@service_date::date BETWEEN (now() AT TIME ZONE 'Asia/Kolkata')::date
+                                AND (now() AT TIME ZONE 'Asia/Kolkata')::date + 30)::boolean AS in_range
+FROM routes
+WHERE id = @id::bigint
+FOR SHARE;
+
+-- name: AddTrip :one
+-- Add trip, step 3: a scheduled trip with the route's vehicle, crew and installed unit. The route's trip that day
+-- already there: a cancelled one is brought back with the current vehicle/crew/unit (restored = true); any other
+-- → no row (409 trip_exists).
+INSERT INTO trips (tenant_id, route_id, service_date, vehicle_id, unit_id, driver_crew_id, attendant_crew_id)
+SELECT r.tenant_id, r.id, @service_date::date, r.vehicle_id, u.id, r.driver_crew_id, r.attendant_crew_id
+FROM routes r
+LEFT JOIN bus_units u ON u.tenant_id = r.tenant_id AND u.vehicle_id = r.vehicle_id AND u.status = 'installed'
+WHERE r.id = @route_id::bigint AND r.vehicle_id IS NOT NULL
+ON CONFLICT (tenant_id, route_id, service_date) DO UPDATE
+SET status = 'scheduled', vehicle_id = EXCLUDED.vehicle_id, unit_id = EXCLUDED.unit_id,
+    driver_crew_id = EXCLUDED.driver_crew_id, attendant_crew_id = EXCLUDED.attendant_crew_id,
+    cancel_reason = NULL, version = trips.version + 1
+WHERE trips.status = 'cancelled'
+RETURNING id, (xmax <> 0)::boolean AS restored;
+
+-- name: CancelTrip :one
+-- Cancel trip, conditional on the version the page was loaded with and on the trip not having started. Scope is
+-- checked by GetTrip first; no row → a re-read tells which (409 trip_not_scheduled / trip_changed).
+UPDATE trips SET status = 'cancelled', cancel_reason = @reason::text, version = version + 1
+WHERE id = @id::bigint AND version = @version::int AND status = 'scheduled'
+RETURNING id;

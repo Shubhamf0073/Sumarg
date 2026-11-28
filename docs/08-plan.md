@@ -133,7 +133,7 @@ and its host tests, Expo app config.
   keeps their card (off the rosters). Portal: Card panel per student (focused UID box for the desk reader). The
   roster query and publishing are M3.5
 - [x] M2.5 Daily trip creation job; holidays list (+ per-school weekdays; regular routes only, half-day/activity → M2.6)
-- [ ] M2.6 Trips page: list/detail, cancel with reason, add a trip by hand for a `half_day`/`activity` route (or a
+- [x] M2.6 Trips page: list/detail, cancel with reason, add a trip by hand for a `half_day`/`activity` route (or a
   regular one on a half day) — needed before a school's first half day (docs/05 §1)
 
 ### M3 — Ingest and simulator (3 d)

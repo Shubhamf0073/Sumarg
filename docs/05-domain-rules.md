@@ -5,8 +5,14 @@
   active `regular` route with a vehicle, on an active campus, of every school that isn't cancelled, on school days.
   One trip per route per day (`UNIQUE (route, date)`, so a second run adds nothing and a cancelled trip stays
   cancelled). The trip takes the route's vehicle, driver and attendant and the unit installed on that vehicle.
-  `half_day` and `activity` routes get no automatic trips — trips for them are added by hand (M2.6). A route
-  added or switched on during the day gets its first trip on the next school day.
+  `half_day` and `activity` routes get no automatic trips — trips for them are added by hand on the Trips page
+  (`transport`), today up to 30 days ahead, for any active route with a vehicle (a regular one too, e.g. on a day the
+  job skipped); weekdays and holidays don't apply to a hand-added trip. It takes the route's vehicle, crew and unit
+  when it is added (a later route change doesn't reach it: cancel and add again). Adding a trip for a route and day
+  whose trip was cancelled brings that trip back (`scheduled`, current vehicle/crew/unit). A route added or switched
+  on during the day gets its first automatic trip on the next school day.
+- Cancel (Trips page, `transport`): only a `scheduled` trip, with a reason (1–200 chars, stored in `cancel_reason`;
+  a holiday stores `holiday`). A started trip is ended, not cancelled. Parents aren't notified of a cancel yet.
 - School days (calendar, `GET /school/calendar`): the school's weekdays (`tenant_settings.school_days`, ISO, default
   Mon–Fri; a school open on Saturdays adds 6) minus the holidays the owner/admin enters (school-wide, one per date,
   today up to 400 days ahead). A holiday added for today cancels today's trips that haven't started; removing a

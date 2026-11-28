@@ -11,6 +11,7 @@ import { Placeholder } from "./pages/placeholder";
 import { RoutesPage } from "./pages/routes";
 import { SetPassword } from "./pages/set-password";
 import { StudentsPage } from "./pages/students";
+import { TripsPage } from "./pages/trips";
 import { UsersPage } from "./pages/users";
 import { NAV } from "./shell/nav";
 import { Shell } from "./shell/shell";
@@ -24,6 +25,7 @@ const BUILT = new Set([
   "/routes",
   "/students",
   "/guardians",
+  "/trips",
 ]);
 
 /** School portal at `/`, Previa superadmin at `/admin` (lazy chunk, own shell). */
@@ -61,6 +63,7 @@ export const router = createBrowserRouter([
       { path: "fleet/crew", element: <CrewPage /> },
       { path: "settings/users", element: <UsersPage /> },
       { path: "settings/calendar", element: <CalendarPage /> },
+      { path: "trips", element: <TripsPage /> },
       { path: "account", element: <AccountPage /> },
       ...NAV.filter((n) => !BUILT.has(n.to)).map((n) => ({
         path: n.to.slice(1),

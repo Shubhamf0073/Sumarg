@@ -506,6 +506,23 @@
       "CreateOutBody1": {
         "additionalProperties": false,
         "properties": {
+          "restored": {
+            "description": "the route's cancelled trip that day was brought back (200) instead of a new one (201)",
+            "type": "boolean"
+          },
+          "trip": {
+            "$ref": "#/components/schemas/Trip"
+          }
+        },
+        "required": [
+          "trip",
+          "restored"
+        ],
+        "type": "object"
+      },
+      "CreateOutBody2": {
+        "additionalProperties": false,
+        "properties": {
           "campus_ids": {
             "items": {
               "format": "int64",
@@ -741,6 +758,24 @@
         "required": [
           "version",
           "status"
+        ],
+        "type": "object"
+      },
+      "CrewRef": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "description": "crew record id",
+            "format": "int64",
+            "type": "integer"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name"
         ],
         "type": "object"
       },
@@ -1459,6 +1494,33 @@
         "type": "object"
       },
       "ListOutBody7": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/Trip"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "next": {
+            "description": "null on the last page",
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "items",
+          "next"
+        ],
+        "type": "object"
+      },
+      "ListOutBody8": {
         "additionalProperties": false,
         "properties": {
           "next": {
@@ -3245,6 +3307,228 @@
         ],
         "type": "object"
       },
+      "Trip": {
+        "additionalProperties": false,
+        "properties": {
+          "attendant": {
+            "$ref": "#/components/schemas/CrewRef"
+          },
+          "cancel_reason": {
+            "description": "\"holiday\" for a holiday's cancel",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "created_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "distance_m": {
+            "format": "int32",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "driver": {
+            "$ref": "#/components/schemas/CrewRef"
+          },
+          "ended_at": {
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "inspection_ok": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "route": {
+            "$ref": "#/components/schemas/TripRoute"
+          },
+          "service_date": {
+            "description": "IST date",
+            "format": "date",
+            "type": "string"
+          },
+          "started_at": {
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "started_by": {
+            "enum": [
+              "driver_app",
+              "unit",
+              "auto",
+              "admin"
+            ],
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "status": {
+            "enum": [
+              "scheduled",
+              "started",
+              "completed",
+              "cancelled"
+            ],
+            "type": "string"
+          },
+          "unit_uid": {
+            "description": "the unit installed on the bus when the trip was made; null = none",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "vehicle": {
+            "$ref": "#/components/schemas/TripVehicle"
+          },
+          "version": {
+            "description": "send it back on cancel",
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "service_date",
+          "status",
+          "route",
+          "vehicle",
+          "unit_uid",
+          "driver",
+          "attendant",
+          "started_at",
+          "started_by",
+          "ended_at",
+          "cancel_reason",
+          "inspection_ok",
+          "distance_m",
+          "version",
+          "created_at"
+        ],
+        "type": "object"
+      },
+      "TripAdd": {
+        "additionalProperties": false,
+        "properties": {
+          "route_id": {
+            "format": "int64",
+            "minimum": 1,
+            "type": "integer"
+          },
+          "service_date": {
+            "description": "today up to 30 days ahead (IST)",
+            "format": "date",
+            "type": "string"
+          }
+        },
+        "required": [
+          "route_id",
+          "service_date"
+        ],
+        "type": "object"
+      },
+      "TripCancel": {
+        "additionalProperties": false,
+        "properties": {
+          "reason": {
+            "description": "why, shown on the Trips page",
+            "maxLength": 200,
+            "minLength": 1,
+            "pattern": "\\S",
+            "type": "string"
+          },
+          "version": {
+            "format": "int32",
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "version",
+          "reason"
+        ],
+        "type": "object"
+      },
+      "TripRoute": {
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "direction": {
+            "enum": [
+              "to_school",
+              "from_school"
+            ],
+            "type": "string"
+          },
+          "id": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "name": {
+            "type": "string"
+          },
+          "planned_start": {
+            "description": "HH:MM, IST",
+            "type": "string"
+          },
+          "shift": {
+            "enum": [
+              "regular",
+              "half_day",
+              "activity"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "code",
+          "name",
+          "direction",
+          "shift",
+          "planned_start"
+        ],
+        "type": "object"
+      },
+      "TripVehicle": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "label": {
+            "type": "string"
+          },
+          "reg_no": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "label",
+          "reg_no"
+        ],
+        "type": "object"
+      },
       "User": {
         "additionalProperties": false,
         "properties": {
@@ -4270,7 +4554,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ListOutBody7"
+                  "$ref": "#/components/schemas/ListOutBody8"
                 }
               }
             },
@@ -4339,7 +4623,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/CreateOutBody1"
+                  "$ref": "#/components/schemas/CreateOutBody2"
                 }
               }
             },
@@ -8754,6 +9038,414 @@
           }
         },
         "summary": "Replace a student's guardians (by mobile: new ones are made, known ones linked as stored)",
+        "tags": [
+          "school"
+        ]
+      }
+    },
+    "/api/school/trips": {
+      "get": {
+        "operationId": "trips-list",
+        "parameters": [
+          {
+            "description": "YYYY-MM-DD (IST); empty = today",
+            "explode": false,
+            "in": "query",
+            "name": "date",
+            "schema": {
+              "description": "YYYY-MM-DD (IST); empty = today",
+              "type": "string"
+            }
+          },
+          {
+            "description": "empty = all",
+            "explode": false,
+            "in": "query",
+            "name": "status",
+            "schema": {
+              "description": "empty = all",
+              "enum": [
+                "scheduled",
+                "started",
+                "completed",
+                "cancelled"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "cursor from the previous page's next",
+            "explode": false,
+            "in": "query",
+            "name": "after",
+            "schema": {
+              "description": "cursor from the previous page's next",
+              "format": "int64",
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          {
+            "explode": false,
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "default": 50,
+              "format": "int32",
+              "maximum": 200,
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ListOutBody7"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "One day's trips (default today, IST), optionally one status, paged by id; a campus user gets only their campus's",
+        "tags": [
+          "school"
+        ]
+      },
+      "post": {
+        "operationId": "trips-create",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TripAdd"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CreateOutBody1"
+                }
+              }
+            },
+            "description": "Created"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "423": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Locked"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Add a trip by hand (transport), today up to 30 days ahead; a cancelled trip of that route and day is brought back (200, restored)",
+        "tags": [
+          "school"
+        ]
+      }
+    },
+    "/api/school/trips/{id}": {
+      "get": {
+        "operationId": "trips-get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Trip"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "One trip",
+        "tags": [
+          "school"
+        ]
+      }
+    },
+    "/api/school/trips/{id}/cancel": {
+      "post": {
+        "operationId": "trips-cancel",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TripCancel"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Trip"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "423": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Locked"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Cancel a trip that hasn't started (transport), with a reason; conditional on version",
         "tags": [
           "school"
         ]

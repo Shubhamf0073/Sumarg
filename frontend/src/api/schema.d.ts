@@ -732,6 +732,58 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/school/trips": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** One day's trips (default today, IST), optionally one status, paged by id; a campus user gets only their campus's */
+        get: operations["trips-list"];
+        put?: never;
+        /** Add a trip by hand (transport), today up to 30 days ahead; a cancelled trip of that route and day is brought back (200, restored) */
+        post: operations["trips-create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/school/trips/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** One trip */
+        get: operations["trips-get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/school/trips/{id}/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Cancel a trip that hasn't started (transport), with a reason; conditional on version */
+        post: operations["trips-cancel"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/school/users": {
         parameters: {
             query?: never;
@@ -995,6 +1047,11 @@ export interface components {
             trips_cancelled: number;
         };
         CreateOutBody1: {
+            /** @description the route's cancelled trip that day was brought back (200) instead of a new one (201) */
+            restored: boolean;
+            trip: components["schemas"]["Trip"];
+        };
+        CreateOutBody2: {
             campus_ids: number[] | null;
             code: string;
             /** Format: int64 */
@@ -1085,6 +1142,14 @@ export interface components {
             status: "active" | "on_leave" | "left";
             /** Format: int32 */
             version: number;
+        };
+        CrewRef: {
+            /**
+             * Format: int64
+             * @description crew record id
+             */
+            id: number;
+            name: string;
         };
         DaysInBody: {
             /** @description ISO weekdays, 1 = Monday */
@@ -1317,6 +1382,14 @@ export interface components {
             next: number | null;
         };
         ListOutBody7: {
+            items: components["schemas"]["Trip"][] | null;
+            /**
+             * Format: int64
+             * @description null on the last page
+             */
+            next: number | null;
+        };
+        ListOutBody8: {
             /**
              * Format: int64
              * @description pass as ?after= for the next page; null = last page
@@ -1931,6 +2004,74 @@ export interface components {
             /** Format: int32 */
             version: number;
         };
+        Trip: {
+            attendant: components["schemas"]["CrewRef"];
+            /** @description "holiday" for a holiday's cancel */
+            cancel_reason: string | null;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: int32 */
+            distance_m: number | null;
+            driver: components["schemas"]["CrewRef"];
+            /** Format: date-time */
+            ended_at: string | null;
+            /** Format: int64 */
+            id: number;
+            inspection_ok: boolean | null;
+            route: components["schemas"]["TripRoute"];
+            /**
+             * Format: date
+             * @description IST date
+             */
+            service_date: string;
+            /** Format: date-time */
+            started_at: string | null;
+            /** @enum {string|null} */
+            started_by: "driver_app" | "unit" | "auto" | "admin" | null;
+            /** @enum {string} */
+            status: "scheduled" | "started" | "completed" | "cancelled";
+            /** @description the unit installed on the bus when the trip was made; null = none */
+            unit_uid: string | null;
+            vehicle: components["schemas"]["TripVehicle"];
+            /**
+             * Format: int32
+             * @description send it back on cancel
+             */
+            version: number;
+        };
+        TripAdd: {
+            /** Format: int64 */
+            route_id: number;
+            /**
+             * Format: date
+             * @description today up to 30 days ahead (IST)
+             */
+            service_date: string;
+        };
+        TripCancel: {
+            /** @description why, shown on the Trips page */
+            reason: string;
+            /** Format: int32 */
+            version: number;
+        };
+        TripRoute: {
+            code: string;
+            /** @enum {string} */
+            direction: "to_school" | "from_school";
+            /** Format: int64 */
+            id: number;
+            name: string;
+            /** @description HH:MM, IST */
+            planned_start: string;
+            /** @enum {string} */
+            shift: "regular" | "half_day" | "activity";
+        };
+        TripVehicle: {
+            /** Format: int64 */
+            id: number;
+            label: string;
+            reg_no: string;
+        };
         User: {
             /**
              * Format: int64
@@ -2507,7 +2648,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ListOutBody7"];
+                    "application/json": components["schemas"]["ListOutBody8"];
                 };
             };
             /** @description Unauthorized */
@@ -2567,7 +2708,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["CreateOutBody1"];
+                    "application/json": components["schemas"]["CreateOutBody2"];
                 };
             };
             /** @description Unauthorized */
@@ -6016,6 +6157,313 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["LinksOutBody"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Locked */
+            423: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+        };
+    };
+    "trips-list": {
+        parameters: {
+            query?: {
+                /** @description YYYY-MM-DD (IST); empty = today */
+                date?: string;
+                /** @description empty = all */
+                status?: "scheduled" | "started" | "completed" | "cancelled";
+                /** @description cursor from the previous page's next */
+                after?: number;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ListOutBody7"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+        };
+    };
+    "trips-create": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TripAdd"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CreateOutBody1"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Locked */
+            423: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+        };
+    };
+    "trips-get": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Trip"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+        };
+    };
+    "trips-cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TripCancel"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Trip"];
                 };
             };
             /** @description Unauthorized */
