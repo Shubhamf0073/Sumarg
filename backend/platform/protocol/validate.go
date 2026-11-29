@@ -3,7 +3,9 @@ package protocol
 import (
 	"bytes"
 	"embed"
+	"errors"
 	"fmt"
+	"strings"
 	"sync"
 
 	"github.com/santhosh-tekuri/jsonschema/v6"
@@ -67,4 +69,17 @@ func Validate(kind string, payload []byte) error {
 		return fmt.Errorf("protocol: %s does not match schema: %w", kind, err)
 	}
 	return nil
+}
+
+// Where is the JSON pointer (e.g. "/recs/2/la") of the first value a Validate error refused, or "" for any other
+// error. Logs carry this instead of the error text, which quotes values from the payload.
+func Where(err error) string {
+	var ve *jsonschema.ValidationError
+	if !errors.As(err, &ve) {
+		return ""
+	}
+	for len(ve.Causes) > 0 {
+		ve = ve.Causes[0]
+	}
+	return "/" + strings.Join(ve.InstanceLocation, "/")
 }

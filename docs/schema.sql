@@ -381,6 +381,21 @@ CREATE TABLE unit_commands (                     -- cloud → unit commands, sen
     result        jsonb
 );
 
+-- Unit messages ingest refused (schema / wrong did), kept raw so a fixed parser can replay them: a refused batch may
+-- hold TAP or SOS events, which are never lost (invariant 5). The unit gets its PUBACK, so this row is the only copy.
+-- Platform-only (no tenant_id, no sf_app grant): the school is the unit's. Purged after position_retention_days (M3.7).
+CREATE TABLE unit_rejects (
+    id            bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    unit_id       bigint  NOT NULL REFERENCES bus_units(id),
+    channel       text    NOT NULL CHECK (channel IN ('telemetry','status','ack')),
+    reason        text    NOT NULL CHECK (reason IN ('invalid','did_mismatch','too_big')),
+    location      text,                             -- JSON pointer of the refused value; never the value itself
+    payload       bytea   NOT NULL,
+    received_at   timestamptz NOT NULL,
+    replayed_at   timestamptz
+);
+CREATE INDEX unit_rejects_unit ON unit_rejects (unit_id, received_at);
+
 CREATE TABLE routes (
     id                  bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     tenant_id           bigint  NOT NULL REFERENCES tenants(id),
@@ -952,7 +967,7 @@ GRANT SELECT (id, uid, hw_rev, imei, iccid, fw_version, fw_channel, tenant_id, v
               installed_at, last_seen_at, last_status, created_at) ON bus_units TO sf_app;
 GRANT SELECT, INSERT ON audit_log TO sf_app;
 GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO sf_app;
--- Deliberately NOT granted to sf_app: platform_*, agents, agent_commissions, firmware_releases, unit_commands,
+-- Deliberately NOT granted to sf_app: platform_*, agents, agent_commissions, firmware_releases, unit_commands, unit_rejects,
 -- system_state.
 
 REVOKE ALL ON FUNCTION ensure_position_partitions(int), drop_old_position_partitions(int) FROM PUBLIC;

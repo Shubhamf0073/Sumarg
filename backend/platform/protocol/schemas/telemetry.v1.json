@@ -15,7 +15,7 @@
     },
     "did": {
       "type": "string",
-      "pattern": "^PV-[0-9A-F]{6,12}$"
+      "pattern": "^SB-[0-9A-F]{6}$"
     },
     "fw": {
       "type": "string",

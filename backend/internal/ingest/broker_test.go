@@ -64,9 +64,23 @@ func (f *fakeUnits) UnitForAuth(_ context.Context, uid string) (UnitRecord, erro
 }
 
 type recordSink struct {
-	mu   sync.Mutex
-	msgs []Message
-	fail atomic.Bool
+	mu      sync.Mutex
+	msgs    []Message
+	offline []Unit
+	fail    atomic.Bool
+}
+
+func (s *recordSink) Offline(_ context.Context, u Unit, _ time.Time) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.offline = append(s.offline, u)
+	return nil
+}
+
+func (s *recordSink) offlines() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return len(s.offline)
 }
 
 func (s *recordSink) Handle(_ context.Context, m Message) error {
@@ -93,6 +107,7 @@ type env struct {
 	pool     *x509.CertPool
 	certDir  string
 	clock    *clock.Fake
+	stop     func() // stops the broker (idempotent); cleanup calls it too
 }
 
 // newEnv starts a broker with a TLS and a plain listener on 127.0.0.1:0. verify, if set, replaces the comparison.
@@ -119,12 +134,16 @@ func newEnv(t *testing.T, verify func(plain, encoded string) (bool, error)) *env
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
 	go func() { done <- b.Run(ctx) }()
-	t.Cleanup(func() {
-		cancel()
-		if err := <-done; err != nil {
-			t.Errorf("Run: %v", err)
-		}
-	})
+	var once sync.Once
+	e.stop = func() {
+		once.Do(func() {
+			cancel()
+			if err := <-done; err != nil {
+				t.Errorf("Run: %v", err)
+			}
+		})
+	}
+	t.Cleanup(e.stop)
 	return e
 }
 
@@ -602,6 +621,35 @@ func TestSessionTakeOverKeepsNewConnection(t *testing.T) {
 			t.Fatalf("connected = %d, want 1", e.b.Connected())
 		}
 		runtime.Gosched()
+	}
+	if n := e.sink.offlines(); n != 0 {
+		t.Fatalf("take-over recorded the unit offline %d times; its new connection is open", n)
+	}
+}
+
+// The unit's last connection ending (here without DISCONNECT, so the broker sends the Will) records it offline once.
+func TestDisconnectRecordsOffline(t *testing.T) {
+	e := newEnv(t, nil)
+	c := e.connect(t, uidA, secretA)
+	_ = c.Close()
+	for deadline := time.Now().Add(5 * time.Second); e.sink.offlines() != 1; {
+		if time.Now().After(deadline) {
+			t.Fatalf("offline recorded %d times, want 1", e.sink.offlines())
+		}
+		runtime.Gosched()
+	}
+	if u := e.sink.offline[0]; u.UID != uidA || u.TenantID != 101 {
+		t.Fatalf("offline unit = %+v", u)
+	}
+}
+
+// Shutting the broker down disconnects every unit, but they are not offline: they reconnect to the next ingest.
+func TestShutdownDoesNotRecordOffline(t *testing.T) {
+	e := newEnv(t, nil)
+	e.connect(t, uidA, secretA)
+	e.stop()
+	if n := e.sink.offlines(); n != 0 {
+		t.Fatalf("shutdown recorded %d units offline", n)
 	}
 }
 

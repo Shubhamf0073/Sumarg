@@ -57,9 +57,15 @@ type Message struct {
 
 // Sink takes a unit's publish before the broker acknowledges it. An error withholds the PUBACK, so the unit keeps the
 // message in its journal and sends it again (invariant 5). Handle must be idempotent: a unit resends anything it did
-// not see acknowledged. nil = accept everything (M3.1; the pipeline arrives in M3.2).
+// not see acknowledged. nil = accept everything (tests); main uses the Pipeline.
 type Sink interface {
 	Handle(ctx context.Context, m Message) error
+}
+
+// Presence is implemented by a Sink that records units going offline. The broker calls Offline from OnDisconnect when
+// the unit has no other open connection (a take-over keeps it online), and not while the broker itself shuts down.
+type Presence interface {
+	Offline(ctx context.Context, u Unit, at time.Time) error
 }
 
 const (
@@ -243,18 +249,39 @@ func (h *hook) OnPublish(cl *mqtt.Client, pk packets.Packet) (packets.Packet, er
 }
 
 // OnWill: the Last Will (checked at CONNECT to be the unit's own status) is delivered but not retained, for the same
-// reason as OnPublish. It does not pass through OnPublish, so M3.2 takes the offline status from OnDisconnect.
+// reason as OnPublish. It does not pass through OnPublish or the Sink: the offline status comes from OnDisconnect.
 func (h *hook) OnWill(_ *mqtt.Client, w mqtt.Will) (mqtt.Will, error) {
 	w.Retain = false
 	return w, nil
 }
 
-// OnDisconnect forgets the connection. A newer connection of the same unit (session take-over) is a different
-// *mqtt.Client, so it keeps its entry.
+// OnDisconnect forgets the connection and, when it was the unit's last one, tells the Sink the unit is offline. A
+// newer connection of the same unit (session take-over) is a different *mqtt.Client, so it keeps its entry and the
+// unit stays online. During shutdown (base cancelled) nothing is recorded: the units reconnect to the next ingest.
 func (h *hook) OnDisconnect(cl *mqtt.Client, _ error, _ bool) {
+	at := h.clock.Now()
 	h.mu.Lock()
+	u, ok := h.conns[cl]
 	delete(h.conns, cl)
+	if ok {
+		for _, other := range h.conns {
+			if other.ID == u.ID {
+				ok = false
+				break
+			}
+		}
+	}
 	h.mu.Unlock()
+	p, presence := h.sink.(Presence)
+	if !ok || !presence || h.base == nil || h.base.Err() != nil {
+		return
+	}
+	ctx, cancel := context.WithTimeout(h.base, sinkTimeout)
+	defer cancel()
+	if err := p.Offline(ctx, u, at); err != nil {
+		h.stats.sinkFailed.Add(1)
+		h.log.Warn("mqtt unit offline not stored", slog.String("uid", u.UID), slog.Any("error", err))
+	}
 }
 
 // connected is the number of authenticated connections still open.

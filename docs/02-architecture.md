@@ -18,7 +18,7 @@
 ```
 
 Live path: unit publishes a fix every 10 s while moving → ingest validates, stores the raw row (daily partition),
-updates its in-memory live map, `NOTIFY sf_live` → api keeps the same map in memory → parent app polls
+updates its in-memory live map, `NOTIFY sf_live` (same transaction) → api keeps the same map in memory → parent app polls
 `/api/parent/live/{route}` every 10 s while the tracking screen is open (one map lookup, no SQL). `vehicle_live`
 is written at most every 30 s so a restart starts warm.
 

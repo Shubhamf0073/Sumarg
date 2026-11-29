@@ -604,6 +604,17 @@ type UnitCommand struct {
 	Result    []byte
 }
 
+type UnitReject struct {
+	ID         int64
+	UnitID     int64
+	Channel    string
+	Reason     string
+	Location   *string
+	Payload    []byte
+	ReceivedAt time.Time
+	ReplayedAt *time.Time
+}
+
 type User struct {
 	ID               int64
 	TenantID         int64

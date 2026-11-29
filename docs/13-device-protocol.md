@@ -8,7 +8,8 @@ with `/device-protocol` (the `protocol-guardian` review applies).
 
 - MQTT 3.1.1 over TLS 1.2+, `devices.sumarg.previasoftwares.com:8883` (provisioning value; overridable by
   `config.broker`). Keep-alive 120 s, clean session **false**, QoS 1.
-- Client ID = username = unit uid (`SB-1A2B3C`); password = the unit's 32-char secret (encrypted NVS).
+- Client ID = username = unit uid (`SB-1A2B3C`, `^SB-[0-9A-F]{6}$`; also `telemetry.did` — Previa Fleet's `PV-…`
+  ids are refused); password = the unit's 32-char secret (encrypted NVS).
 - CA: ISRG Root X1 pinned in firmware (Let's Encrypt). Certificates rotate every 60–90 days; the root does not.
 - Last Will: `…/status` `{"v":1,"online":false}`, retained, QoS 1.
 - Time: `t` = Unix seconds UTC from GNSS (network time before first fix, `tq`:1).
@@ -28,7 +29,8 @@ with `/device-protocol` (the `protocol-guardian` review applies).
 
 ## 3. Telemetry
 
-Same envelope as Previa Fleet: `{"v":1,"did","fw","bt","recs":[…],"evs":[…]}`. Records use `s,t,la,lo,sp,hd,al,
+Same envelope as Previa Fleet: `{"v":1,"did","fw","bt","recs":[…],"evs":[…]}` (example:
+`testdata/examples/telemetry.v1.bus.json`). Records use `s,t,la,lo,sp,hd,al,
 sa,hp,ig,mv,vi,vb,cq` (mining-only keys `w,fu,dm,tl` are simply absent). Batching: 6 records, or 60 s while moving,
 or at once on a priority event.
 
@@ -75,6 +77,15 @@ Previa Fleet `config.v1` (`cfgVer`, report policy, broker, APN, OTA channel…) 
 Previa Fleet rules apply (docs reference in `platform/protocol` doc comments): additive optional fields within v1;
 never tighten an existing field once units ship; breaking changes → `v2/…` topics, ingest supports N and N-1 for
 6 months. Every change updates schema, examples, this page, firmware codec, ingest parser and the simulator.
+
+Exception, recorded: `telemetry.did` was narrowed from Previa Fleet's `^PV-[0-9A-F]{6,12}$` to `^SB-[0-9A-F]{6}$`
+before any Sumarg unit shipped (M3.2); it is frozen from M3.3. `status.did` has no pattern: ingest only compares it
+with the connection's uid.
+
+Ingest (M3.2) validates every telemetry and status message against its schema. One that fails — or whose `did`
+names another unit, or a status over 8 KB — is stored raw in `unit_rejects` and acknowledged (a batch may hold a
+TAP or SOS, which is never lost; the unit's journal must not stall on it). Fixes without `la`/`lo`, more than 5 min
+ahead of the server clock, or with no daily partition for their day are skipped; the rest of the batch is stored.
 
 ## 8. Data budget (per bus, 22 school days)
 

@@ -143,17 +143,35 @@ and its host tests, Expo app config.
 - [x] M3.1 Embedded MQTT broker (mochi): TLS with cert reload, auth hook (argon2 semaphore, unknown-uid fast reject), ACL hook, limits **[opus] [review]**
   (`internal/ingest`; the pipeline plugs in as `ingest.Sink`, called before the PUBACK. Open: sessions and retained
   messages live in memory only, so a restart drops them; units resubscribe on every connect)
-  - [ ] M3.2: the Last Will skips `ingest.Sink`; record the offline status from `OnDisconnect` (hook in `internal/ingest/hook.go`)
+  - [x] M3.2: the Last Will skips `ingest.Sink`; record the offline status from `OnDisconnect` (hook in `internal/ingest/hook.go`)
   - [ ] mochi checks `MaximumClients` before auth, so at the cap a unit's reconnect is refused until its old
     connection drops; revisit if a deployment nears `MQTT_MAX_UNITS`
   - [ ] Review follow-ups (minor): refund the backoff on the "stored secret hash is unusable" path too; `Backoff.Refund`
     leaves a longer wait set by the refunded try when `fails` was already ≥ Free (keep the previous `until`; test it);
     claim the backoff only after `bus_units` finds the uid, so random unknown uids can't fill the table to `MaxKeys`;
     `listener.Close` should close the socket before disconnecting clients (shutdown only)
-- [ ] M3.2 Pipeline: validate v1 schema (`platform/protocol`), positions into partitions, live map + `NOTIFY`, `vehicle_live` every 30 s, status → `bus_units` **[review]**
-  - **first**, via `/device-protocol`: `platform/protocol` still takes Previa Fleet's `PV-…` ids and has no
-    `photo/{seq}` channel, so it would refuse every Sumarg unit; accept `SB-[0-9A-F]{6}` and the photo topic (schema +
-    docs/13 + firmware codec + simulator together, invariant 7)
+- [x] M3.2 Pipeline: validate v1 schema (`platform/protocol`), positions into partitions, live map + `NOTIFY`, `vehicle_live` every 30 s, status → `bus_units` **[review]**
+  (`internal/ingest/pipeline.go` is the broker's Sink. Positions keyed (unit, at, seq), so a resend is a no-op; fixes
+  with no partition, > 5 min ahead or without la/lo are skipped; trip_id = the bus's started trip, cached 30 s.
+  `NOTIFY sf_live` in the write tx, payload `internal/shared/live.Notice`; vehicle_live + last_seen_at flushed every
+  30 s. Refused messages → `unit_rejects` raw (migration 00015) then PUBACK, ≤ 60/unit/h else no PUBACK. Offline from
+  `OnDisconnect` via `ingest.Presence`, skipped on take-over, shutdown, or if the unit was heard after it.)
+  - [x] via `/device-protocol`: `did` + topics take `SB-[0-9A-F]{6}` and `photo/{seq}` (schema, examples, docs/13 §7
+    exception). No firmware codec or simulator exists yet: M3.3 / M3.6 must use `SB-` uppercase ids from the start
+  - [ ] M3.3/M3.4: valid `evs` are acknowledged but **not stored** yet (TAP/SOS are refused by the v1 enum, so they
+    land in `unit_rejects`). Widening the `k` enum must ship **with** event handling in ingest, and replay the
+    `unit_rejects` rows (`replayed_at`) so earlier taps aren't lost (invariant 5)
+  - [ ] M3.4: photos are acknowledged and discarded today; store the file before the PUBACK
+  - [ ] M3.7: purge `unit_rejects` with the position retention (invariant 6); also when a unit leaves its school
+    (stock/reallocation): the table has no tenant_id (platform-only), so the unit's rows would otherwise follow it
+  - [ ] M3.7 **before the first long-running deploy**: the daily `ensure_position_partitions` job — ingest ensures
+    them only at start (7 days ahead); after that every fix is skipped as "no partition"
+  - [ ] M3.5: a unit reallocated (other bus/school, repair) while connected keeps its CONNECT snapshot until it
+    reconnects; positions already follow `bus_units` (unit in another school → nothing stored), but the live map
+    doesn't. Disconnect the unit when its allocation changes
+  - [ ] M3.7 offline detector: the ingest live map starts empty, so after a restart a unit that disconnects before
+    its first fix leaves `vehicle_live.online` true until the detector runs
+  - [ ] M4.1: the api's `LISTEN sf_live` map (warm start from `vehicle_live`); ingest only sends
 - [ ] M3.3 Protocol additions (TAP, SOS, TRIP_*, photo topic, roster/trip config) via `/device-protocol` **[review]**
 - [ ] M3.4 TAP handling: server-side direction, boarding + photo file + notifications in one tx; unknown card alert **[opus] [review]**
 - [ ] M3.5 Config publisher (retained): roster + routes + tap settings per unit when data changes; commands queue (`unit_commands`)

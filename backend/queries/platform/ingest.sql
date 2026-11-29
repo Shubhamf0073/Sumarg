@@ -1,0 +1,83 @@
+-- Ingest pipeline (M3.2): stores what bus units publish. Platform pool (BYPASSRLS): the tenant, unit and bus come
+-- from bus_units (invariant 1) and every query names the tenant.
+
+-- name: InsertPositions :one
+-- Ingest → telemetry batch: one row per fix, stamped with the unit's school and bus as bus_units has them now (a
+-- session can outlive a reallocation; a unit no longer in this school stores nothing). The trip is kept only when
+-- the bus is still the one it was looked up for. A resent batch inserts nothing new: the key is (unit, time, seq).
+-- Every fix's `at` must have a daily partition, or the statement fails as a whole.
+WITH u AS (
+    SELECT id, tenant_id, vehicle_id FROM bus_units
+    WHERE id = @unit_id::bigint AND tenant_id = @tenant_id::bigint AND status IN ('allocated', 'installed')
+), ins AS (
+    INSERT INTO positions (tenant_id, unit_id, vehicle_id, trip_id, seq, at, lat, lon, speed_kmh, heading, sats, hdop,
+                           ign)
+    SELECT u.tenant_id, u.id, u.vehicle_id,
+           CASE WHEN u.vehicle_id IS NOT DISTINCT FROM sqlc.narg(vehicle_id)::bigint THEN sqlc.narg(trip_id)::bigint END,
+           f.s, f.at, f.la, f.lo, f.sp, f.hd, f.sa, f.hp, f.ig
+    FROM u
+    CROSS JOIN jsonb_to_recordset(@fixes::jsonb)
+         AS f(s bigint, at timestamptz, la double precision, lo double precision, sp real, hd smallint, sa smallint,
+              hp real, ig boolean)
+    ON CONFLICT (unit_id, at, seq) DO NOTHING
+)
+SELECT EXISTS (SELECT 1 FROM u) AS found, (SELECT vehicle_id FROM u) AS vehicle_id;
+
+-- name: NotifyLive :exec
+-- Ingest → live map: tells the api about a bus's newest fix or online change (docs/02 §1). Sent inside the write
+-- transaction, so listeners only hear about what was committed.
+SELECT pg_notify('sf_live', @payload::text);
+
+-- name: StartedTripForVehicle :one
+-- Ingest → telemetry: the bus's running trip, stamped on its positions and live row (none → no row). since = the IST
+-- date before today, so a trip running past midnight still counts and trips_today narrows the scan.
+SELECT id FROM trips
+WHERE tenant_id = @tenant_id::bigint AND vehicle_id = @vehicle_id::bigint AND status = 'started'
+  AND service_date >= @since::date
+ORDER BY started_at DESC NULLS LAST, id DESC
+LIMIT 1;
+
+-- name: SaveUnitStatus :execrows
+-- Ingest → status (birth/health): the unit's last status document and firmware. 0 rows = the unit was moved to
+-- stock/repair/retired or another school since it connected; the message is dropped.
+UPDATE bus_units
+SET last_status = @status::jsonb, last_seen_at = GREATEST(last_seen_at, @at::timestamptz),
+    fw_version = COALESCE(sqlc.narg(fw_version)::text, fw_version)
+WHERE id = @unit_id::bigint AND tenant_id = @tenant_id::bigint AND status IN ('allocated', 'installed');
+
+-- name: MarkUnitOffline :execrows
+-- Ingest → unit disconnected (or sent online:false): keeps the last health fields, flips online.
+UPDATE bus_units
+SET last_status = COALESCE(last_status, '{"v":1}'::jsonb) || '{"online":false}'::jsonb
+WHERE id = @unit_id::bigint AND tenant_id = @tenant_id::bigint AND status IN ('allocated', 'installed');
+
+-- name: TouchUnitsSeen :execrows
+-- Ingest → every 30 s: last_seen_at for the units heard from since the last round (never moves backwards).
+UPDATE bus_units u
+SET last_seen_at = GREATEST(u.last_seen_at, s.at)
+FROM jsonb_to_recordset(@seen::jsonb) AS s(tenant_id bigint, unit_id bigint, at timestamptz)
+WHERE u.id = s.unit_id AND u.tenant_id = s.tenant_id;
+
+-- name: UpsertVehicleLive :execrows
+-- Ingest → every 30 s: the latest state of each bus that changed, so a restarted api/ingest starts warm. An older
+-- state never overwrites a newer one.
+INSERT INTO vehicle_live AS l (tenant_id, vehicle_id, unit_id, trip_id, at, lat, lon, speed_kmh, heading, online)
+SELECT v.tenant_id, v.vehicle_id, v.unit_id, v.trip_id, v.at, v.la, v.lo, v.sp, v.hd, v.online
+FROM jsonb_to_recordset(@rows::jsonb)
+     AS v(tenant_id bigint, vehicle_id bigint, unit_id bigint, trip_id bigint, at timestamptz,
+          la double precision, lo double precision, sp real, hd smallint, online boolean)
+ORDER BY v.tenant_id, v.vehicle_id
+ON CONFLICT (tenant_id, vehicle_id) DO UPDATE
+SET unit_id = EXCLUDED.unit_id, trip_id = EXCLUDED.trip_id, at = EXCLUDED.at, lat = EXCLUDED.lat,
+    lon = EXCLUDED.lon, speed_kmh = EXCLUDED.speed_kmh, heading = EXCLUDED.heading, online = EXCLUDED.online
+WHERE l.at <= EXCLUDED.at;
+
+-- name: EnsurePositionPartitions :exec
+-- Ingest start: today's and the next 7 days' position partitions exist (idempotent; the daily job is M3.7).
+SELECT ensure_position_partitions(7);
+
+-- name: InsertUnitReject :exec
+-- Ingest → a refused unit message: kept raw for replay (it may hold taps or SOS, invariant 5).
+INSERT INTO unit_rejects (unit_id, channel, reason, location, payload, received_at)
+VALUES (@unit_id::bigint, @channel::text, @reason::text, sqlc.narg(location)::text, @payload::bytea,
+        @received_at::timestamptz);

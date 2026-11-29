@@ -127,15 +127,20 @@ func setup(ctx context.Context, cfg config.Config, log *slog.Logger) (*app.Runti
 	if c := maps.NewClient(cfg.MapsServerKey); c != nil {
 		rt.Router = c // never a typed nil in the interface
 	}
+	// The ingest pipeline (M3.2): built here, used only in ingest/all mode (api and worker never call it).
+	pipeline := ingest.NewPipeline(ingest.DBPipeline{DB: inPlatform}, clock.System{}, log)
 	return &app.Runtime{
 		Routes: func(r chi.Router) { mountAPI(r, deps, admin, rt) },
 		Workers: []func(context.Context) error{
 			worker.OTPSender{DB: inPlatform, Keys: keys, SMS: sms, Log: log}.Run,
 			worker.TripPlanner{DB: inPlatform, Log: log, Clock: clock.System{}}.Run,
 		},
-		Ingest: []func(context.Context) error{func(ctx context.Context) error {
-			return runBroker(ctx, cfg, ingest.DBUnits{DB: inPlatformRead}, log)
-		}},
+		Ingest: []func(context.Context) error{
+			func(ctx context.Context) error {
+				return runBroker(ctx, cfg, ingest.DBUnits{DB: inPlatformRead}, pipeline, log)
+			},
+			pipeline.Run, // vehicle_live + last_seen_at every 30 s
+		},
 		Ready: []httpx.Check{
 			{Name: "db-app", Fn: db.Ping(appPool)},
 			{Name: "db-platform", Fn: db.Ping(platPool)},
@@ -173,14 +178,16 @@ func brokerConfig(cfg config.Config) ingest.Config {
 
 // runBroker is the ingest loop. It builds the broker here, not in setup, so api and worker containers (which don't
 // mount /certs) never load the certificate.
-func runBroker(ctx context.Context, cfg config.Config, units ingest.UnitStore, log *slog.Logger) error {
+func runBroker(ctx context.Context, cfg config.Config, units ingest.UnitStore, sink ingest.Sink,
+	log *slog.Logger) error {
 	bc := brokerConfig(cfg)
 	if bc.TLSAddr == "" && bc.PlainAddr == "" {
 		log.Warn("ingest: no MQTT listener (local without MQTT_CERT or MQTT_PLAIN_PORT)")
 		<-ctx.Done()
 		return nil
 	}
-	b, err := ingest.New(bc, ingest.Deps{Units: units, Verify: devicesecret.Verify, Clock: clock.System{}, Log: log})
+	b, err := ingest.New(bc, ingest.Deps{Units: units, Verify: devicesecret.Verify, Sink: sink, Clock: clock.System{},
+		Log: log})
 	if err != nil {
 		return err
 	}

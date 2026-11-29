@@ -2,6 +2,7 @@ package protocol
 
 import (
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -64,6 +65,30 @@ func TestValidate_UnknownFieldAllowed(t *testing.T) {
 	}
 }
 
+func TestValidate_DeviceIDMustBeSumargUnit(t *testing.T) {
+	for _, did := range []string{"PV-A1B2C3", "SB-A1B2C3D4", "SB-a1b2c3", "SB-12345"} {
+		m := readExample(t, "telemetry.v1.bus.json")
+		m["did"] = did
+		b, _ := json.Marshal(m)
+		if err := Validate("telemetry", b); err == nil {
+			t.Errorf("did %q must be rejected", did)
+		}
+	}
+}
+
+func TestWhere(t *testing.T) {
+	m := readExample(t, "telemetry.v1.bus.json")
+	m["recs"].([]any)[1].(map[string]any)["la"] = 123.0
+	b, _ := json.Marshal(m)
+	err := Validate("telemetry", b)
+	if got := Where(err); got != "/recs/1/la" {
+		t.Fatalf("Where = %q (err %v)", got, err)
+	}
+	if Where(errors.New("x")) != "" || Where(nil) != "" {
+		t.Fatal("non-validation errors have no location")
+	}
+}
+
 func TestValidate_UnknownKind(t *testing.T) {
 	if err := Validate("nope", []byte(`{}`)); err == nil {
 		t.Fatal("unknown kind must error")
@@ -76,15 +101,25 @@ func TestParseTopic_Table(t *testing.T) {
 		ok      bool
 		tk, dev string
 		ch      string
+		seq     uint64
 	}{
-		{"v1/t/acme/d/PV-A1B2C3/telemetry", true, "acme", "PV-A1B2C3", "telemetry"},
-		{"v1/t/_pool/d/PV-A1B2C3D4E5F6/status", true, "_pool", "PV-A1B2C3D4E5F6", "status"},
-		{"v1/t/acme/d/PV-A1B2C3/cmd", true, "acme", "PV-A1B2C3", "cmd"},
-		{"v2/t/acme/d/PV-A1B2C3/telemetry", false, "", "", ""},
-		{"v1/t/acme/d/PV-XYZ/telemetry", false, "", "", ""},
-		{"v1/t/acme/d/PV-A1B2C3/other", false, "", "", ""},
-		{"v1/t/Acme/d/PV-A1B2C3/telemetry", false, "", "", ""},
-		{"v1/t/acme/d/PV-A1B2C3/telemetry/extra", false, "", "", ""},
+		{"v1/t/acme/d/SB-A1B2C3/telemetry", true, "acme", "SB-A1B2C3", "telemetry", 0},
+		{"v1/t/_pool/d/SB-A1B2C3/status", true, "_pool", "SB-A1B2C3", "status", 0},
+		{"v1/t/acme/d/SB-A1B2C3/cmd", true, "acme", "SB-A1B2C3", "cmd", 0},
+		{"v1/t/acme/d/SB-A1B2C3/photo/4021", true, "acme", "SB-A1B2C3", "photo", 4021},
+		{"v1/t/acme/d/SB-A1B2C3/photo/0", true, "acme", "SB-A1B2C3", "photo", 0},
+		{"v1/t/acme/d/SB-A1B2C3/photo", false, "", "", "", 0},
+		{"v1/t/acme/d/SB-A1B2C3/photo/x1", false, "", "", "", 0},
+		{"v1/t/acme/d/SB-A1B2C3/photo/12345678901", false, "", "", "", 0},
+		{"v1/t/acme/d/SB-A1B2C3/photo/1/2", false, "", "", "", 0},
+		{"v1/t/acme/d/PV-A1B2C3/telemetry", false, "", "", "", 0}, // Previa Fleet ids are not Sumarg units
+		{"v1/t/acme/d/SB-A1B2C3D4/telemetry", false, "", "", "", 0},
+		{"v1/t/acme/d/SB-a1b2c3/telemetry", false, "", "", "", 0},
+		{"v2/t/acme/d/SB-A1B2C3/telemetry", false, "", "", "", 0},
+		{"v1/t/acme/d/SB-XYZ/telemetry", false, "", "", "", 0},
+		{"v1/t/acme/d/SB-A1B2C3/other", false, "", "", "", 0},
+		{"v1/t/Acme/d/SB-A1B2C3/telemetry", false, "", "", "", 0},
+		{"v1/t/acme/d/SB-A1B2C3/telemetry/extra", false, "", "", "", 0},
 	}
 	for _, c := range cases {
 		got, err := ParseTopic(c.in)
@@ -92,8 +127,12 @@ func TestParseTopic_Table(t *testing.T) {
 			t.Errorf("%s: err=%v, want ok=%v", c.in, err, c.ok)
 			continue
 		}
-		if c.ok && (got.Version != 1 || got.TenantKey != c.tk || got.DeviceID != c.dev || got.Channel != c.ch) {
+		if c.ok && (got.Version != 1 || got.TenantKey != c.tk || got.DeviceID != c.dev || got.Channel != c.ch ||
+			got.PhotoSeq != c.seq) {
 			t.Errorf("%s: got %+v", c.in, got)
+		}
+		if c.ok && got.String() != c.in {
+			t.Errorf("%s: String() = %q", c.in, got.String())
 		}
 	}
 }
