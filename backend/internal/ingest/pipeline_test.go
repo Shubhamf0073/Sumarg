@@ -67,7 +67,7 @@ func (f *fakePipeStore) StoreFixes(_ context.Context, u Unit, trip *int64, fixes
 		return FixResult{NoPartition: f.noPartition, Moved: true}, nil
 	}
 	f.note(n)
-	return FixResult{NoPartition: f.noPartition}, nil
+	return FixResult{NoPartition: f.noPartition, Notified: n != nil}, nil
 }
 
 func (f *fakePipeStore) StartedTrip(context.Context, int64, int64, time.Time) (*int64, error) {

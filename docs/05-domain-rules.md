@@ -189,7 +189,11 @@ per invoice. Numbers `PS/{FY}/{n:05}`. Agent commission is computed when an invo
 ## 13. Units
 Lifecycle `stock → allocated (school) → installed (bus) → repair → retired`. One installed unit per bus. Replacing a
 unit moves the bus's routes to the new uid; the old unit's open trip (if any) is closed by the server. Secrets can be
-rotated by command + re-provision; a stolen unit is `retired` (connect refused).
+rotated by command + re-provision; a stolen unit is `retired` (connect refused). A unit replays unsent fixes from its
+journal after reconnecting, so ingest bounds them by `bus_units.allocated_at` (joined its current school: earlier
+fixes are refused, never handed to the new school) and `installed_at` (on its current bus: earlier fixes are kept for
+the school without bus or trip). Every allocation sets `allocated_at`, every install `installed_at`; a unit returned
+to stock has its journal wiped at re-provisioning.
 
 ## 14. Route setup
 Stops placed on the map (or imported); on save the server calls Google Routes once for the ordered stops →

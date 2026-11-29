@@ -3,25 +3,34 @@
 
 -- name: InsertPositions :one
 -- Ingest → telemetry batch: one row per fix, stamped with the unit's school and bus as bus_units has them now (a
--- session can outlive a reallocation; a unit no longer in this school stores nothing). The trip is kept only when
--- the bus is still the one it was looked up for. A resent batch inserts nothing new: the key is (unit, time, seq).
--- Every fix's `at` must have a daily partition, or the statement fails as a whole.
+-- session can outlive a reallocation; a unit no longer in this school stores nothing). A replayed journal must not
+-- carry a previous school's or bus's positions: fixes from before allocated_at are refused (counted), fixes from
+-- before installed_at are kept for the school without bus or trip. The trip is kept only on the bus it was looked up
+-- for. A resent batch inserts nothing new: the key is (unit, time, seq). Every stored fix's `at` must have a daily
+-- partition, or the statement fails as a whole.
 WITH u AS (
-    SELECT id, tenant_id, vehicle_id FROM bus_units
+    SELECT id, tenant_id, vehicle_id, allocated_at, installed_at FROM bus_units
     WHERE id = @unit_id::bigint AND tenant_id = @tenant_id::bigint AND status IN ('allocated', 'installed')
 ), ins AS (
     INSERT INTO positions (tenant_id, unit_id, vehicle_id, trip_id, seq, at, lat, lon, speed_kmh, heading, sats, hdop,
                            ign)
-    SELECT u.tenant_id, u.id, u.vehicle_id,
-           CASE WHEN u.vehicle_id IS NOT DISTINCT FROM sqlc.narg(vehicle_id)::bigint THEN sqlc.narg(trip_id)::bigint END,
+    SELECT u.tenant_id, u.id,
+           CASE WHEN f.at >= u.installed_at THEN u.vehicle_id END,
+           CASE WHEN f.at >= u.installed_at AND u.vehicle_id IS NOT DISTINCT FROM sqlc.narg(vehicle_id)::bigint
+                THEN sqlc.narg(trip_id)::bigint END,
            f.s, f.at, f.la, f.lo, f.sp, f.hd, f.sa, f.hp, f.ig
     FROM u
     CROSS JOIN jsonb_to_recordset(@fixes::jsonb)
          AS f(s bigint, at timestamptz, la double precision, lo double precision, sp real, hd smallint, sa smallint,
               hp real, ig boolean)
+    WHERE f.at >= u.allocated_at
     ON CONFLICT (unit_id, at, seq) DO NOTHING
 )
-SELECT EXISTS (SELECT 1 FROM u) AS found, (SELECT vehicle_id FROM u) AS vehicle_id;
+SELECT EXISTS (SELECT 1 FROM u) AS found,
+       (SELECT vehicle_id FROM u) AS vehicle_id,
+       (SELECT installed_at FROM u) AS installed_at,
+       (SELECT count(*) FROM u CROSS JOIN jsonb_to_recordset(@fixes::jsonb) AS c(at timestamptz)
+        WHERE u.allocated_at IS NULL OR c.at < u.allocated_at)::int AS before_allocation;
 
 -- name: NotifyLive :exec
 -- Ingest → live map: tells the api about a bus's newest fix or online change (docs/02 §1). Sent inside the write

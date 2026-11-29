@@ -359,13 +359,17 @@ CREATE TABLE bus_units (
     tenant_id        bigint  REFERENCES tenants(id),
     vehicle_id       bigint,
     status           text    NOT NULL DEFAULT 'stock' CHECK (status IN ('stock','allocated','installed','repair','retired')),
-    installed_at     timestamptz,
+    installed_at     timestamptz,                          -- on its current bus; earlier fixes get no bus or trip
     last_seen_at     timestamptz,
     last_status      jsonb,                                -- last status/birth message (docs/13 §4)
     created_at       timestamptz NOT NULL DEFAULT now(),
+    allocated_at     timestamptz,                          -- to its current school; earlier fixes are refused (a
+                                                           -- returned unit's journal must not reach the next school)
     UNIQUE (tenant_id, id),
     FOREIGN KEY (tenant_id, vehicle_id) REFERENCES vehicles (tenant_id, id),
-    CONSTRAINT bus_units_alloc CHECK (status = 'stock' OR status = 'retired' OR tenant_id IS NOT NULL)
+    CONSTRAINT bus_units_alloc CHECK (status = 'stock' OR status = 'retired' OR tenant_id IS NOT NULL),
+    CONSTRAINT bus_units_allocated_at CHECK (status NOT IN ('allocated','installed','repair') OR allocated_at IS NOT NULL),
+    CONSTRAINT bus_units_installed_at CHECK (status <> 'installed' OR installed_at IS NOT NULL)
 );
 CREATE UNIQUE INDEX bus_units_one_per_vehicle ON bus_units (vehicle_id) WHERE vehicle_id IS NOT NULL AND status = 'installed';
 

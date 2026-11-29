@@ -167,6 +167,12 @@ and its host tests, Expo app config.
   - [x] partitions: ingest runs `ensure_position_partitions(7)` at start and hourly (a minute after a failure); a fix
     from the last 48 h with no partition withholds the PUBACK instead of being skipped. M3.7 still adds the dropping
     job (and may own ensuring)
+  - [x] replayed journals: fixes before `bus_units.allocated_at` refused, before `installed_at` stored without bus or
+    trip (migration 00016; docs/05 §13)
+  - [ ] M6.3 acceptance: **every** (re)allocation sets `allocated_at = now()` and every install or bus move sets
+    `installed_at = now()`, in the same statement that changes status/tenant/vehicle (the CHECKs only require them
+    to be non-null — a reused unit keeping the old cutoff would let its journal through). M7.5: wipe the journal at
+    re-provisioning; replaying `unit_rejects` (M3.3/M3.4) must apply the same bounds
   - [ ] M3.5: a unit reallocated (other bus/school, repair) while connected keeps its CONNECT snapshot until it
     reconnects; positions already follow `bus_units` (unit in another school → nothing stored), but the live map
     doesn't. Disconnect the unit when its allocation changes

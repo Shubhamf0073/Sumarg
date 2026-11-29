@@ -43,8 +43,10 @@ func TestIngestPipelineTwoSchools(t *testing.T) {
 	unit := func(s school, bus int64) ingest.Unit {
 		t.Helper()
 		u := ingest.Unit{UID: randomUID(t), TenantID: s.id, VehicleID: &bus, Status: "installed"}
-		e.q(t, `INSERT INTO bus_units (uid, hw_rev, secret_hash, tenant_id, vehicle_id, status, installed_at)
-			VALUES ($1, 'C1', 'x', $2, $3, 'installed', now()) RETURNING id`, &u.ID, u.UID, s.id, bus)
+		e.q(t, `INSERT INTO bus_units (uid, hw_rev, secret_hash, tenant_id, vehicle_id, status, allocated_at,
+				installed_at)
+			VALUES ($1, 'C1', 'x', $2, $3, 'installed', now() - interval '1 hour', now() - interval '1 hour')
+			RETURNING id`, &u.ID, u.UID, s.id, bus)
 		return u
 	}
 	unitA, unitB := unit(a, busA), unit(b, busB)
@@ -109,12 +111,14 @@ func TestIngestPipelineTwoSchools(t *testing.T) {
 	first := batch(unitA.UID, [2]any{1, now.Add(-20 * time.Second)}, [2]any{2, now.Add(-10 * time.Second)})
 	handle(unitA, ingest.ChanTelemetry, first)
 	handle(unitA, ingest.ChanTelemetry, first) // resent: no PUBACK reached the unit
-	// A replay from long ago (no partition) alongside a current fix: the current one is kept.
+	// A replay from long ago (before the unit's allocation, and with no partition) alongside a current fix: the
+	// current one is kept.
 	handle(unitA, ingest.ChanTelemetry, batch(unitA.UID, [2]any{3, now.Add(-400 * 24 * time.Hour)},
 		[2]any{4, now.Add(-5 * time.Second)}))
 	handle(unitB, ingest.ChanTelemetry, batch(unitB.UID, [2]any{1, now.Add(-3 * time.Second)}))
-	// A fix inside the must-store window with no partition (here: a window reaching back 500 days) fails the whole
-	// batch, so nothing of it is stored and the unit keeps it in its journal.
+	// A fix inside the must-store window with no partition (here: a window reaching back 500 days, on a unit
+	// allocated that long ago) fails the whole batch, so nothing of it is stored and the unit keeps it in its journal.
+	e.exec(t, `UPDATE bus_units SET allocated_at = now() - interval '500 days' WHERE id = $1`, unitA.ID)
 	old := now.Add(-400 * 24 * time.Hour)
 	_, err = store.StoreFixes(ctx, unitA, nil, []ingest.Fix{{Seq: 90, At: now, Lat: 23.1, Lon: 72.5},
 		{Seq: 91, At: old, Lat: 23.1, Lon: 72.5}}, now.Add(-500*24*time.Hour), nil)
@@ -127,6 +131,7 @@ func TestIngestPipelineTwoSchools(t *testing.T) {
 	if held != 0 {
 		t.Fatal("a held batch stored part of itself")
 	}
+	e.exec(t, `UPDATE bus_units SET allocated_at = now() - interval '1 hour' WHERE id = $1`, unitA.ID)
 
 	type pos struct {
 		seq             int64
@@ -135,7 +140,7 @@ func TestIngestPipelineTwoSchools(t *testing.T) {
 	}
 	positions := func(u ingest.Unit) []pos {
 		t.Helper()
-		rows, err := plat.Query(ctx, `SELECT seq, tenant_id, vehicle_id, trip_id FROM positions
+		rows, err := plat.Query(ctx, `SELECT seq, tenant_id, COALESCE(vehicle_id, 0), trip_id FROM positions
 			WHERE unit_id = $1 AND at >= now() - interval '2 days' ORDER BY seq`, u.ID)
 		if err != nil {
 			t.Fatal(err)
@@ -221,16 +226,22 @@ func TestIngestPipelineTwoSchools(t *testing.T) {
 		t.Fatalf("school B unit last_seen_at = %v", seen)
 	}
 
-	// Units reallocated while connected (sessions last days): fixes follow bus_units as it is now. A's unit moves to
-	// another of A's buses: stamped with that bus and no trip (the trip was the old bus's). B's unit goes for repair:
-	// nothing stored.
+	// Units reallocated (sessions last days, journals replay): fixes follow bus_units as it is now, bounded by when the
+	// unit joined its bus. A's unit moves to another of A's buses, installed a minute ago: a fix after that is on the
+	// new bus without the old bus's trip; a replayed one from before is kept for school A without bus or trip. B's
+	// unit goes for repair: nothing stored.
 	busA2 := e.vehicle(t, oa, e.campusOf(t, a), "GJ01PL0003")
-	e.exec(t, `UPDATE bus_units SET vehicle_id = $2 WHERE id = $1`, unitA.ID, busA2)
+	e.exec(t, `UPDATE bus_units SET vehicle_id = $2, installed_at = now() - interval '1 minute' WHERE id = $1`,
+		unitA.ID, busA2)
 	e.exec(t, `UPDATE bus_units SET status = 'repair', vehicle_id = NULL WHERE id = $1`, unitB.ID)
-	handle(unitA, ingest.ChanTelemetry, batch(unitA.UID, [2]any{5, now.Add(-2 * time.Second)}))
+	handle(unitA, ingest.ChanTelemetry, batch(unitA.UID, [2]any{5, now.Add(-2 * time.Second)},
+		[2]any{6, now.Add(-10 * time.Minute)}))
 	handle(unitB, ingest.ChanTelemetry, batch(unitB.UID, [2]any{2, now.Add(-2 * time.Second)}))
-	if pa = positions(unitA); len(pa) != 4 || pa[3].vehicle != busA2 || pa[3].trip != nil || pa[3].tenant != a.id {
+	if pa = positions(unitA); len(pa) != 5 || pa[3].vehicle != busA2 || pa[3].trip != nil || pa[3].tenant != a.id {
 		t.Fatalf("moved unit's position = %+v", pa)
+	}
+	if r := pa[4]; r.seq != 6 || r.vehicle != 0 || r.trip != nil || r.tenant != a.id {
+		t.Fatalf("pre-install replay = %+v (want school A, no bus, no trip)", r)
 	}
 	if pb = positions(unitB); len(pb) != 1 {
 		t.Fatalf("unit in repair stored %d positions", len(pb))
@@ -266,6 +277,27 @@ func TestIngestPipelineTwoSchools(t *testing.T) {
 			t.Fatalf("school %s under RLS: own positions %d, other school's %d, other bus live %d", c.s.code, mine,
 				theirs, liveTheirs)
 		}
+	}
+
+	// B's unit (back from repair) is allocated to school A and replays its journal on its next CONNECT: the fix
+	// recorded while it was B's is refused (it must not become A's data, nor stay B's: B no longer owns the unit),
+	// the one after the allocation is A's.
+	e.exec(t, `UPDATE bus_units SET tenant_id = $2, status = 'allocated', allocated_at = now() WHERE id = $1`,
+		unitB.ID, a.id)
+	moved := ingest.Unit{ID: unitB.ID, UID: unitB.UID, TenantID: a.id, Status: "allocated"}
+	later := time.Now().UTC().Add(2 * time.Second).Truncate(time.Second)
+	if err := p.Handle(ctx, ingest.Message{Unit: moved, Channel: ingest.ChanTelemetry, Received: later,
+		Payload: batch(unitB.UID, [2]any{3, now.Add(-30 * time.Second)}, [2]any{4, later})}); err != nil {
+		t.Fatal(err)
+	}
+	var inA, inB int
+	e.q(t, `SELECT count(*) FROM positions WHERE unit_id = $1 AND tenant_id = $2 AND at >= now() - interval '2 days'`,
+		&inA, unitB.ID, a.id)
+	e.q(t, `SELECT count(*) FROM positions WHERE unit_id = $1 AND tenant_id = $2 AND at >= now() - interval '2 days'`,
+		&inB, unitB.ID, b.id)
+	if inA != 1 || inB != 1 {
+		t.Fatalf("reallocated unit: %d positions for school A (want 1, after allocation), %d for B (want 1, from before)",
+			inA, inB)
 	}
 }
 

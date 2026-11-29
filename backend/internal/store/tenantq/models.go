@@ -136,6 +136,7 @@ type BusUnit struct {
 	LastSeenAt  *time.Time
 	LastStatus  []byte
 	CreatedAt   time.Time
+	AllocatedAt *time.Time
 }
 
 type Campuse struct {

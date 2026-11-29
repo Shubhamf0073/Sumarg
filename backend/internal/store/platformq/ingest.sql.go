@@ -25,52 +25,68 @@ func (q *Queries) EnsurePositionPartitions(ctx context.Context) error {
 const insertPositions = `-- name: InsertPositions :one
 
 WITH u AS (
-    SELECT id, tenant_id, vehicle_id FROM bus_units
-    WHERE id = $1::bigint AND tenant_id = $2::bigint AND status IN ('allocated', 'installed')
+    SELECT id, tenant_id, vehicle_id, allocated_at, installed_at FROM bus_units
+    WHERE id = $2::bigint AND tenant_id = $3::bigint AND status IN ('allocated', 'installed')
 ), ins AS (
     INSERT INTO positions (tenant_id, unit_id, vehicle_id, trip_id, seq, at, lat, lon, speed_kmh, heading, sats, hdop,
                            ign)
-    SELECT u.tenant_id, u.id, u.vehicle_id,
-           CASE WHEN u.vehicle_id IS NOT DISTINCT FROM $3::bigint THEN $4::bigint END,
+    SELECT u.tenant_id, u.id,
+           CASE WHEN f.at >= u.installed_at THEN u.vehicle_id END,
+           CASE WHEN f.at >= u.installed_at AND u.vehicle_id IS NOT DISTINCT FROM $4::bigint
+                THEN $5::bigint END,
            f.s, f.at, f.la, f.lo, f.sp, f.hd, f.sa, f.hp, f.ig
     FROM u
-    CROSS JOIN jsonb_to_recordset($5::jsonb)
+    CROSS JOIN jsonb_to_recordset($1::jsonb)
          AS f(s bigint, at timestamptz, la double precision, lo double precision, sp real, hd smallint, sa smallint,
               hp real, ig boolean)
+    WHERE f.at >= u.allocated_at
     ON CONFLICT (unit_id, at, seq) DO NOTHING
 )
-SELECT EXISTS (SELECT 1 FROM u) AS found, (SELECT vehicle_id FROM u) AS vehicle_id
+SELECT EXISTS (SELECT 1 FROM u) AS found,
+       (SELECT vehicle_id FROM u) AS vehicle_id,
+       (SELECT installed_at FROM u) AS installed_at,
+       (SELECT count(*) FROM u CROSS JOIN jsonb_to_recordset($1::jsonb) AS c(at timestamptz)
+        WHERE u.allocated_at IS NULL OR c.at < u.allocated_at)::int AS before_allocation
 `
 
 type InsertPositionsParams struct {
+	Fixes     []byte
 	UnitID    int64
 	TenantID  int64
 	VehicleID *int64
 	TripID    *int64
-	Fixes     []byte
 }
 
 type InsertPositionsRow struct {
-	Found     bool
-	VehicleID *int64
+	Found            bool
+	VehicleID        *int64
+	InstalledAt      *time.Time
+	BeforeAllocation int32
 }
 
 // Ingest pipeline (M3.2): stores what bus units publish. Platform pool (BYPASSRLS): the tenant, unit and bus come
 // from bus_units (invariant 1) and every query names the tenant.
 // Ingest → telemetry batch: one row per fix, stamped with the unit's school and bus as bus_units has them now (a
-// session can outlive a reallocation; a unit no longer in this school stores nothing). The trip is kept only when
-// the bus is still the one it was looked up for. A resent batch inserts nothing new: the key is (unit, time, seq).
-// Every fix's `at` must have a daily partition, or the statement fails as a whole.
+// session can outlive a reallocation; a unit no longer in this school stores nothing). A replayed journal must not
+// carry a previous school's or bus's positions: fixes from before allocated_at are refused (counted), fixes from
+// before installed_at are kept for the school without bus or trip. The trip is kept only on the bus it was looked up
+// for. A resent batch inserts nothing new: the key is (unit, time, seq). Every stored fix's `at` must have a daily
+// partition, or the statement fails as a whole.
 func (q *Queries) InsertPositions(ctx context.Context, arg InsertPositionsParams) (InsertPositionsRow, error) {
 	row := q.db.QueryRow(ctx, insertPositions,
+		arg.Fixes,
 		arg.UnitID,
 		arg.TenantID,
 		arg.VehicleID,
 		arg.TripID,
-		arg.Fixes,
 	)
 	var i InsertPositionsRow
-	err := row.Scan(&i.Found, &i.VehicleID)
+	err := row.Scan(
+		&i.Found,
+		&i.VehicleID,
+		&i.InstalledAt,
+		&i.BeforeAllocation,
+	)
 	return i, err
 }
 

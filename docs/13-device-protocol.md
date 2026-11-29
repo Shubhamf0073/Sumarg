@@ -87,7 +87,9 @@ names another unit, or a status over 8 KB — is stored raw in `unit_rejects` an
 TAP or SOS, which is never lost; the unit's journal must not stall on it). Fixes without `la`/`lo`, more than 5 min
 ahead of the server clock, or older than 48 h with no daily partition for their day are skipped; the rest of the
 batch is stored. A fix from the last 48 h with no partition means the server is behind: the batch is not
-acknowledged and the unit resends it (ingest ensures partitions hourly, and within a minute after this).
+acknowledged and the unit resends it (ingest ensures partitions hourly, and within a minute after this). Fixes
+recorded before the unit's current allocation are refused; before its install on the current bus, stored without bus
+or trip (docs/05 §13).
 
 ## 8. Data budget (per bus, 22 school days)
 

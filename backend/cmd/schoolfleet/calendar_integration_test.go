@@ -93,8 +93,8 @@ func TestCalendarAndDailyTrips(t *testing.T) {
 	busB := e.vehicle(t, ob, mainB, "GJ01TR0003")
 	drv := e.crewWithUser(t, a, "driver", nil)
 	var unit int64
-	e.q(t, `INSERT INTO bus_units (uid, hw_rev, secret_hash, tenant_id, vehicle_id, status)
-		VALUES ($1, 'C1', 'x', $2, $3, 'installed') RETURNING id`,
+	e.q(t, `INSERT INTO bus_units (uid, hw_rev, secret_hash, tenant_id, vehicle_id, status, allocated_at, installed_at)
+		VALUES ($1, 'C1', 'x', $2, $3, 'installed', now(), now()) RETURNING id`,
 		&unit, fmt.Sprintf("SB-%06X", a.id%0xFFFFFF), a.id, busA)
 	mk := func(p portal, body map[string]any) int64 {
 		t.Helper()

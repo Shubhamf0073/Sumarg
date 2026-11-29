@@ -65,8 +65,10 @@ func TestIngestTwoSchools(t *testing.T) {
 			t.Fatal(err)
 		}
 		u := unit{uid: randomUID(t), secret: secret}
-		e.exec(t, `INSERT INTO bus_units (uid, hw_rev, secret_hash, tenant_id, vehicle_id, status, installed_at)
-			VALUES ($1, 'C1', $2, $3, $4, $5, CASE WHEN $5 = 'installed' THEN now() END)`,
+		e.exec(t, `INSERT INTO bus_units (uid, hw_rev, secret_hash, tenant_id, vehicle_id, status, installed_at,
+				allocated_at)
+			VALUES ($1, 'C1', $2, $3, $4, $5, CASE WHEN $5 = 'installed' THEN now() END,
+				CASE WHEN $5 IN ('allocated', 'installed', 'repair') THEN now() END)`,
 			u.uid, hash, tenant, vehicle, status)
 		return u
 	}

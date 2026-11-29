@@ -47,6 +47,7 @@ func (s DBPipeline) StoreFixes(ctx context.Context, u Unit, tripID *int64, fixes
 				case err != nil:
 					return err
 				default:
+					res.BeforeAllocation += int(r.BeforeAllocation)
 					row = r
 				}
 			}
@@ -54,6 +55,8 @@ func (s DBPipeline) StoreFixes(ctx context.Context, u Unit, tripID *int64, fixes
 				return nil
 			}
 			err = nil
+		} else if err == nil {
+			res.BeforeAllocation = int(row.BeforeAllocation)
 		}
 		if err != nil {
 			return err
@@ -62,6 +65,10 @@ func (s DBPipeline) StoreFixes(ctx context.Context, u Unit, tripID *int64, fixes
 			res.Moved = true
 			return nil
 		}
+		if notice != nil && (row.InstalledAt == nil || notice.At < row.InstalledAt.Unix()) {
+			return nil // the newest fix predates the unit's install on this bus: stored without bus, not live
+		}
+		res.Notified = notice != nil
 		return notify(ctx, tx, notice)
 	})
 	if errors.Is(err, ErrNoPartition) {

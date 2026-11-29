@@ -67,9 +67,12 @@ var ErrNoPartition = errors.New("ingest: no positions partition for a recent fix
 
 // FixResult is what StoreFixes did. Moved = the unit left u's school or bus since it connected: its fixes went to
 // its current bus (or nowhere, if it left the school) and no notice was sent.
+// BeforeAllocation = fixes recorded before the unit joined its current school (a replayed journal), refused.
 type FixResult struct {
-	NoPartition int
-	Moved       bool
+	NoPartition      int
+	BeforeAllocation int
+	Moved            bool
+	Notified         bool // the notice was sent (so the live map takes it)
 }
 
 // UnitSeen is when ingest last heard from a unit (bus_units.last_seen_at).
@@ -145,6 +148,7 @@ type pipeStats struct {
 	// batches held back (no PUBACK) because a recent fix had no partition
 	noPartitionHeld atomic.Int64
 	unitMoved       atomic.Int64 // a message from a unit reallocated (or retired) since it connected
+	beforeAlloc     atomic.Int64 // fixes from before the unit's current allocation (a previous school's journal)
 	tooBig          atomic.Int64 // status over maxStatusBytes (kept in unit_rejects)
 	capped          atomic.Int64 // refused messages over rejectsPerHour (no PUBACK)
 
@@ -234,10 +238,11 @@ func (p *Pipeline) telemetry(ctx context.Context, m Message) error {
 		return err
 	}
 	p.stats.noPartition.Add(int64(res.NoPartition))
+	p.stats.beforeAlloc.Add(int64(res.BeforeAllocation))
 	if res.Moved {
 		// The session predates a reallocation; the unit's next CONNECT picks up its new bus (docs/08 M3.5).
 		p.stats.unitMoved.Add(1)
-	} else if notice != nil {
+	} else if res.Notified {
 		p.live.set(*notice)
 	}
 	p.heardLocked(st, m.Unit, m.Received)
@@ -533,7 +538,7 @@ func (p *Pipeline) logStats() {
 	}{
 		{"invalid", &p.stats.invalid}, {"did_mismatch", &p.stats.didMismatch}, {"future_fix", &p.stats.future},
 		{"no_partition_old", &p.stats.noPartition}, {"no_partition_held", &p.stats.noPartitionHeld}, {"unit_moved", &p.stats.unitMoved}, {"status_too_big", &p.stats.tooBig},
-		{"rejects_capped", &p.stats.capped},
+		{"rejects_capped", &p.stats.capped}, {"before_allocation", &p.stats.beforeAlloc},
 	} {
 		if n := c.v.Swap(0); n != 0 {
 			attrs = append(attrs, slog.Int64(c.name, n))
