@@ -38,6 +38,11 @@ type fakePipeStore struct {
 	failFlush   bool
 	failReject  bool
 	moved       bool // SaveStatus / MarkOffline find no allocated/installed row
+
+	mustStoreAfter   time.Time
+	missingPartition bool // StoreFixes: a recent fix has no partition
+	ensures          int
+	failEnsure       bool
 }
 
 func (f *fakePipeStore) note(n *live.Notice) {
@@ -46,12 +51,16 @@ func (f *fakePipeStore) note(n *live.Notice) {
 	}
 }
 
-func (f *fakePipeStore) StoreFixes(_ context.Context, u Unit, trip *int64, fixes []Fix,
+func (f *fakePipeStore) StoreFixes(_ context.Context, u Unit, trip *int64, fixes []Fix, mustStoreAfter time.Time,
 	n *live.Notice) (FixResult, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	f.mustStoreAfter = mustStoreAfter
 	if f.failStore {
 		return FixResult{}, errors.New("db down")
+	}
+	if f.missingPartition {
+		return FixResult{}, ErrNoPartition
 	}
 	f.fixes = append(f.fixes, fixCall{u, trip, fixes, n})
 	if f.moved {
@@ -112,7 +121,15 @@ func (f *fakePipeStore) Flush(_ context.Context, rows []live.Notice, seen []Unit
 	return nil
 }
 
-func (f *fakePipeStore) EnsurePartitions(context.Context) error { return nil }
+func (f *fakePipeStore) EnsurePartitions(context.Context) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.ensures++
+	if f.failEnsure {
+		return errors.New("db down")
+	}
+	return nil
+}
 
 func deref(s *string) string {
 	if s == nil {
@@ -352,6 +369,56 @@ func TestStartedTripIsCached(t *testing.T) {
 	}
 	if st.tripLookups != 2 || *st.fixes[3].trip != 77 || *st.fixes[3].notice.TripID != 77 {
 		t.Fatalf("lookups %d, call %+v", st.tripLookups, st.fixes[3])
+	}
+}
+
+// A recent fix with no partition means the server is behind: the batch is not acknowledged (it stays in the unit's
+// journal) and the partitions are ensured again within a minute.
+func TestRecentFixWithoutPartitionWithholdsAck(t *testing.T) {
+	p, st, clk := newPipe(t)
+	ctx := context.Background()
+	p.ensureIfDue(ctx) // as Run does at start
+	st.missingPartition = true
+	b := telemetryJSON(busUnit.UID, []rec{{s: 1, at: t0, la: 23.1}}, "")
+	if err := p.Handle(ctx, tele(busUnit, b, t0)); !errors.Is(err, ErrNoPartition) {
+		t.Fatalf("err = %v, want ErrNoPartition", err)
+	}
+	if !st.mustStoreAfter.Equal(t0.Add(-mustStoreFor)) {
+		t.Fatalf("mustStoreAfter = %v", st.mustStoreAfter)
+	}
+	if _, ok := p.live.get(vehicleKey{101, 7}); ok {
+		t.Fatal("live map updated for an unstored batch")
+	}
+	clk.Advance(ensureRetry)
+	p.tick(ctx)
+	if st.ensures != 2 {
+		t.Fatalf("ensures = %d, want a retry within a minute", st.ensures)
+	}
+}
+
+func TestPartitionsEnsuredHourly(t *testing.T) {
+	p, st, clk := newPipe(t)
+	ctx := context.Background()
+	p.ensureIfDue(ctx)
+	for i := 0; i < 119; i++ { // 30 s ticks up to 59.5 min
+		clk.Advance(flushEvery)
+		p.tick(ctx)
+	}
+	if st.ensures != 1 {
+		t.Fatalf("ensures within the hour = %d", st.ensures)
+	}
+	clk.Advance(flushEvery)
+	p.tick(ctx)
+	if st.ensures != 2 {
+		t.Fatalf("ensures after an hour = %d", st.ensures)
+	}
+	st.failEnsure = true
+	clk.Advance(ensureEvery)
+	p.tick(ctx) // fails
+	clk.Advance(ensureRetry)
+	p.tick(ctx) // retried a minute later
+	if st.ensures != 4 {
+		t.Fatalf("ensures with a failure = %d", st.ensures)
 	}
 }
 

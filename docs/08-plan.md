@@ -164,8 +164,9 @@ and its host tests, Expo app config.
   - [ ] M3.4: photos are acknowledged and discarded today; store the file before the PUBACK
   - [ ] M3.7: purge `unit_rejects` with the position retention (invariant 6); also when a unit leaves its school
     (stock/reallocation): the table has no tenant_id (platform-only), so the unit's rows would otherwise follow it
-  - [ ] M3.7 **before the first long-running deploy**: the daily `ensure_position_partitions` job — ingest ensures
-    them only at start (7 days ahead); after that every fix is skipped as "no partition"
+  - [x] partitions: ingest runs `ensure_position_partitions(7)` at start and hourly (a minute after a failure); a fix
+    from the last 48 h with no partition withholds the PUBACK instead of being skipped. M3.7 still adds the dropping
+    job (and may own ensuring)
   - [ ] M3.5: a unit reallocated (other bus/school, repair) while connected keeps its CONNECT snapshot until it
     reconnects; positions already follow `bus_units` (unit in another school → nothing stored), but the live map
     doesn't. Disconnect the unit when its allocation changes

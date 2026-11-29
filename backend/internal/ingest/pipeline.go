@@ -18,6 +18,9 @@ import (
 const (
 	flushEvery     = 30 * time.Second // vehicle_live and bus_units.last_seen_at (docs/03: at most every 30 s)
 	flushOnStop    = 5 * time.Second
+	ensureEvery    = time.Hour        // ensure_position_partitions(7): today … +7 days always exist
+	ensureRetry    = time.Minute      // after a failed ensure, or a recent fix that found no partition
+	mustStoreFor   = 48 * time.Hour   // a fix this recent with no partition is our fault: no PUBACK, the unit resends
 	tripCacheFor   = 30 * time.Second // a trip started in the app shows on positions within this
 	maxFutureSkew  = 5 * time.Minute  // a fix this far ahead of the server is a clock fault, not a position
 	maxStatusBytes = 8 << 10          // status is ~400 bytes; bus_units.last_status is not a dumping ground
@@ -58,6 +61,10 @@ type Fix struct {
 	Ign     *bool     `json:"ig,omitempty"`
 }
 
+// ErrNoPartition: a recent fix has no positions partition for its day. The server is behind (partitions not
+// ensured), not the unit, so the batch is not acknowledged and stays in the unit's journal until they exist.
+var ErrNoPartition = errors.New("ingest: no positions partition for a recent fix")
+
 // FixResult is what StoreFixes did. Moved = the unit left u's school or bus since it connected: its fixes went to
 // its current bus (or nowhere, if it left the school) and no notice was sent.
 type FixResult struct {
@@ -77,8 +84,10 @@ type UnitSeen struct {
 // the same transaction as the write.
 type PipelineStore interface {
 	// StoreFixes inserts the fixes (a resent one is a no-op) under the unit's school and bus as bus_units has them
-	// now. The notice is sent only if the unit is still in u's school on u's bus.
-	StoreFixes(ctx context.Context, u Unit, tripID *int64, fixes []Fix, notice *live.Notice) (FixResult, error)
+	// now. The notice is sent only if the unit is still in u's school on u's bus. A fix with no partition is skipped
+	// if it is older than mustStoreAfter; a newer one fails the whole call with ErrNoPartition (nothing stored).
+	StoreFixes(ctx context.Context, u Unit, tripID *int64, fixes []Fix, mustStoreAfter time.Time,
+		notice *live.Notice) (FixResult, error)
 	StartedTrip(ctx context.Context, tenantID, vehicleID int64, since time.Time) (*int64, error)
 	// SaveStatus stores the unit's status document; false = the unit is no longer allocated/installed there.
 	SaveStatus(ctx context.Context, u Unit, at time.Time, status []byte, fw *string, notice *live.Notice) (bool, error)
@@ -105,10 +114,11 @@ type Pipeline struct {
 	live    liveMap
 	rejects *ratelimit.Limiter // per unit uid
 
-	mu    sync.Mutex
-	units map[int64]*unitState // by bus_units.id
-	trips map[vehicleKey]cachedTrip
-	seen  map[int64]UnitSeen // heard since the last flush
+	mu         sync.Mutex
+	nextEnsure time.Time            // when tick next runs ensure_position_partitions; zero = now
+	units      map[int64]*unitState // by bus_units.id
+	trips      map[vehicleKey]cachedTrip
+	seen       map[int64]UnitSeen // heard since the last flush
 }
 
 // unitState serialises one unit's messages and its disconnect, so a late offline can't overwrite a newer connection's
@@ -131,10 +141,12 @@ type pipeStats struct {
 	didMismatch atomic.Int64 // payload names another unit (kept in unit_rejects)
 	noFix       atomic.Int64 // records without a location (no GNSS fix) — normal, not logged
 	future      atomic.Int64 // fixes more than maxFutureSkew ahead
-	noPartition atomic.Int64 // fixes with no positions partition for their day
-	unitMoved   atomic.Int64 // a message from a unit reallocated (or retired) since it connected
-	tooBig      atomic.Int64 // status over maxStatusBytes (kept in unit_rejects)
-	capped      atomic.Int64 // refused messages over rejectsPerHour (no PUBACK)
+	noPartition atomic.Int64 // old fixes with no positions partition for their day (skipped)
+	// batches held back (no PUBACK) because a recent fix had no partition
+	noPartitionHeld atomic.Int64
+	unitMoved       atomic.Int64 // a message from a unit reallocated (or retired) since it connected
+	tooBig          atomic.Int64 // status over maxStatusBytes (kept in unit_rejects)
+	capped          atomic.Int64 // refused messages over rejectsPerHour (no PUBACK)
 
 	mu        sync.Mutex
 	lastWhere string // the last refused message: uid, channel, JSON pointer (never values)
@@ -213,7 +225,11 @@ func (p *Pipeline) telemetry(ctx context.Context, m Message) error {
 		}
 		notice = p.live.next(k, m.Unit.ID, trip, newest(fixes))
 	}
-	res, err := p.store.StoreFixes(ctx, m.Unit, trip, fixes, notice)
+	res, err := p.store.StoreFixes(ctx, m.Unit, trip, fixes, m.Received.Add(-mustStoreFor), notice)
+	if errors.Is(err, ErrNoPartition) {
+		p.stats.noPartitionHeld.Add(1)
+		p.ensureSoon()
+	}
 	if err != nil {
 		return err
 	}
@@ -422,12 +438,11 @@ func (p *Pipeline) refuse(ctx context.Context, m Message, reason string, c *atom
 	return nil
 }
 
-// Run ensures the position partitions once, then writes the live map's changed buses to vehicle_live and the units
-// heard to bus_units.last_seen_at every 30 s, and once more on shutdown.
+// Run ensures the position partitions at once and then every hour (sooner after a failure or a held batch), and
+// writes the live map's changed buses to vehicle_live and the units heard to bus_units.last_seen_at every 30 s, and
+// once more on shutdown.
 func (p *Pipeline) Run(ctx context.Context) error {
-	if err := p.store.EnsurePartitions(ctx); err != nil {
-		p.log.Error("ingest: ensure position partitions", slog.Any("error", err)) // the daily job (M3.7) retries
-	}
+	p.ensureIfDue(ctx)
 	t := time.NewTicker(flushEvery)
 	defer t.Stop()
 	for {
@@ -440,12 +455,47 @@ func (p *Pipeline) Run(ctx context.Context) error {
 			}
 			return nil
 		case <-t.C:
-			if err := p.flush(ctx); err != nil {
-				p.log.Error("ingest: live flush", slog.Any("error", err))
-			}
-			p.logStats()
+			p.tick(ctx)
 		}
 	}
+}
+
+// tick is one 30 s round of Run (tests call it directly).
+func (p *Pipeline) tick(ctx context.Context) {
+	p.ensureIfDue(ctx)
+	if err := p.flush(ctx); err != nil {
+		p.log.Error("ingest: live flush", slog.Any("error", err))
+	}
+	p.logStats()
+}
+
+// ensureIfDue runs ensure_position_partitions when it is due: hourly, or a minute after a failure.
+func (p *Pipeline) ensureIfDue(ctx context.Context) {
+	now := p.clock.Now()
+	p.mu.Lock()
+	due := !now.Before(p.nextEnsure)
+	p.mu.Unlock()
+	if !due {
+		return
+	}
+	next := now.Add(ensureEvery)
+	if err := p.store.EnsurePartitions(ctx); err != nil {
+		p.log.Error("ingest: ensure position partitions", slog.Any("error", err))
+		next = now.Add(ensureRetry)
+	}
+	p.mu.Lock()
+	p.nextEnsure = next
+	p.mu.Unlock()
+}
+
+// ensureSoon brings the next ensure forward to within ensureRetry (a recent fix found no partition).
+func (p *Pipeline) ensureSoon() {
+	soon := p.clock.Now().Add(ensureRetry)
+	p.mu.Lock()
+	if p.nextEnsure.After(soon) {
+		p.nextEnsure = soon
+	}
+	p.mu.Unlock()
 }
 
 // flush writes what changed since the last round; on failure the same rows are tried again next round.
@@ -482,7 +532,7 @@ func (p *Pipeline) logStats() {
 		v    *atomic.Int64
 	}{
 		{"invalid", &p.stats.invalid}, {"did_mismatch", &p.stats.didMismatch}, {"future_fix", &p.stats.future},
-		{"no_partition", &p.stats.noPartition}, {"unit_moved", &p.stats.unitMoved}, {"status_too_big", &p.stats.tooBig},
+		{"no_partition_old", &p.stats.noPartition}, {"no_partition_held", &p.stats.noPartitionHeld}, {"unit_moved", &p.stats.unitMoved}, {"status_too_big", &p.stats.tooBig},
 		{"rejects_capped", &p.stats.capped},
 	} {
 		if n := c.v.Swap(0); n != 0 {

@@ -5,6 +5,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"os"
@@ -112,6 +113,20 @@ func TestIngestPipelineTwoSchools(t *testing.T) {
 	handle(unitA, ingest.ChanTelemetry, batch(unitA.UID, [2]any{3, now.Add(-400 * 24 * time.Hour)},
 		[2]any{4, now.Add(-5 * time.Second)}))
 	handle(unitB, ingest.ChanTelemetry, batch(unitB.UID, [2]any{1, now.Add(-3 * time.Second)}))
+	// A fix inside the must-store window with no partition (here: a window reaching back 500 days) fails the whole
+	// batch, so nothing of it is stored and the unit keeps it in its journal.
+	old := now.Add(-400 * 24 * time.Hour)
+	_, err = store.StoreFixes(ctx, unitA, nil, []ingest.Fix{{Seq: 90, At: now, Lat: 23.1, Lon: 72.5},
+		{Seq: 91, At: old, Lat: 23.1, Lon: 72.5}}, now.Add(-500*24*time.Hour), nil)
+	if !errors.Is(err, ingest.ErrNoPartition) {
+		t.Fatalf("recent fix without partition: err = %v", err)
+	}
+	var held int
+	e.q(t, `SELECT count(*) FROM positions WHERE unit_id = $1 AND seq = 90 AND at >= now() - interval '2 days'`,
+		&held, unitA.ID)
+	if held != 0 {
+		t.Fatal("a held batch stored part of itself")
+	}
 
 	type pos struct {
 		seq             int64

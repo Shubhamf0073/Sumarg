@@ -26,7 +26,7 @@ type DBPipeline struct{ DB InPlatform }
 // pgNoPartition is what Postgres raises for a row with no positions partition for its day.
 const pgNoPartition = "23514"
 
-func (s DBPipeline) StoreFixes(ctx context.Context, u Unit, tripID *int64, fixes []Fix,
+func (s DBPipeline) StoreFixes(ctx context.Context, u Unit, tripID *int64, fixes []Fix, mustStoreAfter time.Time,
 	notice *live.Notice) (FixResult, error) {
 	var res FixResult
 	err := s.DB(ctx, func(tx pgx.Tx) error {
@@ -35,10 +35,13 @@ func (s DBPipeline) StoreFixes(ctx context.Context, u Unit, tripID *int64, fixes
 			TripID: tripID}
 		row, err := insertFixes(ctx, tx, p, fixes)
 		if isNoPartition(err) {
-			// Rare (a unit replaying days-old fixes, or a clock fault): keep what fits, one fix per savepoint.
+			// Rare (a unit replaying days-old fixes, or a clock fault): keep what fits, one fix per savepoint. A
+			// recent fix must not be skipped: its partition is missing because the server is behind.
 			for _, f := range fixes {
 				r, err := insertFixes(ctx, tx, p, []Fix{f})
 				switch {
+				case isNoPartition(err) && !f.At.Before(mustStoreAfter):
+					return ErrNoPartition
 				case isNoPartition(err):
 					res.NoPartition++
 				case err != nil:
@@ -61,6 +64,9 @@ func (s DBPipeline) StoreFixes(ctx context.Context, u Unit, tripID *int64, fixes
 		}
 		return notify(ctx, tx, notice)
 	})
+	if errors.Is(err, ErrNoPartition) {
+		return FixResult{}, err
+	}
 	if err != nil {
 		return FixResult{}, fmt.Errorf("store fixes: %w", err)
 	}
