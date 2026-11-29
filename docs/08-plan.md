@@ -146,6 +146,10 @@ and its host tests, Expo app config.
   - [ ] M3.2: the Last Will skips `ingest.Sink`; record the offline status from `OnDisconnect` (hook in `internal/ingest/hook.go`)
   - [ ] mochi checks `MaximumClients` before auth, so at the cap a unit's reconnect is refused until its old
     connection drops; revisit if a deployment nears `MQTT_MAX_UNITS`
+  - [ ] Review follow-ups (minor): refund the backoff on the "stored secret hash is unusable" path too; `Backoff.Refund`
+    leaves a longer wait set by the refunded try when `fails` was already ≥ Free (keep the previous `until`; test it);
+    claim the backoff only after `bus_units` finds the uid, so random unknown uids can't fill the table to `MaxKeys`;
+    `listener.Close` should close the socket before disconnecting clients (shutdown only)
 - [ ] M3.2 Pipeline: validate v1 schema (`platform/protocol`), positions into partitions, live map + `NOTIFY`, `vehicle_live` every 30 s, status → `bus_units` **[review]**
   - **first**, via `/device-protocol`: `platform/protocol` still takes Previa Fleet's `PV-…` ids and has no
     `photo/{seq}` channel, so it would refuse every Sumarg unit; accept `SB-[0-9A-F]{6}` and the photo topic (schema +
