@@ -103,7 +103,7 @@ type storedEvent struct {
 // promoteHeldPhoto moves the tap's held photo (unit_rejects, pending_tap) into the school's files, if there is one.
 func (s DBPipeline) promoteHeldPhoto(ctx context.Context, q *platformq.Queries, u Unit, seq int64,
 	now time.Time) error {
-	h, err := q.TakeHeldPhoto(ctx, now, u.ID, seq)
+	h, err := q.TakeHeldPhoto(ctx, now, u.ID, seq, u.TenantID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil
 	}

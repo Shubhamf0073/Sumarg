@@ -181,7 +181,13 @@ VALUES (@unit_id::bigint, 'photo', 'pending_tap', @payload::bytea, @received_at:
 ON CONFLICT (unit_id, photo_seq) WHERE reason = 'pending_tap' DO NOTHING;
 
 -- name: TakeHeldPhoto :one
--- Ingest → TAP stored for a school, same tx: the photo that came before it, if any, to move into the school's files.
-UPDATE unit_rejects SET replayed_at = @at::timestamptz
-WHERE unit_id = @unit_id::bigint AND photo_seq = @photo_seq::bigint AND reason = 'pending_tap' AND replayed_at IS NULL
-RETURNING payload, received_at;
+-- Ingest → TAP stored for a school, same tx: the photo that came before it, if any, to move into the school's files —
+-- only one received during the unit's current allocation to this school (a photo held under a previous school, or
+-- before this allocation, is never released to it, whatever seq a later TAP carries).
+UPDATE unit_rejects r SET replayed_at = @at::timestamptz
+FROM bus_units u
+WHERE r.unit_id = @unit_id::bigint AND r.photo_seq = @photo_seq::bigint AND r.reason = 'pending_tap'
+  AND r.replayed_at IS NULL
+  AND u.id = r.unit_id AND u.tenant_id = @tenant_id::bigint AND u.status IN ('allocated', 'installed')
+  AND r.received_at >= u.allocated_at
+RETURNING r.payload, r.received_at;

@@ -278,6 +278,20 @@ func TestTapsTwoSchools(t *testing.T) {
 		t.Fatalf("tap 10's held photo promoted %d times", n)
 	}
 
+	// A photo held before the unit's current allocation (under a previous school) is never released to this school,
+	// even if a later TAP reuses its seq (a reset unit): A's unit gets a current TAP 30 for a photo held 2 h ago.
+	e.exec(t, `INSERT INTO unit_rejects (unit_id, channel, reason, payload, received_at, photo_seq)
+		VALUES ($1, 'photo', 'pending_tap', $2, now() - interval '2 hours', 30)`, A.unit.ID, jpeg(3))
+	handle(ingest.Message{Unit: A.unit, Channel: ingest.ChanTelemetry, Payload: telemetry(A.unit,
+		tap(30, t1.Add(7*time.Minute), "0BADCAFE", "U", A.trip, 23.01))})
+	if n := e.count(t, `SELECT count(*) FROM files WHERE source_key = $1`, A.unit.UID+":30"); n != 0 {
+		t.Fatal("a photo held before the allocation reached the school's files")
+	}
+	if n := e.count(t, `SELECT count(*) FROM unit_rejects WHERE unit_id = $1 AND photo_seq = 30 AND replayed_at IS NULL`,
+		A.unit.ID); n != 1 {
+		t.Fatal("the old held photo stays held")
+	}
+
 	// Replay: a batch parked by M3.3 (a later tap: Aarav boards again) and a row still invalid.
 	parked := telemetry(A.unit, tap(20, t1.Add(6*time.Minute), card, "B", A.trip, 23.01))
 	var parkedID, invalidID int64

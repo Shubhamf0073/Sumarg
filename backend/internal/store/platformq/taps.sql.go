@@ -418,9 +418,13 @@ func (q *Queries) SetEventOutcome(ctx context.Context, result string, tripID *in
 }
 
 const takeHeldPhoto = `-- name: TakeHeldPhoto :one
-UPDATE unit_rejects SET replayed_at = $1::timestamptz
-WHERE unit_id = $2::bigint AND photo_seq = $3::bigint AND reason = 'pending_tap' AND replayed_at IS NULL
-RETURNING payload, received_at
+UPDATE unit_rejects r SET replayed_at = $1::timestamptz
+FROM bus_units u
+WHERE r.unit_id = $2::bigint AND r.photo_seq = $3::bigint AND r.reason = 'pending_tap'
+  AND r.replayed_at IS NULL
+  AND u.id = r.unit_id AND u.tenant_id = $4::bigint AND u.status IN ('allocated', 'installed')
+  AND r.received_at >= u.allocated_at
+RETURNING r.payload, r.received_at
 `
 
 type TakeHeldPhotoRow struct {
@@ -428,9 +432,16 @@ type TakeHeldPhotoRow struct {
 	ReceivedAt time.Time
 }
 
-// Ingest → TAP stored for a school, same tx: the photo that came before it, if any, to move into the school's files.
-func (q *Queries) TakeHeldPhoto(ctx context.Context, at time.Time, unitID int64, photoSeq int64) (TakeHeldPhotoRow, error) {
-	row := q.db.QueryRow(ctx, takeHeldPhoto, at, unitID, photoSeq)
+// Ingest → TAP stored for a school, same tx: the photo that came before it, if any, to move into the school's files —
+// only one received during the unit's current allocation to this school (a photo held under a previous school, or
+// before this allocation, is never released to it, whatever seq a later TAP carries).
+func (q *Queries) TakeHeldPhoto(ctx context.Context, at time.Time, unitID int64, photoSeq int64, tenantID int64) (TakeHeldPhotoRow, error) {
+	row := q.db.QueryRow(ctx, takeHeldPhoto,
+		at,
+		unitID,
+		photoSeq,
+		tenantID,
+	)
 	var i TakeHeldPhotoRow
 	err := row.Scan(&i.Payload, &i.ReceivedAt)
 	return i, err
