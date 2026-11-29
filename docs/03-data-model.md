@@ -14,7 +14,7 @@ tenants (school org) ─┬─ tenant_settings
                       │            └─ students ─┬─ rfid_cards
                       │                         └─ student_guardians ── guardians (parents)
                       ├─ trips ─┬─ trip_stops · inspections · boardings (+ files: photos)
-                      │         └─ positions (daily partitions) · vehicle_live (latest)
+                      │         └─ positions (daily partitions) · vehicle_live (latest) · unit_events (every unit event)
                       ├─ alerts · incidents · notifications (outbox) · announcements · requests · absences
                       ├─ sessions · otp_challenges · push_tokens · files · audit_log
                       └─ subscriptions · platform_invoices · agent_commissions        (platform-managed)
@@ -29,6 +29,8 @@ platform: platform_users/passkeys/enrolments/sessions/audit_log · agents · pla
 3. `bus_units` is shared inventory: sf_app can only SELECT rows allocated to its tenant; ingest (sf_platform) writes.
 4. Parent scope on top of RLS: `student_guardians` decides which students, routes and trips a guardian may see.
 5. Ingest never trusts the topic's tenant key; tenant and vehicle come from `bus_units`.
+6. Exception to composite FKs: `unit_events.unit_id` has no FK (a `bus_units` row moves to other schools; the
+   school's events stay). Ingest writes it from `bus_units` only.
 
 ## 3. Volumes (per school, 30 buses, 750 transport students)
 | Table | Per day | Kept |

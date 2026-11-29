@@ -21,7 +21,10 @@ type InPlatform func(ctx context.Context, fn func(pgx.Tx) error) error
 
 // DBPipeline is the PipelineStore on the platform pool. Every query names the tenant (or the unit, for the
 // platform-only bus_units and unit_rejects): tenant and unit come from bus_units at CONNECT.
-type DBPipeline struct{ DB InPlatform }
+type DBPipeline struct {
+	DB       InPlatform
+	FilesDir string // FILES_DIR: tap photos go under <tenant_id>/boarding_photo/… (docs/02 A11)
+}
 
 // pgNoPartition is what Postgres raises for a row with no positions partition for its day.
 const pgNoPartition = "23514"

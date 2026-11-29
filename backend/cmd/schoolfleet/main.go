@@ -128,7 +128,7 @@ func setup(ctx context.Context, cfg config.Config, log *slog.Logger) (*app.Runti
 		rt.Router = c // never a typed nil in the interface
 	}
 	// The ingest pipeline (M3.2): built here, used only in ingest/all mode (api and worker never call it).
-	pipeline := ingest.NewPipeline(ingest.DBPipeline{DB: inPlatform}, clock.System{}, log)
+	pipeline := ingest.NewPipeline(ingest.DBPipeline{DB: inPlatform, FilesDir: cfg.FilesDir}, clock.System{}, log)
 	return &app.Runtime{
 		Routes: func(r chi.Router) { mountAPI(r, deps, admin, rt) },
 		Workers: []func(context.Context) error{

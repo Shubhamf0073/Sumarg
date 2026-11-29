@@ -71,6 +71,7 @@ type Alert struct {
 	ResolvedBy     *int64
 	ResolvedAt     *time.Time
 	Resolution     *string
+	PhotoFileID    *int64
 }
 
 type Announcement struct {
@@ -180,6 +181,7 @@ type File struct {
 	ExpiresAt   *time.Time
 	DeletedAt   *time.Time
 	CreatedAt   time.Time
+	SourceKey   *string
 }
 
 type FirmwareRelease struct {
@@ -603,6 +605,23 @@ type UnitCommand struct {
 	SentAt    *time.Time
 	AckedAt   *time.Time
 	Result    []byte
+}
+
+type UnitEvent struct {
+	ID         int64
+	TenantID   int64
+	UnitID     int64
+	VehicleID  *int64
+	TripID     *int64
+	Seq        int64
+	Kind       string
+	At         time.Time
+	Lat        *float64
+	Lon        *float64
+	D          []byte
+	Result     *string
+	SourceKey  string
+	ReceivedAt time.Time
 }
 
 type UnitReject struct {

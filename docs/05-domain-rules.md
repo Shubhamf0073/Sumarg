@@ -66,13 +66,19 @@ deactivation ends their sessions and spends their links in the same transaction.
 Parent access is always through `student_guardians`; any id outside the guardian's children → 404.
 
 ## 3. Attendance (boardings)
-- RFID tap → server recomputes direction: no open board on this trip → `board`; open board and ≥ `minRideS`
-  since → `alight`; else duplicate (ignored). Unit's `r` is a hint only.
+- RFID tap → server recomputes direction from the student's last boarding on the trip before the tap: none →
+  `board`; less than `minRideS` (90 s, `ingest.MinRideS`) after a board **or an alight** → duplicate (stored as an
+  event, no boarding — a second tap when getting off must not put the child back on the bus); an open board → `alight`;
+  else `board` again. Unit's `r` is a hint only, and so is its trip id: the tap's trip is the one running on the bus
+  at the tap's time (started by then, not ended before; that day or the day before); the unit's id only breaks a tie
+  between such trips. No trip → the tap is stored as an event only (`no_trip`; M4.2 re-checks such taps). The card is
+  the one issued to the student at the tap's time (a replay may come after a revoke).
 - Each boarding stores trip, student, kind, time, nearest stop within its radius (else null = "off-stop", shown in
   amber), photo, unit, `source_key` = `<uid>:<seq>` (idempotent replays).
 - Manual mark (driver app) needs a reason (card forgotten / reader fault / QR) and is audited; QR on the ID card
   encodes `<school code>:<admission no>` and is checked against the trip's roster.
-- Unknown card → `unknown_card` alert (normal severity) with the photo.
+- Unknown card → `unknown_card` alert (normal severity) with the photo (`alerts.photo_file_id`). Every unit event
+  (taps that make no boarding too) is kept in `unit_events`, once per `<uid>:<seq>`.
 - Card for a student not on this route → boarding accepted (child is on the bus), `route_mismatch` shown to the
   manager — never block a child.
 - End of a from-school trip: any student with `board` and no `alight` → `not_dropped` alert (high) + push to the

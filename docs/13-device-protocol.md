@@ -49,10 +49,16 @@ The server is authoritative: it recomputes board/alight from the trip's boarding
 (e.g. the unit rebooted mid-trip). `D`/`N` taps are stored as events, not boardings. An unknown card is a `TAP`
 with `r:"U"` (there is no separate event kind).
 
-Until M3.4 stores events, ingest parks every valid batch holding one of these kinds (`protocol.SchoolKinds`) whole
-in `unit_rejects` (reason `pending_events`, positions included, ≤ 200 per unit per hour, beyond that no PUBACK) and
-acknowledges it; M3.4 replays those rows (§7). Accepted interim behaviour, not a bug: positions in such a batch
-don't reach the live map or `vehicle_live`, and an SOS raises no alert, until M3.4.
+Ingest (M3.4) stores every event in `unit_events` once (key `<uid>:<seq>`; a resend is a no-op) in one transaction
+per batch, after the batch's positions; a database error withholds the PUBACK. Events before the unit's allocation
+are refused (a batch holding such a `TAP`/`SOS` is kept raw in `unit_rejects`, reason `before_allocation`, for Previa
+staff — never handed to the new school), before its install on the current bus stored without bus (no boarding or
+alert), like positions. Photos: ≤ 240 per unit per hour, beyond that no PUBACK. A new
+`TAP` → boarding + parent notices, or an `unknown_card` alert (docs/05 §3); `SOS` → a critical alert (pushes and
+siren: M4.5); other kinds are stored only (TRIP_*: M4.2, power/tamper: M4.3). An event time more than 5 min ahead
+is taken as the time it was received. The photo on `photo/{seq}` (a JPEG ≤ 60 KB, anything else is dropped) is
+written to disk and `files` before its PUBACK and attached to the tap's boarding or alert, whichever comes first.
+From M3.3 to M3.4 such batches were parked in `unit_rejects` (`pending_events`); ingest replays those rows at start.
 
 ## 4. Status (birth), retained
 

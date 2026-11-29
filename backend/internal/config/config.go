@@ -14,6 +14,7 @@ import (
 	"errors"
 	"fmt"
 	"net/netip"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
@@ -56,6 +57,10 @@ type Config struct {
 
 	// SecretsKey encrypts secrets stored in the database (64 hex characters = 32 bytes).
 	SecretsKey base.Secret `env:"SECRETS_KEY,required,notEmpty"`
+
+	// FilesDir holds photos and documents (docs/02 A11): ingest writes tap photos under it, host Nginx serves them
+	// by X-Accel. An absolute path outside APP_ENV=local (/data/files in the containers).
+	FilesDir string `env:"FILES_DIR" envDefault:"var/files"`
 
 	// MQTT broker for the bus units (docs/13). The plain port is for the local simulator only.
 	MQTTHost      string `env:"MQTT_HOST"`
@@ -107,8 +112,19 @@ func (c Config) Validate() error {
 	}
 
 	errs = append(errs, c.validateSecretsKey(local), c.validateMQTT(local), c.validateSMS(local),
-		c.validatePush(local), c.validateMaps(local), c.validateAppDomain(local), c.validateTrustedProxies(local))
+		c.validatePush(local), c.validateMaps(local), c.validateAppDomain(local), c.validateTrustedProxies(local),
+		c.validateFilesDir(local))
 	return errors.Join(errs...)
+}
+
+func (c Config) validateFilesDir(local bool) error {
+	if c.FilesDir == "" {
+		return errors.New("FILES_DIR must be set")
+	}
+	if !local && !filepath.IsAbs(c.FilesDir) {
+		return fmt.Errorf("FILES_DIR must be an absolute path when APP_ENV=%s (e.g. /data/files)", c.AppEnv)
+	}
+	return nil
 }
 
 // TrustedProxyPrefixes parses TRUSTED_PROXIES (already checked by Validate).

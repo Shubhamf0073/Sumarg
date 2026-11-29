@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -38,6 +39,15 @@ type fakePipeStore struct {
 	failStore   bool
 	failFlush   bool
 	failReject  bool
+	failEvents  bool
+	failPhoto   bool
+	failMark    bool
+	keepRaw     bool // StoreEvents: a TAP/SOS from before the allocation
+	events      []eventCall
+	photos      []photoCall
+	replay      []ReplayRow
+	replayCalls int
+	marked      []int64
 	moved       bool // SaveStatus / MarkOffline find no allocated/installed row
 
 	mustStoreAfter   time.Time
@@ -108,6 +118,62 @@ func (f *fakePipeStore) SaveReject(_ context.Context, r Reject) error {
 		return errors.New("db down")
 	}
 	f.rejects = append(f.rejects, r)
+	return nil
+}
+
+type eventCall struct {
+	unit     Unit
+	evs      []Event
+	received time.Time
+}
+
+type photoCall struct {
+	unit     Unit
+	seq      uint64
+	received time.Time
+}
+
+func (f *fakePipeStore) StoreEvents(_ context.Context, u Unit, evs []Event, received time.Time) (EventResult, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.failEvents {
+		return EventResult{}, errors.New("db down")
+	}
+	f.events = append(f.events, eventCall{u, evs, received})
+	return EventResult{Stored: len(evs), KeepRaw: f.keepRaw}, nil
+}
+
+func (f *fakePipeStore) StorePhoto(_ context.Context, u Unit, seq uint64, _ []byte, received time.Time) (PhotoResult,
+	error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.failPhoto {
+		return PhotoResult{}, errors.New("disk full")
+	}
+	f.photos = append(f.photos, photoCall{u, seq, received})
+	return PhotoResult{Stored: true}, nil
+}
+
+func (f *fakePipeStore) ReplayRejects(_ context.Context, after int64, limit int) ([]ReplayRow, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.replayCalls++
+	var out []ReplayRow
+	for _, r := range f.replay {
+		if r.ID > after && len(out) < limit {
+			out = append(out, r)
+		}
+	}
+	return out, nil
+}
+
+func (f *fakePipeStore) MarkReplayed(_ context.Context, id int64, _ time.Time) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.failMark {
+		return errors.New("db down")
+	}
+	f.marked = append(f.marked, id)
 	return nil
 }
 
@@ -569,77 +635,203 @@ func evsJSON(kinds ...string) string {
 	return `,"evs":[` + strings.Join(parts, ",") + `]`
 }
 
-// Until M3.4 stores events, a valid batch holding a tap, SOS or trip boundary is kept whole in unit_rejects and
-// acknowledged: never acknowledged and dropped (invariant 5). Its positions wait with it.
-func TestSchoolEventsAreParkedWhole(t *testing.T) {
-	for _, k := range protocol.SchoolKinds {
-		for _, u := range []Unit{busUnit, otherUnit} { // two schools
-			t.Run(k+"/"+u.UID, func(t *testing.T) {
-				p, st, _ := newPipe(t)
-				payload := telemetryJSON(u.UID, []rec{{s: 1, at: t0, la: 23.1}}, evsJSON("GPS_LOST", k))
-				if err := p.Handle(context.Background(), tele(u, payload, t0)); err != nil {
-					t.Fatalf("parked batch must be acknowledged: %v", err)
-				}
-				if len(st.fixes) != 0 || len(st.rejects) != 1 {
-					t.Fatalf("fixes %d, rejects %d", len(st.fixes), len(st.rejects))
-				}
-				r := st.rejects[0]
-				if r.Unit != u || r.Reason != rejectPendingEvents || r.Channel != ChanTelemetry || r.Location != "" ||
-					string(r.Payload) != string(payload) {
-					t.Fatalf("reject = %+v", r)
-				}
-				if _, ok := p.seen[u.ID]; !ok {
-					t.Fatal("a parked batch still means the unit was heard")
-				}
-			})
-		}
+// Every event is handed to StoreEvents with the connection's unit (never the topic's school), after the batch's
+// fixes; the store decides what each one is. Two schools.
+func TestEventsAreStoredWithTheirBatch(t *testing.T) {
+	for _, u := range []Unit{busUnit, otherUnit} {
+		t.Run(u.UID, func(t *testing.T) {
+			p, st, _ := newPipe(t)
+			kinds := append(slices.Clone(protocol.SchoolKinds), "GPS_LOST")
+			payload := telemetryJSON(u.UID, []rec{{s: 1, at: t0, la: 23.1}}, evsJSON(kinds...))
+			if err := p.Handle(context.Background(), tele(u, payload, t0)); err != nil {
+				t.Fatal(err)
+			}
+			if len(st.fixes) != 1 || len(st.events) != 1 || len(st.rejects) != 0 {
+				t.Fatalf("fixes %d, event batches %d, rejects %d", len(st.fixes), len(st.events), len(st.rejects))
+			}
+			c := st.events[0]
+			if c.unit != u || len(c.evs) != len(kinds) || !c.received.Equal(t0) {
+				t.Fatalf("events call = %+v", c)
+			}
+			tap := c.evs[0]
+			if tap.Kind != "TAP" || tap.Seq != 100 || !tap.At.Equal(t0) ||
+				string(tap.D) != `{"uid":"04A1B2C3D4E5F6","r":"B","trip":55,"ph":1}` {
+				t.Fatalf("tap = %+v", tap)
+			}
+			if c.evs[len(kinds)-1].Kind != "GPS_LOST" || string(c.evs[len(kinds)-1].D) != `{}` {
+				t.Fatalf("other kinds are stored too: %+v", c.evs[len(kinds)-1])
+			}
+			if _, ok := p.seen[u.ID]; !ok {
+				t.Fatal("heard")
+			}
+		})
 	}
 }
 
-func TestOtherEventsStillStoreFixes(t *testing.T) {
+func TestEventDetails(t *testing.T) {
 	p, st, _ := newPipe(t)
-	payload := telemetryJSON(busUnit.UID, []rec{{s: 1, at: t0, la: 23.1}}, evsJSON("GPS_LOST"))
+	// no d, no fix (0,0), a time well ahead of the server (clock fault: received time), numbers as 41.0
+	evs := fmt.Sprintf(`,"evs":[{"s":7.0,"t":%d,"k":"SOS","la":0,"lo":0},{"s":8,"t":%d,"k":"TAP","la":23.5,"lo":72.5,`+
+		`"d":{"uid":"0BADCAFE","r":"U"}}]`, t0.Add(time.Hour).Unix(), t0.Add(-time.Minute).Unix())
+	if err := p.Handle(context.Background(), tele(busUnit, telemetryJSON(busUnit.UID, nil, evs), t0)); err != nil {
+		t.Fatal(err)
+	}
+	got := st.events[0].evs
+	if got[0].Seq != 7 || !got[0].At.Equal(t0) || got[0].Lat != nil || string(got[0].D) != `{}` {
+		t.Fatalf("sos = %+v", got[0])
+	}
+	if got[1].Seq != 8 || !got[1].At.Equal(t0.Add(-time.Minute)) || *got[1].Lat != 23.5 || *got[1].Lon != 72.5 {
+		t.Fatalf("tap = %+v", got[1])
+	}
+}
+
+func TestEventStoreFailureWithholdsAck(t *testing.T) {
+	p, st, _ := newPipe(t)
+	st.failEvents = true
+	payload := telemetryJSON(busUnit.UID, []rec{{s: 1, at: t0, la: 23.1}}, evsJSON("SOS"))
+	if err := p.Handle(context.Background(), tele(busUnit, payload, t0)); err == nil {
+		t.Fatal("an SOS that wasn't stored must not be acknowledged")
+	}
+}
+
+func TestPhotos(t *testing.T) {
+	jpeg := append([]byte{0xFF, 0xD8, 0xFF, 0xE0}, make([]byte, 100)...)
+	photo := func(u Unit, b []byte) Message {
+		return Message{Unit: u, Channel: ChanPhoto, PhotoSeq: 502, Payload: b, Received: t0}
+	}
+	p, st, _ := newPipe(t)
+	ctx := context.Background()
+	for _, u := range []Unit{busUnit, otherUnit} {
+		if err := p.Handle(ctx, photo(u, jpeg)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if len(st.photos) != 2 || st.photos[0].unit != busUnit || st.photos[1].unit != otherUnit ||
+		st.photos[0].seq != 502 || !st.photos[0].received.Equal(t0) {
+		t.Fatalf("photos = %+v", st.photos)
+	}
+	for name, b := range map[string][]byte{"empty": nil, "not a jpeg": []byte("GIF89a"),
+		"too big": append([]byte{0xFF, 0xD8, 0xFF}, make([]byte, maxPhotoBytes)...)} {
+		if err := p.Handle(ctx, photo(busUnit, b)); err != nil {
+			t.Fatalf("%s: dropped, but acknowledged: %v", name, err)
+		}
+	}
+	if len(st.photos) != 2 || p.stats.badPhoto.Load() != 3 {
+		t.Fatalf("bad photos stored: %d, counted %d", len(st.photos), p.stats.badPhoto.Load())
+	}
+	st.failPhoto = true
+	if err := p.Handle(ctx, photo(busUnit, jpeg)); err == nil {
+		t.Fatal("a photo that wasn't stored must not be acknowledged")
+	}
+}
+
+// Replay feeds parked/invalid rows through the live path as replays: no trip stamp or live notice (they are old),
+// marked once stored; a row still refused is left alone (not kept a second time); a failure stops the pass and the
+// next tick tries again; a finished pass doesn't run again.
+func TestReplay(t *testing.T) {
+	p, st, clk := newPipe(t)
+	ctx := context.Background()
+	st.trip = ptr(55)
+	old := t0.Add(-24 * time.Hour)
+	st.replay = []ReplayRow{
+		{ID: 1, Unit: busUnit, Received: old,
+			Payload: telemetryJSON(busUnit.UID, []rec{{s: 1, at: old, la: 23.1}}, evsJSON("TAP"))},
+		{ID: 2, Unit: otherUnit, Received: old, Payload: []byte(`{"v":1,"did":"SB-0B0B0B","recs":"nope"}`)},
+		{ID: 3, Unit: otherUnit, Received: old,
+			Payload: telemetryJSON(otherUnit.UID, nil, evsJSON("SOS"))},
+	}
+	st.failMark = true
+	p.tick(ctx)
+	if len(st.marked) != 0 || p.replayed {
+		t.Fatal("a failed pass is not done")
+	}
+	st.failMark = false
+	clk.Advance(flushEvery)
+	p.tick(ctx)
+	if !p.replayed || len(st.marked) != 2 || st.marked[0] != 1 || st.marked[1] != 3 {
+		t.Fatalf("marked %v", st.marked)
+	}
+	if len(st.rejects) != 0 {
+		t.Fatal("a row still refused is not kept again")
+	}
+	if st.tripLookups != 0 || len(st.notices) != 0 {
+		t.Fatalf("replayed fixes: trip lookups %d, notices %d", st.tripLookups, len(st.notices))
+	}
+	last := st.fixes[len(st.fixes)-1]
+	if last.trip != nil || last.unit != busUnit {
+		t.Fatalf("replayed fixes = %+v", last)
+	}
+	if !st.mustStoreAfter.Equal(clk.Now().Add(-mustStoreFor)) {
+		t.Fatal("replayed fixes: the 48 h window counts from now, not from when the row was parked")
+	}
+	if st.events[len(st.events)-1].unit != otherUnit {
+		t.Fatal("events keep the row's unit")
+	}
+	n := st.replayCalls
+	p.tick(ctx)
+	if st.replayCalls != n {
+		t.Fatal("replay runs once")
+	}
+}
+
+func TestReplayPages(t *testing.T) {
+	p, st, _ := newPipe(t)
+	for i := range replayBatch + 5 {
+		st.replay = append(st.replay, ReplayRow{ID: int64(i + 1), Unit: busUnit, Received: t0,
+			Payload: telemetryJSON(busUnit.UID, nil, evsJSON("TAP"))})
+	}
+	if err := p.Replay(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if len(st.marked) != replayBatch+5 || st.replayCalls != 2 {
+		t.Fatalf("marked %d in %d calls", len(st.marked), st.replayCalls)
+	}
+}
+
+// A tap or SOS from before the unit's allocation (a previous school's journal, a clock fault) isn't this school's,
+// but it is never lost: the batch is kept raw (before_allocation) and acknowledged. A replayed row isn't kept twice.
+func TestTapBeforeAllocationIsKeptRaw(t *testing.T) {
+	p, st, _ := newPipe(t)
+	st.keepRaw = true
+	payload := telemetryJSON(busUnit.UID, nil, evsJSON("TAP"))
 	if err := p.Handle(context.Background(), tele(busUnit, payload, t0)); err != nil {
 		t.Fatal(err)
 	}
-	if len(st.fixes) != 1 || len(st.rejects) != 0 {
-		t.Fatalf("fixes %d, rejects %d", len(st.fixes), len(st.rejects))
+	if len(st.rejects) != 1 || st.rejects[0].Reason != rejectBeforeAllocation || string(st.rejects[0].Payload) != string(payload) {
+		t.Fatalf("rejects = %+v", st.rejects)
+	}
+	st.replay = []ReplayRow{{ID: 1, Unit: busUnit, Received: t0, Payload: payload}}
+	if err := p.Replay(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if len(st.rejects) != 1 {
+		t.Fatal("replay kept the batch again")
 	}
 }
 
-func TestParkStoreFailureWithholdsAck(t *testing.T) {
-	p, st, _ := newPipe(t)
-	st.failReject = true
-	payload := telemetryJSON(busUnit.UID, nil, evsJSON("SOS"))
-	if err := p.Handle(context.Background(), tele(busUnit, payload, t0)); err == nil {
-		t.Fatal("an SOS that wasn't kept must not be acknowledged")
-	}
-}
-
-// Parked batches are good messages: they don't use up the refused-message cap, and have a larger one of their own.
-func TestParkedBatchesHaveTheirOwnCap(t *testing.T) {
+func TestPhotosAreCappedPerUnit(t *testing.T) {
 	p, st, clk := newPipe(t)
 	ctx := context.Background()
-	tap := telemetryJSON(busUnit.UID, nil, evsJSON("TAP"))
-	for i := 0; i < parkedPerHour; i++ {
-		if err := p.Handle(ctx, tele(busUnit, tap, t0)); err != nil {
-			t.Fatalf("parked %d: %v", i, err)
+	jpeg := []byte{0xFF, 0xD8, 0xFF, 0xE0, 1}
+	photo := func(u Unit, seq uint64) Message {
+		return Message{Unit: u, Channel: ChanPhoto, PhotoSeq: seq, Payload: jpeg, Received: clk.Now()}
+	}
+	for i := range photosPerHour {
+		if err := p.Handle(ctx, photo(busUnit, uint64(i))); err != nil {
+			t.Fatal(err)
 		}
 	}
-	if err := p.Handle(ctx, tele(busUnit, tap, t0)); !errors.Is(err, errRejectCapped) {
+	if err := p.Handle(ctx, photo(busUnit, 9999)); !errors.Is(err, errRejectCapped) {
 		t.Fatalf("over the cap: %v", err)
 	}
-	if err := p.Handle(ctx, tele(busUnit, []byte(`nope`), t0)); err != nil {
-		t.Fatalf("refused-message cap untouched by parking: %v", err)
-	}
-	if err := p.Handle(ctx, tele(otherUnit, tap, t0)); err != nil {
-		t.Fatalf("another unit is not capped: %v", err)
+	if err := p.Handle(ctx, photo(otherUnit, 1)); err != nil {
+		t.Fatalf("another unit: %v", err)
 	}
 	clk.Advance(time.Hour + time.Second)
-	if err := p.Handle(ctx, tele(busUnit, tap, clk.Now())); err != nil {
+	if err := p.Handle(ctx, photo(busUnit, 9999)); err != nil {
 		t.Fatalf("after an hour: %v", err)
 	}
-	if len(st.rejects) != parkedPerHour+3 {
-		t.Fatalf("kept %d", len(st.rejects))
+	if len(st.photos) != photosPerHour+2 {
+		t.Fatalf("stored %d", len(st.photos))
 	}
 }

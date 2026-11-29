@@ -31,3 +31,6 @@ test-results/
 .idea/
 .vscode/
 .claude/settings.local.json
+
+# local FILES_DIR (photos written by ingest)
+/backend/var/

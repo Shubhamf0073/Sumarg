@@ -83,7 +83,7 @@ func TestIngestPipelineTwoSchools(t *testing.T) {
 	t.Cleanup(func() { lcancel(); <-ldone; conn.Release() })
 
 	inPlat := func(ctx context.Context, fn func(pgx.Tx) error) error { return platformdb.InPlatform(ctx, plat, fn) }
-	store := ingest.DBPipeline{DB: inPlat}
+	store := ingest.DBPipeline{DB: inPlat, FilesDir: t.TempDir()}
 	if err := store.EnsurePartitions(ctx); err != nil {
 		t.Fatal(err)
 	}
@@ -209,14 +209,14 @@ func TestIngestPipelineTwoSchools(t *testing.T) {
 	if string(kept) != string(tap) || reason != "invalid" {
 		t.Fatalf("unit_rejects: %q %s", reason, kept)
 	}
-	// A valid TAP from school B's unit is parked whole until M3.4 stores events (the CHECK takes the reason).
+	// A valid TAP from school B's unit is stored as an event (M3.4; no trip on B's bus, so no boarding), not kept.
 	tapB := []byte(fmt.Sprintf(`{"v":1,"did":%q,"fw":"0.1.0","recs":[],"evs":[{"s":9,"t":%d,"k":"TAP",`+
 		`"d":{"uid":"04A1B2C3D4E5F6","r":"B"}}]}`, unitB.UID, now.Unix()))
 	handle(unitB, ingest.ChanTelemetry, tapB)
-	e.q(t, `SELECT payload FROM unit_rejects WHERE unit_id = $1`, &kept, unitB.ID)
-	e.q(t, `SELECT reason FROM unit_rejects WHERE unit_id = $1`, &reason, unitB.ID)
-	if string(kept) != string(tapB) || reason != "pending_events" {
-		t.Fatalf("unit_rejects (B): %q %s", reason, kept)
+	var result string
+	e.q(t, `SELECT result FROM unit_events WHERE tenant_id = $1 AND unit_id = $2 AND seq = 9`, &result, b.id, unitB.ID)
+	if result != "unknown_card" || e.count(t, `SELECT count(*) FROM unit_rejects WHERE unit_id = $1`, unitB.ID) != 0 {
+		t.Fatalf("school B tap: result %q", result)
 	}
 
 	// Flush: one vehicle_live row per bus; A's shows its newest fix and offline.

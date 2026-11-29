@@ -27,7 +27,7 @@ func production() map[string]string {
 		"SMS_PROVIDER": "msg91", "SMS_API_KEY": smsKey, "SMS_SENDER_ID": "PREVIA", "SMS_DLT_PE_ID": "1101",
 		"SMS_DLT_TEMPLATE_OTP":    "1107",
 		"GOOGLE_MAPS_BROWSER_KEY": "browser-key", "GOOGLE_MAPS_SERVER_KEY": mapsSrvKey,
-		"APP_DOMAIN": "sumarg.example.com", "TRUSTED_PROXIES": "172.30.231.1/32",
+		"APP_DOMAIN": "sumarg.example.com", "TRUSTED_PROXIES": "172.30.231.1/32", "FILES_DIR": "/data/files",
 	}
 }
 
@@ -74,6 +74,7 @@ func TestInvalidConfigNamesTheVariable(t *testing.T) {
 		want string // the variable (or phrase) the error must name
 	}{
 		{"missing platform url", with(production(), "PLATFORM_DATABASE_URL", "-"), "PLATFORM_DATABASE_URL"},
+		{"relative files dir", with(production(), "FILES_DIR", "var/files"), "FILES_DIR must be an absolute path"},
 		{"platform url not postgres", with(production(), "PLATFORM_DATABASE_URL", "mysql://x:y@db/z"), "PLATFORM_DATABASE_URL must be a postgres"},
 		{"platform url without tls off-box", with(production(), "PLATFORM_DATABASE_URL",
 			"postgres://sf_platform:p@db.example.com:5432/x?sslmode=disable"), "PLATFORM_DATABASE_URL must set sslmode"},

@@ -388,13 +388,15 @@ CREATE TABLE unit_commands (                     -- cloud → unit commands, sen
 -- Unit messages ingest refused (schema / wrong did), kept raw so a fixed parser can replay them: a refused batch may
 -- hold TAP or SOS events, which are never lost (invariant 5). The unit gets its PUBACK, so this row is the only copy.
 -- 'pending_events': a valid batch holding TAP/SOS/TRIP_* events, parked whole (positions too) until M3.4 stores
--- events; M3.4 replays these rows.
+-- events; M3.4 replays these rows. 'before_allocation': a batch with a TAP/SOS recorded before the unit joined its
+-- current school (a previous school's journal, or a clock fault) — never handed to this school, kept for Previa staff.
 -- Platform-only (no tenant_id, no sf_app grant): the school is the unit's. Purged after position_retention_days (M3.7).
 CREATE TABLE unit_rejects (
     id            bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     unit_id       bigint  NOT NULL REFERENCES bus_units(id),
     channel       text    NOT NULL CHECK (channel IN ('telemetry','status','ack')),
-    reason        text    NOT NULL CHECK (reason IN ('invalid','did_mismatch','too_big','pending_events')),
+    reason        text    NOT NULL CHECK (reason IN ('invalid','did_mismatch','too_big','pending_events',
+                                                     'before_allocation')),
     location      text,                             -- JSON pointer of the refused value; never the value itself
     payload       bytea   NOT NULL,
     received_at   timestamptz NOT NULL,
@@ -488,6 +490,7 @@ CREATE TABLE rfid_cards (
 );
 CREATE UNIQUE INDEX rfid_cards_active_uid ON rfid_cards (tenant_id, uid) WHERE revoked_at IS NULL;
 CREATE UNIQUE INDEX rfid_cards_one_active ON rfid_cards (tenant_id, student_id) WHERE revoked_at IS NULL;
+CREATE INDEX rfid_cards_uid ON rfid_cards (tenant_id, uid, issued_at);   -- a replayed tap: the card valid at its time
 
 -- Roster version per bus (docs/13 §6 roster.ver). A unit's roster = active cards of active transport students on the
 -- routes of its vehicle. Every portal change to that set (card issued/revoked, student name/routes/status/transport,
@@ -603,9 +606,11 @@ CREATE TABLE files (                                -- photos and documents on l
     expires_at     timestamptz,                     -- boarding photos: now + photo_retention_days
     deleted_at     timestamptz,
     created_at     timestamptz NOT NULL DEFAULT now(),
+    source_key     text,                            -- unit photos: "<unit uid>:<seq>" of their TAP (idempotent resend)
     UNIQUE (tenant_id, id)
 );
 CREATE INDEX files_expiring ON files (expires_at) WHERE deleted_at IS NULL AND expires_at IS NOT NULL;
+CREATE UNIQUE INDEX files_source ON files (tenant_id, source_key) WHERE source_key IS NOT NULL;
 
 -- ═══════════════════════════════ Trips, attendance, positions ═══════════════════════════════
 
@@ -748,6 +753,34 @@ CREATE TABLE positions (
 ) PARTITION BY RANGE (at);
 CREATE INDEX positions_vehicle_at ON positions (tenant_id, vehicle_id, at);
 
+-- Every event a unit sends (docs/13 §3), stored once by ingest (source_key "<unit uid>:<seq>"): taps — including the
+-- duplicates and no-trip taps that make no boarding — SOS, trip boundaries, power and ignition. `result` is what the
+-- server made of a TAP. Holds card uids, so it is purged with the raw positions (M3.7, docs/05 §9). Written by
+-- ingest only; the school reads it.
+CREATE TABLE unit_events (
+    id             bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    tenant_id      bigint  NOT NULL REFERENCES tenants(id),
+    unit_id        bigint  NOT NULL,                -- the unit that sent it; no FK: bus_units rows move to other
+                                                    -- schools (invariant 4 allows only composite FKs), events stay
+    vehicle_id     bigint,                          -- null = recorded before the unit's install on its current bus
+    trip_id        bigint,
+    seq            bigint  NOT NULL,
+    kind           text    NOT NULL CHECK (kind ~ '^[A-Z_]{2,24}$'),     -- telemetry k (schema enum)
+    at             timestamptz NOT NULL,
+    lat            double precision,
+    lon            double precision,
+    d              jsonb   NOT NULL DEFAULT '{}',
+    result         text    CHECK (result IN ('board','alight','duplicate','unknown_card','no_trip','alert')),
+    source_key     text    NOT NULL,
+    received_at    timestamptz NOT NULL,
+    UNIQUE (tenant_id, id),
+    UNIQUE (tenant_id, source_key),
+    FOREIGN KEY (tenant_id, vehicle_id) REFERENCES vehicles (tenant_id, id),
+    FOREIGN KEY (tenant_id, trip_id)    REFERENCES trips (tenant_id, id)
+);
+CREATE INDEX unit_events_vehicle_at ON unit_events (tenant_id, vehicle_id, at);
+CREATE INDEX unit_events_at ON unit_events (at);                     -- retention purge
+
 CREATE TABLE vehicle_live (                        -- latest state per bus (written by ingest at most every 30 s)
     tenant_id      bigint  NOT NULL REFERENCES tenants(id),
     vehicle_id     bigint  NOT NULL,
@@ -788,13 +821,15 @@ CREATE TABLE alerts (
     resolved_by      bigint,
     resolved_at      timestamptz,
     resolution       text,
+    photo_file_id    bigint,                         -- unknown_card: the unit's photo of the tap
     UNIQUE (tenant_id, id),
     UNIQUE (tenant_id, source_key),
     FOREIGN KEY (tenant_id, vehicle_id)      REFERENCES vehicles (tenant_id, id),
     FOREIGN KEY (tenant_id, trip_id)         REFERENCES trips (tenant_id, id),
     FOREIGN KEY (tenant_id, student_id)      REFERENCES students (tenant_id, id),
     FOREIGN KEY (tenant_id, acknowledged_by) REFERENCES users (tenant_id, id),
-    FOREIGN KEY (tenant_id, resolved_by)     REFERENCES users (tenant_id, id)
+    FOREIGN KEY (tenant_id, resolved_by)     REFERENCES users (tenant_id, id),
+    FOREIGN KEY (tenant_id, photo_file_id)   REFERENCES files (tenant_id, id)
 );
 CREATE INDEX alerts_open ON alerts (tenant_id, at DESC) WHERE status <> 'resolved';
 
@@ -967,7 +1002,7 @@ GRANT SELECT, INSERT, UPDATE ON
     vehicle_rosters, holidays, guardians, student_guardians, sessions, otp_challenges, push_tokens, files, trips, trip_stops,
     inspections, boardings, absences, alerts, incidents, notifications, announcements, requests
     TO sf_app;
-GRANT SELECT ON tenants, subscriptions, platform_invoices, positions, vehicle_live TO sf_app;
+GRANT SELECT ON tenants, subscriptions, platform_invoices, positions, vehicle_live, unit_events TO sf_app;
 -- bus_units: column grant, never secret_hash (the MQTT secret's argon2id hash is read by ingest only).
 GRANT SELECT (id, uid, hw_rev, imei, iccid, fw_version, fw_channel, tenant_id, vehicle_id, status,
               installed_at, last_seen_at, last_status, created_at) ON bus_units TO sf_app;

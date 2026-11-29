@@ -158,13 +158,13 @@ and its host tests, Expo app config.
   `OnDisconnect` via `ingest.Presence`, skipped on take-over, shutdown, or if the unit was heard after it.)
   - [x] via `/device-protocol`: `did` + topics take `SB-[0-9A-F]{6}` and `photo/{seq}` (schema, examples, docs/13 §7
     exception). No firmware codec or simulator exists yet: M3.3 / M3.6 must use `SB-` uppercase ids from the start
-  - [ ] M3.4: valid `evs` of other kinds are acknowledged but **not stored** yet. Since M3.3 a valid batch holding a
+  - [x] M3.4: valid `evs` of other kinds are acknowledged but **not stored** yet. Since M3.3 a valid batch holding a
     TAP/SOS/SOS_CLEAR/TRIP_* event is parked whole in `unit_rejects` (reason `pending_events`, positions included,
     ≤ 200/unit/h) — M3.4 must store events **and** replay those rows (and older `invalid` TAP rows) with `replayed_at`,
     through the same bounds as live ingest (allocated_at/installed_at) and partition handling, so no tap is lost
     (invariant 5). A lost PUBACK parks a batch twice: the replay must be idempotent (`source_key` / positions key).
     Positions of parked batches reach the live map only on replay (accepted for M3.3)
-  - [ ] M3.4: photos are acknowledged and discarded today; store the file before the PUBACK
+  - [x] M3.4: photos are acknowledged and discarded today; store the file before the PUBACK
   - [ ] M3.7: purge `unit_rejects` (all reasons, `pending_events` included: they hold positions and card uids) with
     the position retention (invariant 6); also when a unit leaves its school
     (stock/reallocation): the table has no tenant_id (platform-only), so the unit's rows would otherwise follow it
@@ -191,7 +191,36 @@ and its host tests, Expo app config.
   - [ ] M3.5: build `config.v1` from `protocol.Config` (validate before publishing; names cut to 15 chars, ≤ 128 cards)
   - [ ] M3.6: the simulator sends exactly what `testdata/examples/telemetry.v1.tap.json` / `.sos.json` show
   - [ ] M4.2: firmware reads `routes[].geo` (the codec's filter skips it today)
-- [ ] M3.4 TAP handling: server-side direction, boarding + photo file + notifications in one tx; unknown card alert **[opus] [review]**
+- [x] M3.4 TAP handling: server-side direction, boarding + photo file + notifications in one tx; unknown card alert **[opus] [review]**
+  (`internal/ingest/events*.go`, `queries/platform/taps.sql`, migration 00018: `unit_events` (every event once per
+  `<uid>:<seq>`, school SELECT only), `files.source_key`, `alerts.photo_file_id`, `rfid_cards_uid`. One tx per
+  batch's events: TAP → board/alight/duplicate by the server (`MinRideS` 90 s after a board or an alight) + one
+  `boarded`/`alighted` push per linked guardian, or `unknown_card` alert; SOS → critical alert. Photos (JPEG ≤ 60 KB)
+  written under `FILES_DIR` + `files` before the PUBACK, attached to the tap whichever comes first. Parked
+  `pending_events` / `invalid` telemetry rows replayed at ingest start.)
+  - [ ] M4.2: taps stored as `no_trip` (no trip on the bus at their time — driver forgot to start, or the unit's
+    TRIP_START isn't processed yet) make no boarding and no parent notice. When a trip starts (any source), re-run
+    that bus's `no_trip` taps of the day that fall inside the trip through the same tap logic
+  - [ ] M4.2: unit `TRIP_START`/`TRIP_END` are stored only; until M4.2 starts the server trip from them, taps on a
+    trip started only at the unit are `no_trip` (the re-check above picks them up)
+  - [ ] M4.5: SOS raises the alert only; staff pushes, siren, repeat until ack; SOS_CLEAR resolves nothing yet
+  - [ ] M5.2: manual marks take the same per-student lock (`LockStudentTaps`, key space 1) and the same
+    board/alight/duplicate rule as taps
+  - [ ] M6.3: `boardings.unit_id` and `trips.unit_id` reference `bus_units (tenant_id, id)`: a unit with boardings
+    or trips can't be moved to another school (FK error on the tenant change). Decide before allocation changes ship:
+    drop those FKs like `unit_events.unit_id` (invariant 4 forbids a non-composite one), or keep a per-school unit
+    record (human decision)
+  - [ ] M3.6: simulator scenario for the tap path (board, duplicate, alight, unknown card + photo, SOS) checking
+    boardings, notices and alerts
+  - [ ] M3.7: purge `unit_events` with the raw positions (they hold card uids) and expired photo files (row + file);
+    photos whose TAP never came are purged the same way
+  - [ ] Review follow-ups (minor): taps of one batch take per-student advisory locks in batch order — two batches
+    with students A,B / B,A can deadlock (Postgres aborts one, no PUBACK, the unit resends); sort by student if seen.
+    A late-replayed older tap is decided only against boardings before it. ~7 queries per tap: cache the trip per
+    batch if bursts hurt. Photo↔tap attach relies on the per-unit mutex (one ingest process; revisit if ingest is
+    ever scaled out). `unit_rejects` `before_allocation` rows are written again on a resend (purged by M3.7)
+  - [ ] Replayed batches stamp no trip on their positions (they are old; the bus's current trip would be wrong) —
+    the trip-path builder (M4.2) should take trip times, not the stamp
 - [ ] M3.5 Config publisher (retained): roster + routes + tap settings per unit when data changes; commands queue (`unit_commands`)
   - also publish every allocated/installed unit's config **when ingest starts**: the broker's retained store is in
     memory, so after a restart or deploy a unit that connects would otherwise get no roster until its school's data
