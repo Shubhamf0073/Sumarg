@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"log/slog"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -25,6 +26,9 @@ const (
 	maxFutureSkew  = 5 * time.Minute  // a fix this far ahead of the server is a clock fault, not a position
 	maxStatusBytes = 8 << 10          // status is ~400 bytes; bus_units.last_status is not a dumping ground
 	rejectsPerHour = 60               // per unit; beyond it the PUBACK is withheld, so the unit's journal keeps them
+	// per unit: batches parked for their school events (each tap is sent at once, in bursts at a stop; ~120 taps a
+	// day per bus, ≤ ~60 in a trip's busiest hour)
+	parkedPerHour = 200
 )
 
 // Reject reasons (unit_rejects.reason).
@@ -32,6 +36,9 @@ const (
 	rejectInvalid     = "invalid"
 	rejectDIDMismatch = "did_mismatch"
 	rejectTooBig      = "too_big"
+	// A valid batch holding a school event (protocol.SchoolKinds): ingest stores events only from M3.4, which replays
+	// these rows. Parked whole, positions too, so the replay sees the batch as the unit sent it.
+	rejectPendingEvents = "pending_events"
 )
 
 // errRejectCapped withholds the PUBACK for a unit that is sending refused messages faster than rejectsPerHour: they
@@ -116,6 +123,7 @@ type Pipeline struct {
 	stats   pipeStats
 	live    liveMap
 	rejects *ratelimit.Limiter // per unit uid
+	parked  *ratelimit.Limiter // per unit uid, for rejectPendingEvents
 
 	mu         sync.Mutex
 	nextEnsure time.Time            // when tick next runs ensure_position_partitions; zero = now
@@ -151,6 +159,8 @@ type pipeStats struct {
 	beforeAlloc     atomic.Int64 // fixes from before the unit's current allocation (a previous school's journal)
 	tooBig          atomic.Int64 // status over maxStatusBytes (kept in unit_rejects)
 	capped          atomic.Int64 // refused messages over rejectsPerHour (no PUBACK)
+	parked          atomic.Int64 // valid batches with school events, kept in unit_rejects until M3.4
+	parkedCapped    atomic.Int64 // such batches over parkedPerHour (no PUBACK)
 
 	mu        sync.Mutex
 	lastWhere string // the last refused message: uid, channel, JSON pointer (never values)
@@ -162,8 +172,9 @@ func NewPipeline(store PipelineStore, clk clock.Clock, log *slog.Logger) *Pipeli
 		log = slog.Default()
 	}
 	return &Pipeline{store: store, clock: clk, log: log, rejects: ratelimit.New(clk, rejectsPerHour, time.Hour),
-		live:  liveMap{m: map[vehicleKey]live.Notice{}, dirty: map[vehicleKey]struct{}{}},
-		units: map[int64]*unitState{}, trips: map[vehicleKey]cachedTrip{}, seen: map[int64]UnitSeen{}}
+		parked: ratelimit.New(clk, parkedPerHour, time.Hour),
+		live:   liveMap{m: map[vehicleKey]live.Notice{}, dirty: map[vehicleKey]struct{}{}},
+		units:  map[int64]*unitState{}, trips: map[vehicleKey]cachedTrip{}, seen: map[int64]UnitSeen{}}
 }
 
 // Handle is ingest.Sink.
@@ -196,6 +207,19 @@ type recordIn struct {
 type telemetryIn struct {
 	DID  string     `json:"did"`
 	Recs []recordIn `json:"recs"`
+	Evs  []struct {
+		K string `json:"k"`
+	} `json:"evs"`
+}
+
+// schoolEvents reports whether the batch holds an event ingest can't store yet (M3.4).
+func (b telemetryIn) schoolEvents() bool {
+	for _, e := range b.Evs {
+		if slices.Contains(protocol.SchoolKinds, e.K) {
+			return true
+		}
+	}
+	return false
 }
 
 func (p *Pipeline) telemetry(ctx context.Context, m Message) error {
@@ -208,6 +232,9 @@ func (p *Pipeline) telemetry(ctx context.Context, m Message) error {
 	}
 	if b.DID != m.Unit.UID {
 		return p.refuse(ctx, m, rejectDIDMismatch, &p.stats.didMismatch, "/did")
+	}
+	if b.schoolEvents() {
+		return p.park(ctx, m)
 	}
 	fixes := p.fixes(b.Recs, m.Received)
 
@@ -443,6 +470,25 @@ func (p *Pipeline) refuse(ctx context.Context, m Message, reason string, c *atom
 	return nil
 }
 
+// park keeps a valid batch holding school events in unit_rejects and acknowledges it (M3.4 replays it); over
+// parkedPerHour or on a database error it is not acknowledged and stays in the unit's journal. Not counted against
+// rejectsPerHour: these are good messages.
+func (p *Pipeline) park(ctx context.Context, m Message) error {
+	p.heard(m.Unit, m.Received)
+	// The token is spent before the write (ratelimit has no refund): during a database outage resends use up the
+	// hour's tokens and parking resumes when they refill — delayed, not lost (no PUBACK, the journal keeps them).
+	if !p.parked.Allow(m.Unit.UID) {
+		p.stats.parkedCapped.Add(1)
+		return errRejectCapped
+	}
+	if err := p.store.SaveReject(ctx, Reject{Unit: m.Unit, Channel: m.Channel, Reason: rejectPendingEvents,
+		Payload: m.Payload, Received: m.Received}); err != nil {
+		return err
+	}
+	p.stats.parked.Add(1)
+	return nil
+}
+
 // Run ensures the position partitions at once and then every hour (sooner after a failure or a held batch), and
 // writes the live map's changed buses to vehicle_live and the units heard to bus_units.last_seen_at every 30 s, and
 // once more on shutdown.
@@ -539,6 +585,7 @@ func (p *Pipeline) logStats() {
 		{"invalid", &p.stats.invalid}, {"did_mismatch", &p.stats.didMismatch}, {"future_fix", &p.stats.future},
 		{"no_partition_old", &p.stats.noPartition}, {"no_partition_held", &p.stats.noPartitionHeld}, {"unit_moved", &p.stats.unitMoved}, {"status_too_big", &p.stats.tooBig},
 		{"rejects_capped", &p.stats.capped}, {"before_allocation", &p.stats.beforeAlloc},
+		{"parked_events", &p.stats.parked}, {"parked_capped", &p.stats.parkedCapped},
 	} {
 		if n := c.v.Swap(0); n != 0 {
 			attrs = append(attrs, slog.Int64(c.name, n))

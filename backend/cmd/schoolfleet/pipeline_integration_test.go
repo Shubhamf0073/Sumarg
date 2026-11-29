@@ -198,7 +198,7 @@ func TestIngestPipelineTwoSchools(t *testing.T) {
 		t.Fatalf("offline notice = %+v", off)
 	}
 
-	// A refused batch (TAP is not in the v1 enum until M3.3) is kept raw, not lost.
+	// A refused batch (a TAP without its details) is kept raw, not lost.
 	tap := []byte(fmt.Sprintf(`{"v":1,"did":%q,"fw":"0.1.0","recs":[],"evs":[{"s":9,"t":%d,"k":"TAP"}]}`,
 		unitA.UID, now.Unix()))
 	handle(unitA, ingest.ChanTelemetry, tap)
@@ -208,6 +208,15 @@ func TestIngestPipelineTwoSchools(t *testing.T) {
 	e.q(t, `SELECT reason FROM unit_rejects WHERE unit_id = $1`, &reason, unitA.ID)
 	if string(kept) != string(tap) || reason != "invalid" {
 		t.Fatalf("unit_rejects: %q %s", reason, kept)
+	}
+	// A valid TAP from school B's unit is parked whole until M3.4 stores events (the CHECK takes the reason).
+	tapB := []byte(fmt.Sprintf(`{"v":1,"did":%q,"fw":"0.1.0","recs":[],"evs":[{"s":9,"t":%d,"k":"TAP",`+
+		`"d":{"uid":"04A1B2C3D4E5F6","r":"B"}}]}`, unitB.UID, now.Unix()))
+	handle(unitB, ingest.ChanTelemetry, tapB)
+	e.q(t, `SELECT payload FROM unit_rejects WHERE unit_id = $1`, &kept, unitB.ID)
+	e.q(t, `SELECT reason FROM unit_rejects WHERE unit_id = $1`, &reason, unitB.ID)
+	if string(kept) != string(tapB) || reason != "pending_events" {
+		t.Fatalf("unit_rejects (B): %q %s", reason, kept)
 	}
 
 	// Flush: one vehicle_live row per bus; A's shows its newest fix and offline.

@@ -33,7 +33,10 @@ last stop with no taps (from-school).
 2. Board/Alight: beep + "Name ✓"/"Bye Name"; capture request (if `tap.photo`); TAP event with `r` and `ph`.
 3. Duplicate: short beep, event `r:"D"` (no photo). Unknown: long beep + red LED, event `r:"U"` with photo (who used
    an unknown card?). No trip: event `r:"N"`, no photo.
-4. Roster capacity 128 (`MAX_ROSTER`); roster version in status. Unit reboot mid-trip: ledger restarts empty; the
+4. Events and config go through `src/logic/codec.h` (TAP/SOS/SOS_CLEAR/TRIP_* writers; roster, tap, school speed
+   and running trip read from the retained config via ArduinoJson in a fixed `Arena` — 128 cards fit in 48 KB, use
+   PSRAM). Decode into a scratch `UnitConfig`, run `Roster::load`, swap only if both succeed.
+5. Roster capacity 128 (`MAX_ROSTER`); roster version in status. Unit reboot mid-trip: ledger restarts empty; the
    server corrects board/alight from history (docs/13 §3).
 
 ## 6. Photos

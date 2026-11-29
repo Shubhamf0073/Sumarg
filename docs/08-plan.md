@@ -158,11 +158,15 @@ and its host tests, Expo app config.
   `OnDisconnect` via `ingest.Presence`, skipped on take-over, shutdown, or if the unit was heard after it.)
   - [x] via `/device-protocol`: `did` + topics take `SB-[0-9A-F]{6}` and `photo/{seq}` (schema, examples, docs/13 §7
     exception). No firmware codec or simulator exists yet: M3.3 / M3.6 must use `SB-` uppercase ids from the start
-  - [ ] M3.3/M3.4: valid `evs` are acknowledged but **not stored** yet (TAP/SOS are refused by the v1 enum, so they
-    land in `unit_rejects`). Widening the `k` enum must ship **with** event handling in ingest, and replay the
-    `unit_rejects` rows (`replayed_at`) so earlier taps aren't lost (invariant 5)
+  - [ ] M3.4: valid `evs` of other kinds are acknowledged but **not stored** yet. Since M3.3 a valid batch holding a
+    TAP/SOS/SOS_CLEAR/TRIP_* event is parked whole in `unit_rejects` (reason `pending_events`, positions included,
+    ≤ 200/unit/h) — M3.4 must store events **and** replay those rows (and older `invalid` TAP rows) with `replayed_at`,
+    through the same bounds as live ingest (allocated_at/installed_at) and partition handling, so no tap is lost
+    (invariant 5). A lost PUBACK parks a batch twice: the replay must be idempotent (`source_key` / positions key).
+    Positions of parked batches reach the live map only on replay (accepted for M3.3)
   - [ ] M3.4: photos are acknowledged and discarded today; store the file before the PUBACK
-  - [ ] M3.7: purge `unit_rejects` with the position retention (invariant 6); also when a unit leaves its school
+  - [ ] M3.7: purge `unit_rejects` (all reasons, `pending_events` included: they hold positions and card uids) with
+    the position retention (invariant 6); also when a unit leaves its school
     (stock/reallocation): the table has no tenant_id (platform-only), so the unit's rows would otherwise follow it
   - [x] partitions: ingest runs `ensure_position_partitions(7)` at start and hourly (a minute after a failure); a fix
     from the last 48 h with no partition withholds the PUBACK instead of being skipped. M3.7 still adds the dropping
@@ -179,7 +183,14 @@ and its host tests, Expo app config.
   - [ ] M3.7 offline detector: the ingest live map starts empty, so after a restart a unit that disconnects before
     its first fix leaves `vehicle_live.online` true until the detector runs
   - [ ] M4.1: the api's `LISTEN sf_live` map (warm start from `vehicle_live`); ingest only sends
-- [ ] M3.3 Protocol additions (TAP, SOS, TRIP_*, photo topic, roster/trip config) via `/device-protocol` **[review]**
+- [x] M3.3 Protocol additions (TAP, SOS, TRIP_*, photo topic, roster/trip config) via `/device-protocol` **[review]**
+  (v1 additive: event kinds TAP/SOS/SOS_CLEAR/TRIP_START/TRIP_END with per-kind `d`; config `school`, `routes`,
+  `roster`, `tap`, retained `trip`; commands TRIP_START/TRIP_END/SOS_CLEAR; status `rdr`, `cam`, `roster`, `trip`.
+  Go types + examples; firmware `src/logic/codec.h` writes the events and reads roster/tap/trip, host-tested against
+  the examples. Ingest parks school-event batches (migration 00017 `pending_events`).)
+  - [ ] M3.5: build `config.v1` from `protocol.Config` (validate before publishing; names cut to 15 chars, ≤ 128 cards)
+  - [ ] M3.6: the simulator sends exactly what `testdata/examples/telemetry.v1.tap.json` / `.sos.json` show
+  - [ ] M4.2: firmware reads `routes[].geo` (the codec's filter skips it today)
 - [ ] M3.4 TAP handling: server-side direction, boarding + photo file + notifications in one tx; unknown card alert **[opus] [review]**
 - [ ] M3.5 Config publisher (retained): roster + routes + tap settings per unit when data changes; commands queue (`unit_commands`)
   - also publish every allocated/installed unit's config **when ingest starts**: the broker's retained store is in

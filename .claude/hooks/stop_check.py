@@ -89,7 +89,8 @@ logic = [f for f in files if f.startswith("firmware/src/logic/") and f.endswith(
 if logic and tool("g++"):
     cpps = [str(root / f) for f in files if f.startswith("firmware/src/logic/") and f.endswith(".cpp")] or \
            [str(p) for p in (root / "firmware/src/logic").glob("*.cpp")]
-    res = run([tool("g++"), "-std=c++17", "-Wall", "-Wextra", "-Werror", "-DUNIT_TEST", "-fsyntax-only", *cpps], root)
+    res = run([tool("g++"), "-std=c++17", "-Wall", "-Wextra", "-Werror", "-DUNIT_TEST", "-fsyntax-only",
+               "-I" + str(root / "firmware/.pio/libdeps/native/ArduinoJson/src"), *cpps], root)  # pio test fetches it
     if res.returncode != 0:
         out += (res.stdout + res.stderr).strip().splitlines()
 

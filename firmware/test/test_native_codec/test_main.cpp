@@ -1,0 +1,257 @@
+// Host tests for the protocol codec (docs/13 §3, §6): the events the unit writes match the backend's examples, and
+// the config the server builds decodes. Run: pio test -e native
+#include <unity.h>
+
+#include <cstdio>
+#include <cstring>
+#include <string>
+
+#include "../../include/build_config.h"
+#include "../../src/logic/codec.h"
+
+using namespace sf;
+
+#ifndef PROTOCOL_EXAMPLES
+#error "PROTOCOL_EXAMPLES must point at backend/platform/protocol/testdata/examples (platformio.ini)"
+#endif
+
+alignas(std::max_align_t) static unsigned char g_arena[48 * 1024];
+static Arena arena(g_arena, sizeof g_arena);
+
+static std::string read_example(const char* name) {
+    std::string path = std::string(PROTOCOL_EXAMPLES) + "/" + name;
+    std::FILE* f = std::fopen(path.c_str(), "rb");
+    if (f == nullptr) TEST_FAIL_MESSAGE(path.c_str());
+    std::string s;
+    char buf[1024];
+    for (std::size_t n; (n = std::fread(buf, 1, sizeof buf, f)) > 0;) s.append(buf, n);
+    std::fclose(f);
+    return s;
+}
+
+// Re-serialises JSON through ArduinoJson so number formatting (23.040210 vs 23.04021) and spacing don't matter;
+// key order does, and the encoders follow the schema's order.
+static std::string canon(ArduinoJson::JsonVariantConst v) {
+    std::string out;
+    ArduinoJson::serializeJson(v, out);
+    return out;
+}
+
+static std::string canon_text(const char* json) {
+    ArduinoJson::JsonDocument doc;
+    TEST_ASSERT_TRUE(ArduinoJson::deserializeJson(doc, json) == ArduinoJson::DeserializationError::Ok);
+    return canon(doc.as<ArduinoJson::JsonVariantConst>());
+}
+
+// Asserts that the encoded event equals evs[i] of an example batch.
+static void assert_event(const char* example, std::size_t i, const char* encoded) {
+    std::string src = read_example(example);
+    ArduinoJson::JsonDocument doc;
+    TEST_ASSERT_TRUE(ArduinoJson::deserializeJson(doc, src) == ArduinoJson::DeserializationError::Ok);
+    TEST_ASSERT_EQUAL_STRING(canon(doc["evs"][i]).c_str(), canon_text(encoded).c_str());
+}
+
+static Uid uid_of(const char* hex) {
+    Uid u;
+    TEST_ASSERT_TRUE(uid_from_hex(hex, u));
+    return u;
+}
+
+void setUp() {}
+void tearDown() {}
+
+static void test_uid_hex() {
+    const char* ok[] = {"0A1B2C3D", "04A1B2C3D4E5F6", "04A1B2C3D4E5F6A7B8C9"};
+    for (const char* h : ok) {
+        Uid u = uid_of(h);
+        char out[21];
+        TEST_ASSERT_TRUE(uid_to_hex(u, out, sizeof out));
+        TEST_ASSERT_EQUAL_STRING(h, out);
+    }
+    Uid u;
+    const char* bad[] = {"0a1b2c3d", "0A1B2C3", "0A1B2C3D4E", "0A1B2C3G", ""};
+    for (const char* h : bad) TEST_ASSERT_FALSE(uid_from_hex(h, u));
+    char small[8];
+    TEST_ASSERT_FALSE(uid_to_hex(uid_of("0A1B2C3D"), small, sizeof small));   // needs 9
+}
+
+static void test_events_match_tap_example() {
+    char buf[256];
+    const EventFix stop{true, 23.040210, 72.510330};
+    TEST_ASSERT_GREATER_THAN(0, encode_trip(buf, sizeof buf, true, 500, 1764390000, EventFix{true, 23.0311, 72.5024},
+                                            123, TripBy::Command));
+    assert_event("telemetry.v1.tap.json", 0, buf);
+    TEST_ASSERT_GREATER_THAN(0, encode_tap(buf, sizeof buf, 502, 1764390110, stop, uid_of("04A1B2C3D4E5F6"),
+                                           TapResult::Board, 123, true));
+    assert_event("telemetry.v1.tap.json", 1, buf);
+    TEST_ASSERT_GREATER_THAN(0, encode_tap(buf, sizeof buf, 503, 1764390112, stop, uid_of("04A1B2C3D4E5F6"),
+                                           TapResult::Duplicate, 123, false));
+    assert_event("telemetry.v1.tap.json", 2, buf);
+    TEST_ASSERT_GREATER_THAN(0, encode_tap(buf, sizeof buf, 504, 1764390125, stop, uid_of("0BADCAFE"),
+                                           TapResult::Unknown, 123, true));
+    assert_event("telemetry.v1.tap.json", 3, buf);
+    TEST_ASSERT_GREATER_THAN(0, encode_trip(buf, sizeof buf, false, 505, 1764393600, EventFix{}, 123, TripBy::Button));
+    assert_event("telemetry.v1.tap.json", 4, buf);
+}
+
+static void test_events_match_sos_example() {
+    char buf[256];
+    TEST_ASSERT_GREATER_THAN(0, encode_sos(buf, sizeof buf, 610, 1764390300, EventFix{true, 23.041, 72.512}, "btn1"));
+    assert_event("telemetry.v1.sos.json", 0, buf);
+    TEST_ASSERT_GREATER_THAN(0, encode_sos_clear(buf, sizeof buf, 611, 1764390420, EventFix{}, "key"));
+    assert_event("telemetry.v1.sos.json", 1, buf);
+    TEST_ASSERT_GREATER_THAN(0, encode_tap(buf, sizeof buf, 612, 1764390500, EventFix{}, uid_of("0A1B2C3D"),
+                                           TapResult::NoTrip, 0, false));
+    assert_event("telemetry.v1.sos.json", 2, buf);
+    TEST_ASSERT_GREATER_THAN(0, encode_sos(buf, sizeof buf, 1, 1764390300, EventFix{}, nullptr));
+    TEST_ASSERT_EQUAL_STRING("{\"s\":1,\"t\":1764390300,\"k\":\"SOS\"}", buf);
+}
+
+static void test_encoders_refuse() {
+    char buf[256];
+    Uid none;   // len 0
+    TEST_ASSERT_EQUAL_INT(-1, encode_tap(buf, sizeof buf, 1, 1, EventFix{}, none, TapResult::Board, 1, false));
+    TEST_ASSERT_EQUAL_INT(-1, encode_trip(buf, sizeof buf, true, 1, 1, EventFix{}, 0, TripBy::Button));
+    TEST_ASSERT_EQUAL_INT(-1, encode_sos(buf, sizeof buf, 1, 1, EventFix{}, "btn\"1"));   // would need escaping
+    TEST_ASSERT_EQUAL_INT(-1, encode_sos(buf, sizeof buf, 1, 1, EventFix{}, "abcdefghijklmnopq"));   // > 16
+    TEST_ASSERT_EQUAL_INT(-1, encode_sos(buf, sizeof buf, 1, 1, EventFix{true, 91, 0}, "btn1"));
+    // Too small a buffer: -1, never a truncated event.
+    char small[40];
+    TEST_ASSERT_EQUAL_INT(-1, encode_tap(small, sizeof small, 502, 1764390110, EventFix{true, 23.04, 72.51},
+                                         uid_of("04A1B2C3D4E5F6"), TapResult::Board, 123, true));
+}
+
+static UnitConfig<MAX_ROSTER> g_cfg;
+
+static ConfigError decode(const std::string& json) { return decode_config(json.data(), json.size(), arena, g_cfg); }
+
+static void test_decode_bus_config() {
+    TEST_ASSERT_EQUAL_INT(static_cast<int>(ConfigError::Ok), static_cast<int>(decode(read_example("config.v1.bus.json"))));
+    TEST_ASSERT_EQUAL_UINT32(18, g_cfg.cfg_ver);
+    TEST_ASSERT_TRUE(g_cfg.has_roster);
+    TEST_ASSERT_EQUAL_UINT32(17, g_cfg.roster_ver);
+    TEST_ASSERT_EQUAL_UINT(2, g_cfg.card_count);
+    TEST_ASSERT_EQUAL_STRING("Aarav", g_cfg.cards[0].short_name);
+    TEST_ASSERT_EQUAL_UINT32(5, g_cfg.tap.ledger.dedupe_s);
+    TEST_ASSERT_EQUAL_UINT32(90, g_cfg.tap.ledger.min_ride_s);
+    TEST_ASSERT_TRUE(g_cfg.tap.photo);
+    TEST_ASSERT_EQUAL_UINT8(12, g_cfg.tap.jpeg_q);
+    TEST_ASSERT_TRUE(g_cfg.tap.frame == Frame::VGA);
+    TEST_ASSERT_EQUAL_INT32(40, g_cfg.speed_kmh);
+    TEST_ASSERT_EQUAL_UINT32(123, g_cfg.trip_id);
+    TEST_ASSERT_EQUAL_UINT32(9, g_cfg.trip_route);
+    // The cards load into the roster the ledger uses.
+    static Roster<MAX_ROSTER> roster;
+    TEST_ASSERT_TRUE(roster.load(g_cfg.cards.data(), g_cfg.card_count));
+    int i = roster.find(uid_of("0A1B2C3D"));
+    TEST_ASSERT_TRUE(i >= 0);
+    TEST_ASSERT_EQUAL_STRING("Diya", roster.at(static_cast<std::size_t>(i)).short_name);
+}
+
+static void test_decode_fleet_config_keeps_defaults() {
+    TEST_ASSERT_EQUAL_INT(static_cast<int>(ConfigError::Ok),
+                          static_cast<int>(decode(read_example("config.v1.default.json"))));
+    TEST_ASSERT_EQUAL_UINT32(13, g_cfg.cfg_ver);
+    TEST_ASSERT_FALSE(g_cfg.has_roster);   // keep the unit's roster
+    TEST_ASSERT_EQUAL_UINT32(0, g_cfg.trip_id);
+    TEST_ASSERT_EQUAL_UINT32(LedgerConfig{}.dedupe_s, g_cfg.tap.ledger.dedupe_s);
+    TEST_ASSERT_EQUAL_INT32(-1, g_cfg.speed_kmh);
+}
+
+static std::string with_roster(const std::string& cards) {
+    return "{\"v\":1,\"cfgVer\":2,\"tk\":\"acme\",\"report\":{\"movingS\":10,\"idleS\":60,\"offS\":600},"
+           "\"roster\":{\"ver\":3,\"cards\":[" + cards + "]}}";
+}
+
+static void test_decode_full_roster_fits() {
+    std::string cards;
+    for (int i = 0; i < MAX_ROSTER; ++i) {
+        char c[40];
+        std::snprintf(c, sizeof c, "%s[\"%014X\",\"Abcdefghijklmno\"]", i ? "," : "", i + 1);
+        cards += c;
+    }
+    TEST_ASSERT_EQUAL_INT(static_cast<int>(ConfigError::Ok), static_cast<int>(decode(with_roster(cards))));
+    TEST_ASSERT_EQUAL_UINT(MAX_ROSTER, g_cfg.card_count);
+    TEST_ASSERT_TRUE(arena.used() < sizeof g_arena);
+    TEST_ASSERT_EQUAL_INT(static_cast<int>(ConfigError::TooManyCards),
+                          static_cast<int>(decode(with_roster(cards + ",[\"0A1B2C3D\",\"X\"]"))));
+}
+
+static void test_decode_refuses() {
+    struct Case {
+        const char* json;
+        ConfigError want;
+    } cases[] = {
+        {"nope", ConfigError::Json},
+        {"{\"v\":2,\"cfgVer\":1}", ConfigError::Missing},
+        {"{\"v\":1}", ConfigError::Missing},
+        {"{\"v\":1,\"cfgVer\":1,\"roster\":{\"ver\":1,\"cards\":[[\"0a1b2c3d\",\"A\"]]}}", ConfigError::BadValue},
+        {"{\"v\":1,\"cfgVer\":1,\"roster\":{\"ver\":1,\"cards\":[[\"0A1B2C3D\",\"\"]]}}", ConfigError::BadValue},
+        {"{\"v\":1,\"cfgVer\":1,\"roster\":{\"ver\":1,\"cards\":[[\"0A1B2C3D\"]]}}", ConfigError::BadValue},
+        {"{\"v\":1,\"cfgVer\":1,\"roster\":{\"cards\":[]}}", ConfigError::BadValue},
+        {"{\"v\":1,\"cfgVer\":1,\"tap\":{\"dedupeS\":0}}", ConfigError::BadValue},
+        {"{\"v\":1,\"cfgVer\":1,\"tap\":{\"frame\":\"UXGA\"}}", ConfigError::BadValue},
+        {"{\"v\":1,\"cfgVer\":1,\"tap\":{\"photo\":1}}", ConfigError::BadValue},
+        {"{\"v\":1,\"cfgVer\":1,\"trip\":{\"id\":5}}", ConfigError::BadValue},
+        {"{\"v\":1,\"cfgVer\":1,\"trip\":{\"id\":0,\"route\":1}}", ConfigError::BadValue},
+        {"{\"v\":1,\"cfgVer\":1,\"school\":{\"speedKmh\":500}}", ConfigError::BadValue},
+    };
+    for (const Case& c : cases) {
+        TEST_ASSERT_EQUAL_INT_MESSAGE(static_cast<int>(c.want), static_cast<int>(decode(c.json)), c.json);
+    }
+    // An arena too small for the document fails cleanly.
+    alignas(std::max_align_t) static unsigned char tiny[256];
+    Arena small(tiny, sizeof tiny);
+    std::string bus = read_example("config.v1.bus.json");
+    TEST_ASSERT_EQUAL_INT(static_cast<int>(ConfigError::Json),
+                          static_cast<int>(decode_config(bus.data(), bus.size(), small, g_cfg)));
+}
+
+static void test_duplicate_cards_refused_by_roster() {
+    TEST_ASSERT_EQUAL_INT(static_cast<int>(ConfigError::Ok),
+                          static_cast<int>(decode(with_roster("[\"0A1B2C3D\",\"A\"],[\"0A1B2C3D\",\"B\"]"))));
+    static Roster<MAX_ROSTER> roster;
+    TEST_ASSERT_FALSE(roster.load(g_cfg.cards.data(), g_cfg.card_count));
+}
+
+static void test_names_cut_on_utf8_boundary() {
+    char dst[kMaxNameBytes + 1];
+    TEST_ASSERT_TRUE(copy_name("Aarav", dst));
+    TEST_ASSERT_EQUAL_STRING("Aarav", dst);
+    TEST_ASSERT_TRUE(copy_name("Abcdefghijklmnopqrst", dst));
+    TEST_ASSERT_EQUAL_STRING("Abcdefghijklmno", dst);
+    TEST_ASSERT_TRUE(copy_name("Abcdefghijklmn\xC3\xA9", dst));   // é would straddle byte 15
+    TEST_ASSERT_EQUAL_STRING("Abcdefghijklmn", dst);
+    TEST_ASSERT_TRUE(copy_name("\xE0\xA4\x86\xE0\xA4\xB0\xE0\xA4\xB5\xE0\xA4\xB5\xE0\xA4\xB5\xE0\xA4\xB5", dst));
+    TEST_ASSERT_EQUAL_UINT(15, std::strlen(dst));                  // five 3-byte Devanagari characters
+    TEST_ASSERT_FALSE(copy_name("", dst));
+}
+
+static void test_arena_reallocate() {
+    alignas(std::max_align_t) static unsigned char buf[256];
+    Arena a(buf, sizeof buf);
+    auto* p = static_cast<char*>(a.allocate(8));
+    std::memcpy(p, "abcdefg", 8);
+    TEST_ASSERT_EQUAL_PTR(p, a.reallocate(p, 40));   // newest block grows in place
+    auto* q = static_cast<char*>(a.allocate(8));
+    auto* p2 = static_cast<char*>(a.reallocate(p, 64));
+    TEST_ASSERT_TRUE(p2 != p && p2 != q);
+    TEST_ASSERT_EQUAL_STRING("abcdefg", p2);
+    TEST_ASSERT_NULL(a.allocate(1024));
+}
+
+int main() {
+    UNITY_BEGIN();
+    RUN_TEST(test_uid_hex);
+    RUN_TEST(test_events_match_tap_example);
+    RUN_TEST(test_events_match_sos_example);
+    RUN_TEST(test_encoders_refuse);
+    RUN_TEST(test_decode_bus_config);
+    RUN_TEST(test_decode_fleet_config_keeps_defaults);
+    RUN_TEST(test_decode_full_roster_fits);
+    RUN_TEST(test_decode_refuses);
+    RUN_TEST(test_duplicate_cards_refused_by_roster);
+    RUN_TEST(test_names_cut_on_utf8_boundary);
+    RUN_TEST(test_arena_reallocate);
+    return UNITY_END();
+}

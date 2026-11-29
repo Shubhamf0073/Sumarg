@@ -194,7 +194,12 @@
             "GPS_LOST",
             "GPS_FIX",
             "BOOT",
-            "SD_ERROR"
+            "SD_ERROR",
+            "TAP",
+            "SOS",
+            "SOS_CLEAR",
+            "TRIP_START",
+            "TRIP_END"
           ]
         },
         "la": {
@@ -304,8 +309,196 @@
               }
             }
           }
+        },
+        {
+          "if": {
+            "properties": {
+              "k": {
+                "const": "TAP"
+              }
+            },
+            "required": [
+              "k"
+            ]
+          },
+          "then": {
+            "required": [
+              "d"
+            ],
+            "properties": {
+              "d": {
+                "type": "object",
+                "required": [
+                  "uid",
+                  "r"
+                ],
+                "properties": {
+                  "uid": {
+                    "$ref": "#/$defs/cardUid"
+                  },
+                  "r": {
+                    "enum": [
+                      "B",
+                      "A",
+                      "D",
+                      "U",
+                      "N"
+                    ],
+                    "description": "unit's decision: Board/Alight/Duplicate/Unknown card/No trip (a hint; the server decides)"
+                  },
+                  "trip": {
+                    "$ref": "#/$defs/tripId"
+                  },
+                  "ph": {
+                    "enum": [
+                      0,
+                      1
+                    ],
+                    "description": "1 = a JPEG follows on photo/{s}"
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "k": {
+                "const": "SOS"
+              }
+            },
+            "required": [
+              "k"
+            ]
+          },
+          "then": {
+            "properties": {
+              "d": {
+                "type": "object",
+                "properties": {
+                  "src": {
+                    "type": "string",
+                    "maxLength": 16,
+                    "description": "which button, e.g. btn1 (not an enum: an SOS is never refused over it)"
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "k": {
+                "const": "SOS_CLEAR"
+              }
+            },
+            "required": [
+              "k"
+            ]
+          },
+          "then": {
+            "properties": {
+              "d": {
+                "type": "object",
+                "properties": {
+                  "by": {
+                    "type": "string",
+                    "maxLength": 16,
+                    "description": "key = key switch at the unit, cmd = SOS_CLEAR command"
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "k": {
+                "const": "TRIP_START"
+              }
+            },
+            "required": [
+              "k"
+            ]
+          },
+          "then": {
+            "required": [
+              "d"
+            ],
+            "properties": {
+              "d": {
+                "type": "object",
+                "required": [
+                  "trip"
+                ],
+                "properties": {
+                  "trip": {
+                    "$ref": "#/$defs/tripId"
+                  },
+                  "by": {
+                    "enum": [
+                      "btn",
+                      "cmd",
+                      "geo"
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "k": {
+                "const": "TRIP_END"
+              }
+            },
+            "required": [
+              "k"
+            ]
+          },
+          "then": {
+            "required": [
+              "d"
+            ],
+            "properties": {
+              "d": {
+                "type": "object",
+                "required": [
+                  "trip"
+                ],
+                "properties": {
+                  "trip": {
+                    "$ref": "#/$defs/tripId"
+                  },
+                  "by": {
+                    "enum": [
+                      "btn",
+                      "cmd",
+                      "geo"
+                    ]
+                  }
+                }
+              }
+            }
+          }
         }
       ]
+    },
+    "cardUid": {
+      "type": "string",
+      "pattern": "^([0-9A-F]{8}|[0-9A-F]{14}|[0-9A-F]{20})$",
+      "description": "card UID, uppercase hex of 4, 7 or 10 bytes"
+    },
+    "tripId": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 2147483647,
+      "description": "server trip id (config.trip / TRIP_START command)"
     }
   }
 }

@@ -3,6 +3,7 @@ package protocol
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -191,6 +192,18 @@ func TestTypes_CoverSchemaProperties(t *testing.T) {
 		{"config.broker", reflect.TypeOf(ConfigBroker{}), schemaProps(t, "config.v1.json", "properties", "broker")},
 		{"command", reflect.TypeOf(Command{}), schemaProps(t, "command.v1.json")},
 		{"dump detail", reflect.TypeOf(DumpDetail{}), schemaProps(t, "telemetry.v1.json", "$defs", "event", "allOf", 0, "then", "properties", "d")},
+		{"tap detail", reflect.TypeOf(TapDetail{}), eventDetailProps(t, KindTap)},
+		{"sos detail", reflect.TypeOf(SOSDetail{}), eventDetailProps(t, KindSOS)},
+		{"sos clear detail", reflect.TypeOf(SOSClearDetail{}), eventDetailProps(t, KindSOSClear)},
+		{"trip start detail", reflect.TypeOf(TripDetail{}), eventDetailProps(t, KindTripStart)},
+		{"trip end detail", reflect.TypeOf(TripDetail{}), eventDetailProps(t, KindTripEnd)},
+		{"status.roster", reflect.TypeOf(StatusRoster{}), schemaProps(t, "status.v1.json", "properties", "roster")},
+		{"status.rdr", reflect.TypeOf(StatusOK{}), schemaProps(t, "status.v1.json", "properties", "rdr")},
+		{"config.school", reflect.TypeOf(ConfigSchool{}), schemaProps(t, "config.v1.json", "properties", "school")},
+		{"config.route", reflect.TypeOf(ConfigRoute{}), schemaProps(t, "config.v1.json", "properties", "routes", "items")},
+		{"config.roster", reflect.TypeOf(ConfigRoster{}), schemaProps(t, "config.v1.json", "properties", "roster")},
+		{"config.tap", reflect.TypeOf(ConfigTap{}), schemaProps(t, "config.v1.json", "properties", "tap")},
+		{"config.trip", reflect.TypeOf(ConfigTrip{}), schemaProps(t, "config.v1.json", "properties", "trip")},
 	}
 	for _, c := range checks {
 		tags := jsonTags(c.typ)
@@ -276,5 +289,200 @@ func TestValidate_DumpDetailTypes(t *testing.T) {
 		if err := Validate("telemetry", msg); err == nil {
 			t.Errorf("%s must be rejected", name)
 		}
+	}
+}
+
+// eventDetailProps is the properties of event.d in the allOf branch for kind.
+func eventDetailProps(t *testing.T, kind string) []string {
+	t.Helper()
+	b, err := schemaFS.ReadFile("schemas/telemetry.v1.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var s struct {
+		Defs struct {
+			Event struct {
+				AllOf []struct {
+					If struct {
+						Properties struct {
+							K struct {
+								Const string `json:"const"`
+							} `json:"k"`
+						} `json:"properties"`
+					} `json:"if"`
+				} `json:"allOf"`
+			} `json:"event"`
+		} `json:"$defs"`
+	}
+	if err := json.Unmarshal(b, &s); err != nil {
+		t.Fatal(err)
+	}
+	for i, br := range s.Defs.Event.AllOf {
+		if br.If.Properties.K.Const == kind {
+			return schemaProps(t, "telemetry.v1.json", "$defs", "event", "allOf", i, "then", "properties", "d")
+		}
+	}
+	t.Fatalf("no allOf branch for %s", kind)
+	return nil
+}
+
+func TestSchoolKinds_InSchemaEnum(t *testing.T) {
+	var s struct {
+		Defs struct {
+			Event struct {
+				Properties struct {
+					K struct {
+						Enum []string `json:"enum"`
+					} `json:"k"`
+				} `json:"properties"`
+			} `json:"event"`
+		} `json:"$defs"`
+	}
+	b, _ := schemaFS.ReadFile("schemas/telemetry.v1.json")
+	if err := json.Unmarshal(b, &s); err != nil {
+		t.Fatal(err)
+	}
+	enum := map[string]bool{}
+	for _, k := range s.Defs.Event.Properties.K.Enum {
+		enum[k] = true
+	}
+	for _, k := range SchoolKinds {
+		if !enum[k] {
+			t.Errorf("%s is not in the telemetry k enum", k)
+		}
+	}
+}
+
+// mutate applies f to an example and reports whether the result validates.
+func mutate(t *testing.T, kind, name string, f func(m map[string]any)) error {
+	t.Helper()
+	m := readExample(t, name)
+	f(m)
+	b, err := json.Marshal(m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return Validate(kind, b)
+}
+
+func evD(m map[string]any, i int) map[string]any {
+	return m["evs"].([]any)[i].(map[string]any)["d"].(map[string]any)
+}
+
+func TestValidate_SchoolEvents(t *testing.T) {
+	cases := []struct {
+		name string
+		file string
+		f    func(m map[string]any)
+		ok   bool
+	}{
+		{"tap lowercase uid", "telemetry.v1.tap.json", func(m map[string]any) { evD(m, 1)["uid"] = "04a1b2c3d4e5f6" }, false},
+		{"tap 5-byte uid", "telemetry.v1.tap.json", func(m map[string]any) { evD(m, 1)["uid"] = "04A1B2C3D4" }, false},
+		{"tap 10-byte uid", "telemetry.v1.tap.json", func(m map[string]any) { evD(m, 1)["uid"] = "04A1B2C3D4E5F6A7B8C9" }, true},
+		{"tap unknown result", "telemetry.v1.tap.json", func(m map[string]any) { evD(m, 1)["r"] = "X" }, false},
+		{"tap without uid", "telemetry.v1.tap.json", func(m map[string]any) { delete(evD(m, 1), "uid") }, false},
+		{"tap without d", "telemetry.v1.tap.json", func(m map[string]any) {
+			delete(m["evs"].([]any)[1].(map[string]any), "d")
+		}, false},
+		{"tap trip 0", "telemetry.v1.tap.json", func(m map[string]any) { evD(m, 1)["trip"] = 0 }, false},
+		{"tap ph 2", "telemetry.v1.tap.json", func(m map[string]any) { evD(m, 1)["ph"] = 2 }, false},
+		{"tap extra field", "telemetry.v1.tap.json", func(m map[string]any) { evD(m, 1)["zz"] = 1 }, true},
+		{"trip start without trip", "telemetry.v1.tap.json", func(m map[string]any) { delete(evD(m, 0), "trip") }, false},
+		{"trip end by unknown", "telemetry.v1.tap.json", func(m map[string]any) { evD(m, 4)["by"] = "app" }, false},
+		{"sos other button", "telemetry.v1.sos.json", func(m map[string]any) { evD(m, 0)["src"] = "btn3" }, true},
+		{"sos without d", "telemetry.v1.sos.json", func(m map[string]any) {
+			delete(m["evs"].([]any)[0].(map[string]any), "d")
+		}, true},
+		{"unknown kind", "telemetry.v1.sos.json", func(m map[string]any) {
+			m["evs"].([]any)[0].(map[string]any)["k"] = "PANIC"
+		}, false},
+	}
+	for _, c := range cases {
+		err := mutate(t, "telemetry", c.file, c.f)
+		if (err == nil) != c.ok {
+			t.Errorf("%s: ok=%v, got %v", c.name, c.ok, err)
+		}
+	}
+}
+
+func TestValidate_SchoolConfig(t *testing.T) {
+	cards := func(n int) []any {
+		out := make([]any, n)
+		for i := range out {
+			out[i] = []any{fmt.Sprintf("%08X", i), "Ana"}
+		}
+		return out
+	}
+	cases := []struct {
+		name string
+		f    func(m map[string]any)
+		ok   bool
+	}{
+		{"129 cards", func(m map[string]any) { m["roster"].(map[string]any)["cards"] = cards(129) }, false},
+		{"128 cards", func(m map[string]any) { m["roster"].(map[string]any)["cards"] = cards(128) }, true},
+		{"name over 15", func(m map[string]any) {
+			m["roster"].(map[string]any)["cards"] = []any{[]any{"0A1B2C3D", "Abcdefghijklmnop"}}
+		}, false},
+		{"empty name", func(m map[string]any) { m["roster"].(map[string]any)["cards"] = []any{[]any{"0A1B2C3D", ""}} }, false},
+		{"card without name", func(m map[string]any) { m["roster"].(map[string]any)["cards"] = []any{[]any{"0A1B2C3D"}} }, false},
+		{"roster without ver", func(m map[string]any) { delete(m["roster"].(map[string]any), "ver") }, false},
+		{"trip without route", func(m map[string]any) { delete(m["trip"].(map[string]any), "route") }, false},
+		{"no trip", func(m map[string]any) { delete(m, "trip") }, true},
+		{"route start 24:00", func(m map[string]any) {
+			m["routes"].([]any)[0].(map[string]any)["start"] = "24:00"
+		}, false},
+		{"stop radius 5 m", func(m map[string]any) {
+			m["routes"].([]any)[0].(map[string]any)["geo"] = []any{[]any{23.0, 72.5, 5}}
+		}, false},
+		{"frame UXGA", func(m map[string]any) { m["tap"].(map[string]any)["frame"] = "UXGA" }, false},
+	}
+	for _, c := range cases {
+		err := mutate(t, "config", "config.v1.bus.json", c.f)
+		if (err == nil) != c.ok {
+			t.Errorf("%s: ok=%v, got %v", c.name, c.ok, err)
+		}
+	}
+}
+
+func TestValidate_SchoolCommands(t *testing.T) {
+	if err := mutate(t, "command", "command.v1.trip-start.json", func(m map[string]any) {
+		delete(m["p"].(map[string]any), "route")
+	}); err == nil {
+		t.Error("TRIP_START without route must be refused")
+	}
+	if err := mutate(t, "command", "command.v1.trip-end.json", func(m map[string]any) { delete(m, "p") }); err == nil {
+		t.Error("TRIP_END without p must be refused")
+	}
+}
+
+func TestSchoolTypes_Decode(t *testing.T) {
+	b, _ := os.ReadFile(filepath.Join(examplesDir(t), "telemetry.v1.tap.json")) // #nosec G304 -- test fixture path
+	var tel Telemetry
+	if err := json.Unmarshal(b, &tel); err != nil {
+		t.Fatal(err)
+	}
+	var tap TapDetail
+	if err := json.Unmarshal(tel.Evs[1].D, &tap); err != nil {
+		t.Fatal(err)
+	}
+	if tel.Evs[1].K != KindTap || tap.UID != "04A1B2C3D4E5F6" || tap.R != TapBoard || *tap.Trip != 123 || *tap.Ph != 1 {
+		t.Errorf("tap = %+v", tap)
+	}
+	b, _ = os.ReadFile(filepath.Join(examplesDir(t), "config.v1.bus.json")) // #nosec G304 -- test fixture path
+	var c Config
+	if err := json.Unmarshal(b, &c); err != nil {
+		t.Fatal(err)
+	}
+	if c.Roster == nil || len(c.Roster.Cards) != 2 || c.Roster.Cards[1] != [2]string{"0A1B2C3D", "Diya"} ||
+		c.Trip == nil || c.Trip.ID != 123 || len(c.Routes) != 1 || c.Routes[0].Geo[1][2] != 120 {
+		t.Errorf("config = %+v", c)
+	}
+	// Built configs validate (M3.5 marshals Config).
+	out, err := json.Marshal(c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := Validate("config", out); err != nil {
+		t.Errorf("marshalled config: %v", err)
 	}
 }

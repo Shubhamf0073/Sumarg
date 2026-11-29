@@ -58,26 +58,87 @@ type DumpDetail struct {
 	Fx      [][5]float64 `json:"fx,omitempty"`
 }
 
+// Sumarg event kinds (Event.K) and their details.
+const (
+	KindTap       = "TAP"
+	KindSOS       = "SOS"
+	KindSOSClear  = "SOS_CLEAR"
+	KindTripStart = "TRIP_START"
+	KindTripEnd   = "TRIP_END"
+)
+
+// SchoolKinds are the event kinds ingest must store (taps, SOS, trip boundaries); a batch holding one is never
+// acknowledged without storing it (invariant 5).
+var SchoolKinds = []string{KindTap, KindSOS, KindSOSClear, KindTripStart, KindTripEnd}
+
+// TAP results (TapDetail.R): the unit's decision, a hint — the server decides board/alight.
+const (
+	TapBoard     = "B"
+	TapAlight    = "A"
+	TapDuplicate = "D"
+	TapUnknown   = "U"
+	TapNoTrip    = "N"
+)
+
+// TapDetail is Event.D for k = "TAP". Ph = 1: a JPEG follows on photo/{Event.S}.
+type TapDetail struct {
+	UID  string `json:"uid"`
+	R    string `json:"r"`
+	Trip *int64 `json:"trip,omitempty"`
+	Ph   *int   `json:"ph,omitempty"`
+}
+
+// SOSDetail is Event.D for k = "SOS".
+type SOSDetail struct {
+	Src string `json:"src,omitempty"`
+}
+
+// SOSClearDetail is Event.D for k = "SOS_CLEAR".
+type SOSClearDetail struct {
+	By string `json:"by,omitempty"`
+}
+
+// TripDetail is Event.D for k = "TRIP_START" / "TRIP_END".
+type TripDetail struct {
+	Trip int64  `json:"trip"`
+	By   string `json:"by,omitempty"`
+}
+
 // Status is the retained birth/health/LWT message (status.v1.json).
 type Status struct {
-	V      int        `json:"v"`
-	Online bool       `json:"online"`
-	DID    string     `json:"did,omitempty"`
-	FW     string     `json:"fw,omitempty"`
-	HW     string     `json:"hw,omitempty"`
-	IMEI   string     `json:"imei,omitempty"`
-	ICCID  string     `json:"iccid,omitempty"`
-	CfgVer *int       `json:"cfgVer,omitempty"`
-	Boot   *int64     `json:"boot,omitempty"`
-	Reset  string     `json:"reset,omitempty"`
-	CSQ    *int       `json:"csq,omitempty"`
-	Op     string     `json:"op,omitempty"`
-	RAT    string     `json:"rat,omitempty"`
-	SD     *StatusSD  `json:"sd,omitempty"`
-	GPS    *StatusGPS `json:"gps,omitempty"`
-	VB     *int       `json:"vb,omitempty"`
-	VI     *int       `json:"vi,omitempty"`
-	DIP    string     `json:"dip,omitempty"`
+	V      int           `json:"v"`
+	Online bool          `json:"online"`
+	DID    string        `json:"did,omitempty"`
+	FW     string        `json:"fw,omitempty"`
+	HW     string        `json:"hw,omitempty"`
+	IMEI   string        `json:"imei,omitempty"`
+	ICCID  string        `json:"iccid,omitempty"`
+	CfgVer *int          `json:"cfgVer,omitempty"`
+	Boot   *int64        `json:"boot,omitempty"`
+	Reset  string        `json:"reset,omitempty"`
+	CSQ    *int          `json:"csq,omitempty"`
+	Op     string        `json:"op,omitempty"`
+	RAT    string        `json:"rat,omitempty"`
+	SD     *StatusSD     `json:"sd,omitempty"`
+	GPS    *StatusGPS    `json:"gps,omitempty"`
+	VB     *int          `json:"vb,omitempty"`
+	VI     *int          `json:"vi,omitempty"`
+	DIP    string        `json:"dip,omitempty"`
+	Rdr    *StatusOK     `json:"rdr,omitempty"`
+	Cam    *StatusOK     `json:"cam,omitempty"`
+	Roster *StatusRoster `json:"roster,omitempty"`
+	Trip   *int64        `json:"trip,omitempty"`
+}
+
+// StatusOK is Status.Rdr / Status.Cam: a peripheral's health.
+type StatusOK struct {
+	OK bool `json:"ok"`
+}
+
+// StatusRoster is Status.Roster: the roster version the unit holds and its card count.
+type StatusRoster struct {
+	Ver int `json:"ver"`
+	N   int `json:"n"`
 }
 
 // StatusSD is Status.SD.
@@ -119,6 +180,53 @@ type Config struct {
 	FW     json.RawMessage `json:"fw,omitempty"`
 	Dump   *ConfigDump     `json:"dump,omitempty"`
 	Broker *ConfigBroker   `json:"broker,omitempty"`
+	School *ConfigSchool   `json:"school,omitempty"`
+	Routes []ConfigRoute   `json:"routes,omitempty"`
+	Roster *ConfigRoster   `json:"roster,omitempty"`
+	Tap    *ConfigTap      `json:"tap,omitempty"`
+	Trip   *ConfigTrip     `json:"trip,omitempty"`
+}
+
+// ConfigSchool is Config.School.
+type ConfigSchool struct {
+	TZ       string `json:"tz,omitempty"`
+	SpeedKmh *int   `json:"speedKmh,omitempty"`
+}
+
+// ConfigRoute is one of Config.Routes. Geo holds the stops in order as [la, lo, radius m].
+type ConfigRoute struct {
+	ID    int64        `json:"id"`
+	Code  string       `json:"code,omitempty"`
+	Dir   string       `json:"dir,omitempty"`
+	Start string       `json:"start,omitempty"`
+	Geo   [][3]float64 `json:"geo,omitempty"`
+}
+
+// MaxRosterCards is config.roster.cards' maxItems (the unit's MAX_ROSTER, docs/14 §5).
+const MaxRosterCards = 128
+
+// MaxRosterNameLen is the longest first name the schema accepts; the unit keeps at most this many bytes.
+const MaxRosterNameLen = 15
+
+// ConfigRoster is Config.Roster: card uid + first name only (docs/07 §3), each card as [uid, name].
+type ConfigRoster struct {
+	Ver   int64       `json:"ver"`
+	Cards [][2]string `json:"cards"`
+}
+
+// ConfigTap is Config.Tap.
+type ConfigTap struct {
+	DedupeS  *int   `json:"dedupeS,omitempty"`
+	MinRideS *int   `json:"minRideS,omitempty"`
+	Photo    *bool  `json:"photo,omitempty"`
+	JpegQ    *int   `json:"jpegQ,omitempty"`
+	Frame    string `json:"frame,omitempty"`
+}
+
+// ConfigTrip is Config.Trip: the trip running now (absent = none).
+type ConfigTrip struct {
+	ID    int64 `json:"id"`
+	Route int64 `json:"route"`
 }
 
 // ConfigDump is Config.Dump. FixHz defaults to DefaultDumpFixHz when absent.
@@ -133,6 +241,19 @@ const DefaultDumpFixHz = 2
 type ConfigBroker struct {
 	Host string `json:"host"`
 	Port int    `json:"port"`
+}
+
+// Sumarg command types (Command.Type) and their payloads.
+const (
+	CmdTripStart = "TRIP_START"
+	CmdTripEnd   = "TRIP_END"
+	CmdSOSClear  = "SOS_CLEAR"
+)
+
+// TripStartParams is Command.P for TRIP_START (both required); TRIP_END carries only Trip.
+type TripStartParams struct {
+	Trip  int64 `json:"trip"`
+	Route int64 `json:"route"`
 }
 
 // Command is a one-shot cloud -> device command (command.v1.json).

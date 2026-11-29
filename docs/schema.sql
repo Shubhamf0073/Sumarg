@@ -387,12 +387,14 @@ CREATE TABLE unit_commands (                     -- cloud → unit commands, sen
 
 -- Unit messages ingest refused (schema / wrong did), kept raw so a fixed parser can replay them: a refused batch may
 -- hold TAP or SOS events, which are never lost (invariant 5). The unit gets its PUBACK, so this row is the only copy.
+-- 'pending_events': a valid batch holding TAP/SOS/TRIP_* events, parked whole (positions too) until M3.4 stores
+-- events; M3.4 replays these rows.
 -- Platform-only (no tenant_id, no sf_app grant): the school is the unit's. Purged after position_retention_days (M3.7).
 CREATE TABLE unit_rejects (
     id            bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     unit_id       bigint  NOT NULL REFERENCES bus_units(id),
     channel       text    NOT NULL CHECK (channel IN ('telemetry','status','ack')),
-    reason        text    NOT NULL CHECK (reason IN ('invalid','did_mismatch','too_big')),
+    reason        text    NOT NULL CHECK (reason IN ('invalid','did_mismatch','too_big','pending_events')),
     location      text,                             -- JSON pointer of the refused value; never the value itself
     payload       bytea   NOT NULL,
     received_at   timestamptz NOT NULL,

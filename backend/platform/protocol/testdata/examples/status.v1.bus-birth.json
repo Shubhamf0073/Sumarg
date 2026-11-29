@@ -1,3 +1,4 @@
 { "v": 1, "online": true, "did": "SB-1A2B3C", "fw": "0.1.0", "hw": "sb-r1", "imei": "869951012345678", "iccid": "89914509001234567890",
   "cfgVer": 18, "boot": 1764390000, "reset": "POWERON", "csq": 20, "op": "40445", "rat": "LTE",
-  "sd": { "ok": true, "freeMb": 7300, "backlog": 0 }, "gps": { "fix": 3, "sats": 11 }, "vb": 8100, "vi": 25300 }
+  "sd": { "ok": true, "freeMb": 7300, "backlog": 0 }, "gps": { "fix": 3, "sats": 11 }, "vb": 8100, "vi": 25300,
+  "rdr": { "ok": true }, "cam": { "ok": true }, "roster": { "ver": 17, "n": 2 }, "trip": 123 }

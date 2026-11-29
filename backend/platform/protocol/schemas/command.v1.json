@@ -7,7 +7,7 @@
   "properties": {
     "v": { "const": 1 },
     "id": { "type": "string", "maxLength": 40 },
-    "type": { "enum": ["REBOOT", "PING", "BUZZER_TEST", "REQUEST_STATUS", "SET_SEQ_FLOOR", "RESEND", "CAPTURE", "OTA", "FACTORY_RESET"] },
+    "type": { "enum": ["REBOOT", "PING", "BUZZER_TEST", "REQUEST_STATUS", "SET_SEQ_FLOOR", "RESEND", "CAPTURE", "OTA", "FACTORY_RESET", "TRIP_START", "TRIP_END", "SOS_CLEAR"] },
     "exp": { "type": "integer" },
     "p": { "type": "object" }
   },
@@ -18,6 +18,12 @@
     { "if": { "properties": { "type": { "const": "CAPTURE" } } },
       "then": { "required": ["p"], "properties": { "p": { "required": ["what"], "properties": { "what": { "enum": ["weight", "fuel", "imu_rest"] }, "n": { "type": "integer", "minimum": 1, "maximum": 2000 } } } } } },
     { "if": { "properties": { "type": { "const": "FACTORY_RESET" } } },
-      "then": { "required": ["p"], "properties": { "p": { "required": ["confirm"] } } } }
+      "then": { "required": ["p"], "properties": { "p": { "required": ["confirm"] } } } },
+    { "if": { "properties": { "type": { "const": "TRIP_START" } } },
+      "then": { "required": ["p"], "properties": { "p": { "required": ["trip", "route"],
+        "properties": { "trip": { "type": "integer", "minimum": 1, "maximum": 2147483647 }, "route": { "type": "integer", "minimum": 1, "maximum": 2147483647 } } } } } },
+    { "if": { "properties": { "type": { "const": "TRIP_END" } } },
+      "then": { "required": ["p"], "properties": { "p": { "required": ["trip"],
+        "properties": { "trip": { "type": "integer", "minimum": 1, "maximum": 2147483647 } } } } } }
   ]
 }

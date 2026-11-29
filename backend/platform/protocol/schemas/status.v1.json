@@ -22,7 +22,12 @@
     "gps": { "type": "object", "properties": { "fix": { "type": "integer" }, "sats": { "type": "integer" } } },
     "vb": { "type": "integer" },
     "vi": { "type": "integer" },
-    "dip": { "type": "string", "pattern": "^[01]{2}$" }
+    "dip": { "type": "string", "pattern": "^[01]{2}$" },
+    "rdr": { "type": "object", "description": "RFID reader health", "properties": { "ok": { "type": "boolean" } } },
+    "cam": { "type": "object", "description": "camera health", "properties": { "ok": { "type": "boolean" } } },
+    "roster": { "type": "object", "description": "roster the unit holds: config.roster.ver and card count",
+      "properties": { "ver": { "type": "integer", "minimum": 0 }, "n": { "type": "integer", "minimum": 0, "maximum": 128 } } },
+    "trip": { "type": "integer", "minimum": 1, "description": "trip the unit is running; absent = none" }
   },
   "if": { "properties": { "online": { "const": true } } },
   "then": { "required": ["did", "fw", "hw", "cfgVer"] }

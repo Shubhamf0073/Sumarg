@@ -1,0 +1,108 @@
+// Protocol v1 codec for the Sumarg additions (docs/13 §3, §6): writes the TAP / SOS / SOS_CLEAR / TRIP_* telemetry
+// events and reads the roster, tap settings, school and running trip from the retained config. Keys exactly as
+// backend/platform/protocol/schemas; the host tests check the output against testdata/examples.
+// Pure C++17, no heap: events are written with snprintf into the caller's buffer, the config is parsed by
+// ArduinoJson into a caller-owned Arena (fixed capacity, docs/14 §10).
+#pragma once
+#include <cstddef>
+#include <cstdint>
+
+#include <ArduinoJson.h>
+
+#include "boarding.h"
+
+namespace sf {
+
+// Bump allocator over a caller-owned buffer, for ArduinoJson. reset() between documents; never touches the heap.
+class Arena : public ArduinoJson::Allocator {
+public:
+    Arena(void* buf, std::size_t cap) : buf_(static_cast<unsigned char*>(buf)), cap_(cap) {}
+    void reset() { used_ = 0; last_ = nullptr; }
+    std::size_t used() const { return used_; }
+
+    void* allocate(std::size_t size) override;
+    void deallocate(void*) override {}
+    void* reallocate(void* ptr, std::size_t new_size) override;
+
+private:
+    unsigned char* buf_;
+    std::size_t cap_;
+    std::size_t used_ = 0;
+    unsigned char* last_ = nullptr;   // last block handed out (grows in place)
+};
+
+// Card UID as the protocol writes it: uppercase hex of 4, 7 or 10 bytes. out needs 2*len+1 bytes (21 for any).
+bool uid_to_hex(const Uid& uid, char* out, std::size_t n);
+// Strict: uppercase hex only, 8/14/20 digits.
+bool uid_from_hex(const char* hex, Uid& out);
+
+// Position attached to an event (absent without a fix).
+struct EventFix {
+    bool valid = false;
+    double la = 0;
+    double lo = 0;
+};
+
+// Each encoder writes one telemetry event object ({"s","t","k",["la","lo"],"d"}) and returns its length, or -1 if
+// it does not fit in n bytes or an argument is out of the schema's range. trip 0 = none.
+int encode_tap(char* buf, std::size_t n, std::uint32_t seq, std::uint32_t t, const EventFix& fix, const Uid& uid,
+               TapResult r, std::uint32_t trip, bool photo);
+// src: which button (≤ 16 chars of [a-z0-9_]), or nullptr to leave d out.
+int encode_sos(char* buf, std::size_t n, std::uint32_t seq, std::uint32_t t, const EventFix& fix, const char* src);
+// by: "key" or "cmd" (≤ 16 chars of [a-z0-9_]), or nullptr.
+int encode_sos_clear(char* buf, std::size_t n, std::uint32_t seq, std::uint32_t t, const EventFix& fix,
+                     const char* by);
+enum class TripBy : std::uint8_t { None, Button, Command, Geofence };
+// start = TRIP_START, else TRIP_END. trip must be ≥ 1.
+int encode_trip(char* buf, std::size_t n, bool start, std::uint32_t seq, std::uint32_t t, const EventFix& fix,
+                std::uint32_t trip, TripBy by);
+
+// The result letter TAP.d.r carries for r.
+char tap_result_code(TapResult r);
+
+constexpr std::size_t kMaxNameBytes = sizeof(RosterEntry::short_name) - 1;   // 15 = config.roster name maxLength
+
+enum class Frame : std::uint8_t { VGA, QVGA };
+
+struct TapSettings {
+    LedgerConfig ledger;   // dedupeS, minRideS
+    bool photo = true;
+    std::uint8_t jpeg_q = 12;
+    Frame frame = Frame::VGA;
+};
+
+// What the unit takes from config.v1 for taps and trips. Absent blocks keep these defaults; has_roster says whether
+// the config carried a roster (absent = keep the one the unit has).
+template <std::size_t N>
+struct UnitConfig {
+    std::uint32_t cfg_ver = 0;
+    bool has_roster = false;
+    std::uint32_t roster_ver = 0;
+    std::array<RosterEntry, N> cards{};
+    std::size_t card_count = 0;
+    TapSettings tap;
+    std::int32_t speed_kmh = -1;   // school.speedKmh; -1 = absent
+    std::uint32_t trip_id = 0;     // config.trip; 0 = no trip running
+    std::uint32_t trip_route = 0;
+};
+
+enum class ConfigError : std::uint8_t {
+    Ok,
+    Json,          // not JSON, or the arena is too small
+    Missing,       // v / cfgVer absent or not v1
+    BadValue,      // a value outside the schema (uid, ranges, frame, trip)
+    TooManyCards,  // more cards than this unit holds
+};
+
+// Parses json into out (only the keys above; everything else is skipped by a filter, so routes and Previa Fleet
+// blocks don't use arena). On error out is left partly written: decode into a scratch copy and swap on Ok. Duplicate
+// uids are caught by Roster::load, which the caller runs on out.cards.
+template <std::size_t N>
+ConfigError decode_config(const char* json, std::size_t len, Arena& arena, UnitConfig<N>& out);
+
+// Copies name into dst (kMaxNameBytes + NUL), cut on a UTF-8 boundary. Returns false for an empty name.
+bool copy_name(const char* name, char (&dst)[kMaxNameBytes + 1]);
+
+}  // namespace sf
+
+#include "codec_impl.h"

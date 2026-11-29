@@ -106,7 +106,10 @@ sim: ## Device simulator: virtual buses over MQTT (SCENARIO=morning-route by def
 fw-test: ## Firmware logic tests on the host (PlatformIO native env; falls back to g++ if pio is missing)
 	@if command -v pio >/dev/null 2>&1; then cd firmware && pio test -e native; \
 	else echo "pio not found: compile-checking firmware/src/logic with g++"; \
-	  g++ -std=c++17 -Wall -Wextra -Werror -DUNIT_TEST -fsyntax-only firmware/src/logic/*.cpp; fi
+	  test -d firmware/.pio/libdeps/native/ArduinoJson/src || \
+	    { echo "ArduinoJson not fetched: run 'pio test -e native' once (or 'pio pkg install -e native')"; exit 1; }; \
+	  g++ -std=c++17 -Wall -Wextra -Werror -DUNIT_TEST -fsyntax-only \
+	    -Ifirmware/.pio/libdeps/native/ArduinoJson/src firmware/src/logic/*.cpp; fi
 
 fw-build: ## Build both firmware targets (needs board_pins.h filled for that HW_REV)
 	cd firmware && pio run -e sb_proto -e sb_r1

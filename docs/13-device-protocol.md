@@ -34,43 +34,58 @@ Same envelope as Previa Fleet: `{"v":1,"did","fw","bt","recs":[…],"evs":[…]}
 sa,hp,ig,mv,vi,vb,cq` (mining-only keys `w,fu,dm,tl` are simply absent). Batching: 6 records, or 60 s while moving,
 or at once on a priority event.
 
-Sumarg event kinds (`k`, added to the schema enum before the first SB unit ships — additive, so v1 stays):
+Sumarg event kinds (`k`, in the schema enum since M3.3 — additive, so v1 stays; examples
+`telemetry.v1.tap.json`, `telemetry.v1.sos.json`):
 
 | `k` | `d` | Meaning |
 |---|---|---|
-| `TAP` | `{"uid":"04A1B2C3D4E5F6","r":"B"\|"A"\|"D"\|"U"\|"N","trip":123,"ph":1}` | card tap; `r` = unit decision Board/Alight/Duplicate/Unknown/No-trip; `ph`=1 → a photo follows on `photo/{s}` |
-| `SOS` | `{"src":"btn1"\|"btn2"}` | SOS button pressed (latched until cleared) |
-| `SOS_CLEAR` | `{"by":"key"\|"cmd"}` | cleared at the unit (key switch) or by command |
-| `TRIP_START` / `TRIP_END` | `{"trip":123,"by":"btn"\|"cmd"\|"geo"}` | trip boundaries seen by the unit |
+| `TAP` | **required** `{"uid":"04A1B2C3D4E5F6","r":"B"\|"A"\|"D"\|"U"\|"N","trip":123,"ph":1}` | card tap; `uid` uppercase hex of 4/7/10 bytes; `r` = unit decision Board/Alight/Duplicate/Unknown card/No trip; `trip` absent with `N`; `ph`=1 → a photo follows on `photo/{s}` |
+| `SOS` | `{"src":"btn1"}` (optional) | SOS button pressed (latched until cleared). `src` is free text ≤ 16, not an enum: an SOS is never refused over it |
+| `SOS_CLEAR` | `{"by":"key"\|"cmd"}` (optional) | cleared at the unit (key switch) or by command |
+| `TRIP_START` / `TRIP_END` | **required** `{"trip":123,"by":"btn"\|"cmd"\|"geo"}` | trip boundaries seen by the unit (`by` optional) |
 | `IGN_ON`, `IGN_OFF`, `POWER_CUT`, `POWER_RESTORE`, `TAMPER`, `GPS_LOST`, `GPS_FIX`, `BOOT`, `SD_ERROR`, `OVERSPEED_LOCAL` | as Previa Fleet | |
 
 The server is authoritative: it recomputes board/alight from the trip's boarding history and may disagree with `r`
-(e.g. the unit rebooted mid-trip). `D`/`N` taps are stored as events, not boardings.
+(e.g. the unit rebooted mid-trip). `D`/`N` taps are stored as events, not boardings. An unknown card is a `TAP`
+with `r:"U"` (there is no separate event kind).
+
+Until M3.4 stores events, ingest parks every valid batch holding one of these kinds (`protocol.SchoolKinds`) whole
+in `unit_rejects` (reason `pending_events`, positions included, ≤ 200 per unit per hour, beyond that no PUBACK) and
+acknowledges it; M3.4 replays those rows (§7). Accepted interim behaviour, not a bug: positions in such a batch
+don't reach the live map or `vehicle_live`, and an SOS raises no alert, until M3.4.
 
 ## 4. Status (birth), retained
 
-Previa Fleet `status.v1` plus `"rdr":{"ok":true}` (reader), `"cam":{"ok":true}`, `"roster":{"ver":17,"n":38}`,
-`"trip":123`. Sent on connect and every 30 min. Missing reader/camera → unit-health warning on the admin screen.
+Previa Fleet `status.v1` plus `"rdr":{"ok":true}` (reader), `"cam":{"ok":true}`, `"roster":{"ver":17,"n":38}`
+(`n` ≤ 128), `"trip":123` (absent when no trip runs) — example `status.v1.bus-birth.json`. Sent on connect and every 30 min. Missing reader/camera → unit-health warning on the admin screen.
 
 ## 5. Commands
 
-Previa Fleet commands (`OTA`, `REBOOT`, `SELFTEST`, `CAPTURE`) plus `TRIP_START {"trip":id,"route":id}` /
-`TRIP_END {"trip":id}` (sent when the driver starts/ends in the app) and `SOS_CLEAR`. Every command has `cid`; the
-unit acks with `ack.v1` (`ok`/`error` + detail).
+Previa Fleet commands (`REBOOT`, `PING`, `BUZZER_TEST`, `REQUEST_STATUS`, `SET_SEQ_FLOOR`, `RESEND`, `CAPTURE`,
+`OTA`, `FACTORY_RESET`) plus `TRIP_START` `p:{"trip":id,"route":id}` / `TRIP_END` `p:{"trip":id}` (sent when the
+driver starts/ends in the app; both fields required) and `SOS_CLEAR` (no `p`). Examples `command.v1.trip-start.json`,
+`…trip-end.json`, `…sos-clear.json`. Every command has `id`; the unit acks with `ack.v1` (`ok`/`err` + detail).
 
 ## 6. Config (retained, full document)
 
 Previa Fleet `config.v1` (`cfgVer`, report policy, broker, APN, OTA channel…) plus:
 
 ```json
-{ "cfgVer": 18,
+{ "v": 1, "cfgVer": 18, "tk": "acme",
+  "report": { "movingS": 10, "movingM": 150, "headingDeg": 30, "idleS": 120, "offS": 1800, "batch": 6, "maxBatchS": 60 },
   "school": { "tz": "Asia/Kolkata", "speedKmh": 40 },
-  "routes": [ { "id": 9, "code": "R-03", "dir": "to_school", "start": "06:50", "geo": [[23.04, 72.51, 150]] } ],
+  "routes": [ { "id": 9, "code": "R-03", "dir": "to_school", "start": "06:50",
+                "geo": [ [23.04021, 72.51033, 150], [23.05110, 72.52240, 120] ] } ],
   "roster": { "ver": 17, "cards": [ ["04A1B2C3D4E5F6", "Aarav"], ["0A1B2C3D", "Diya"] ] },
   "tap":    { "dedupeS": 5, "minRideS": 90, "photo": true, "jpegQ": 12, "frame": "VGA" },
-  "report": { "movingS": 10, "idleS": 120, "distM": 150, "headingDeg": 30 } }
+  "trip":   { "id": 123, "route": 9 } }
 ```
-`roster.cards` holds card uid + **first name only** (shown on the unit's display). Max 128 cards per unit.
+(full example `config.v1.bus.json`.) `roster.cards` holds card uid (as in `TAP.d.uid`) + **first name only**, 1–15
+characters (shown on the unit's display; the unit keeps at most 15 bytes, cut on a UTF-8 boundary). Max 128 cards per
+unit, `ver` required. `routes` ≤ 16, each `geo` = stops in order as `[la, lo, radius m]` (10–2000 m, ≤ 64 stops);
+`start` is school-local `HH:MM`. `tap`: `dedupeS` 1–60, `minRideS` 0–3600, `jpegQ` 4–63, `frame` `QVGA`/`VGA`.
+`trip` (`id` + `route`, both required, ≤ 2³¹−1 like every trip/route id the unit holds) is the trip running now and is absent otherwise: the command starts a trip
+at once, the retained config lets a unit that rebooted or was offline at the start pick it up.
 
 ## 7. Versioning
 

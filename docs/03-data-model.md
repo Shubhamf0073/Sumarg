@@ -45,7 +45,9 @@ disk driver; keep an eye on the shared disk (docs/06 §7, docs/10 §6).
   payload `internal/shared/live.Notice`).
 - `unit_rejects` (platform-only): unit messages ingest refused (schema, wrong `did`, oversized status), kept raw so a
   fixed parser can replay them — a refused batch may hold taps or SOS (invariant 5). ≤ 60 per unit per hour; beyond
-  that the PUBACK is withheld and they stay in the unit's journal. Purged with positions (M3.7).
+  that the PUBACK is withheld and they stay in the unit's journal. Also, until M3.4, valid batches holding
+  TAP/SOS/TRIP_* events (reason `pending_events`, ≤ 200 per unit per hour, replayed by M3.4). Purged with positions
+  (M3.7).
 - `stops.learned_offset_s`: recomputed nightly from `trip_stops` (median of last 10).
 - `trips.path`: simplified polyline written at trip end (Douglas-Peucker, 10 m), kept after positions expire.
 - Tenants carry `onboarding_stage` / `go_live_on` for the `/admin` onboarding board (onboarding/README.md) and

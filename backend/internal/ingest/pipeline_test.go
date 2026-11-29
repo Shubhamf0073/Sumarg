@@ -13,6 +13,7 @@ import (
 
 	"github.com/Shubhamf0073/previa-school-fleet/backend/internal/shared/live"
 	"github.com/Shubhamf0073/previa-school-fleet/backend/platform/clock"
+	"github.com/Shubhamf0073/previa-school-fleet/backend/platform/protocol"
 )
 
 type fixCall struct {
@@ -286,10 +287,9 @@ func TestRefusedMessagesAreKept(t *testing.T) {
 		{"schema", ChanTelemetry, rejectInvalid, "/recs/0/la",
 			telemetryJSON(busUnit.UID, []rec{{s: 1, at: t0, la: 123.4}}, "")},
 		{"not JSON", ChanTelemetry, rejectInvalid, "", []byte(`{"v":1,`)},
-		// TAP is not in the v1 event enum until M3.3: the batch is kept, not lost.
-		{"tap before M3.3", ChanTelemetry, rejectInvalid, "/evs/0/k",
+		{"tap with a lowercase uid", ChanTelemetry, rejectInvalid, "/evs/0/d/uid",
 			telemetryJSON(busUnit.UID, []rec{{s: 1, at: t0, la: 23.1}},
-				`,"evs":[{"s":2,"t":1795917600,"k":"TAP","d":{"uid":"04A1B2C3D4E5F6","r":"B"}}]`)},
+				`,"evs":[{"s":2,"t":1795917600,"k":"TAP","d":{"uid":"04a1b2c3d4e5f6","r":"B"}}]`)},
 		{"another unit's did", ChanTelemetry, rejectDIDMismatch, "/did", telemetryJSON("SB-0B0B0B", nil, "")},
 		{"status schema", ChanStatus, rejectInvalid, "/online", []byte(`{"v":1,"online":"yes"}`)},
 		{"status did", ChanStatus, rejectDIDMismatch, "/did", []byte(`{"v":1,"online":true,"did":"SB-0B0B0B","fw":"0.1.0","hw":"sb-r1","cfgVer":1}`)},
@@ -550,5 +550,96 @@ func TestNoticeJSON(t *testing.T) {
 	want := `{"tn":101,"vh":7,"un":1,"tr":55,"at":1795917600,"la":23.04021,"lo":72.51033,"sp":28.5,"hd":91,"on":true}`
 	if string(b) != want {
 		t.Fatalf("got %s", b)
+	}
+}
+
+func evsJSON(kinds ...string) string {
+	d := map[string]string{
+		"TAP":        `{"uid":"04A1B2C3D4E5F6","r":"B","trip":55,"ph":1}`,
+		"SOS":        `{"src":"btn1"}`,
+		"SOS_CLEAR":  `{"by":"key"}`,
+		"TRIP_START": `{"trip":55,"by":"cmd"}`,
+		"TRIP_END":   `{"trip":55,"by":"btn"}`,
+		"GPS_LOST":   `{}`,
+	}
+	parts := make([]string, len(kinds))
+	for i, k := range kinds {
+		parts[i] = fmt.Sprintf(`{"s":%d,"t":%d,"k":%q,"d":%s}`, 100+i, t0.Unix(), k, d[k])
+	}
+	return `,"evs":[` + strings.Join(parts, ",") + `]`
+}
+
+// Until M3.4 stores events, a valid batch holding a tap, SOS or trip boundary is kept whole in unit_rejects and
+// acknowledged: never acknowledged and dropped (invariant 5). Its positions wait with it.
+func TestSchoolEventsAreParkedWhole(t *testing.T) {
+	for _, k := range protocol.SchoolKinds {
+		for _, u := range []Unit{busUnit, otherUnit} { // two schools
+			t.Run(k+"/"+u.UID, func(t *testing.T) {
+				p, st, _ := newPipe(t)
+				payload := telemetryJSON(u.UID, []rec{{s: 1, at: t0, la: 23.1}}, evsJSON("GPS_LOST", k))
+				if err := p.Handle(context.Background(), tele(u, payload, t0)); err != nil {
+					t.Fatalf("parked batch must be acknowledged: %v", err)
+				}
+				if len(st.fixes) != 0 || len(st.rejects) != 1 {
+					t.Fatalf("fixes %d, rejects %d", len(st.fixes), len(st.rejects))
+				}
+				r := st.rejects[0]
+				if r.Unit != u || r.Reason != rejectPendingEvents || r.Channel != ChanTelemetry || r.Location != "" ||
+					string(r.Payload) != string(payload) {
+					t.Fatalf("reject = %+v", r)
+				}
+				if _, ok := p.seen[u.ID]; !ok {
+					t.Fatal("a parked batch still means the unit was heard")
+				}
+			})
+		}
+	}
+}
+
+func TestOtherEventsStillStoreFixes(t *testing.T) {
+	p, st, _ := newPipe(t)
+	payload := telemetryJSON(busUnit.UID, []rec{{s: 1, at: t0, la: 23.1}}, evsJSON("GPS_LOST"))
+	if err := p.Handle(context.Background(), tele(busUnit, payload, t0)); err != nil {
+		t.Fatal(err)
+	}
+	if len(st.fixes) != 1 || len(st.rejects) != 0 {
+		t.Fatalf("fixes %d, rejects %d", len(st.fixes), len(st.rejects))
+	}
+}
+
+func TestParkStoreFailureWithholdsAck(t *testing.T) {
+	p, st, _ := newPipe(t)
+	st.failReject = true
+	payload := telemetryJSON(busUnit.UID, nil, evsJSON("SOS"))
+	if err := p.Handle(context.Background(), tele(busUnit, payload, t0)); err == nil {
+		t.Fatal("an SOS that wasn't kept must not be acknowledged")
+	}
+}
+
+// Parked batches are good messages: they don't use up the refused-message cap, and have a larger one of their own.
+func TestParkedBatchesHaveTheirOwnCap(t *testing.T) {
+	p, st, clk := newPipe(t)
+	ctx := context.Background()
+	tap := telemetryJSON(busUnit.UID, nil, evsJSON("TAP"))
+	for i := 0; i < parkedPerHour; i++ {
+		if err := p.Handle(ctx, tele(busUnit, tap, t0)); err != nil {
+			t.Fatalf("parked %d: %v", i, err)
+		}
+	}
+	if err := p.Handle(ctx, tele(busUnit, tap, t0)); !errors.Is(err, errRejectCapped) {
+		t.Fatalf("over the cap: %v", err)
+	}
+	if err := p.Handle(ctx, tele(busUnit, []byte(`nope`), t0)); err != nil {
+		t.Fatalf("refused-message cap untouched by parking: %v", err)
+	}
+	if err := p.Handle(ctx, tele(otherUnit, tap, t0)); err != nil {
+		t.Fatalf("another unit is not capped: %v", err)
+	}
+	clk.Advance(time.Hour + time.Second)
+	if err := p.Handle(ctx, tele(busUnit, tap, clk.Now())); err != nil {
+		t.Fatalf("after an hour: %v", err)
+	}
+	if len(st.rejects) != parkedPerHour+3 {
+		t.Fatalf("kept %d", len(st.rejects))
 	}
 }
