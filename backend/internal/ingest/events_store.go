@@ -68,18 +68,22 @@ func (s DBPipeline) StoreEvents(ctx context.Context, u Unit, evs []Event, receiv
 				return err
 			}
 			res.Stored++
-			if bus == nil { // not on this bus yet: kept, but no boarding or alert
-				continue
-			}
-			ev := storedEvent{Event: e, id: id, key: key, tenant: u.TenantID, unit: u.ID, bus: *bus}
-			switch e.Kind {
-			case protocol.KindTap:
-				err = tap(ctx, q, ev, &res)
-			case protocol.KindSOS:
-				err = sos(ctx, q, ev, &res)
-			}
-			if err != nil {
-				return err
+			if bus != nil {
+				ev := storedEvent{Event: e, id: id, key: key, tenant: u.TenantID, unit: u.ID, bus: *bus}
+				switch e.Kind {
+				case protocol.KindTap:
+					err = tap(ctx, q, ev, &res)
+				case protocol.KindSOS:
+					err = sos(ctx, q, ev, &res)
+				}
+				if err != nil {
+					return err
+				}
+			} // else not on this bus yet: kept, but no boarding or alert
+			if e.Kind == protocol.KindTap { // the TAP is now the school's: so is a photo that came before it
+				if err := s.promoteHeldPhoto(ctx, q, u, e.Seq, received); err != nil {
+					return err
+				}
 			}
 		}
 		return nil
@@ -94,6 +98,23 @@ type storedEvent struct {
 	Event
 	id, tenant, unit, bus int64
 	key                   string
+}
+
+// promoteHeldPhoto moves the tap's held photo (unit_rejects, pending_tap) into the school's files, if there is one.
+func (s DBPipeline) promoteHeldPhoto(ctx context.Context, q *platformq.Queries, u Unit, seq int64,
+	now time.Time) error {
+	h, err := q.TakeHeldPhoto(ctx, now, u.ID, seq)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if s.FilesDir == "" {
+		return errors.New("held photo: no files directory")
+	}
+	_, _, err = s.fileTapPhoto(ctx, q, u, seq, h.Payload, h.ReceivedAt)
+	return err
 }
 
 // tapIn is TAP's d as decoded here (trip as float64, like every schema integer).
@@ -247,8 +268,10 @@ func photoKey(tenant int64, uid string, seq uint64, received time.Time) string {
 		seq)
 }
 
-// StorePhoto is PipelineStore.StorePhoto: the files row and the file in one transaction (the row is inserted
-// first, the file written before commit, so a failed write leaves no row), then attached to the tap.
+// StorePhoto is PipelineStore.StorePhoto. A photo joins the school's files only once its TAP is stored for that
+// school — so it was taken after the unit's allocation (docs/05 §13): a returned unit's journal must not put a previous
+// school's child photo into the new school's files. A photo that comes before its TAP is held platform-side
+// (unit_rejects, pending_tap) and moved over when the TAP is stored (StoreEvents).
 func (s DBPipeline) StorePhoto(ctx context.Context, u Unit, seq uint64, jpeg []byte,
 	received time.Time) (PhotoResult, error) {
 	if s.FilesDir == "" {
@@ -262,36 +285,58 @@ func (s DBPipeline) StorePhoto(ctx context.Context, u Unit, seq uint64, jpeg []b
 	err := s.DB(ctx, func(tx pgx.Tx) error {
 		res = PhotoResult{}
 		q := platformq.New(tx)
-		if _, err := q.UnitPhotoKey(ctx, u.TenantID, key); err == nil {
-			return nil // already stored (a resend)
-		} else if !errors.Is(err, pgx.ErrNoRows) {
-			return err
-		}
-		sk := photoKey(u.TenantID, u.UID, seq, received)
-		sum := sha256.Sum256(jpeg)
-		id, err := q.InsertUnitPhoto(ctx, platformq.InsertUnitPhotoParams{StorageKey: sk, Bytes: int32(len(jpeg)),
-			Sha256: sum[:], ReceivedAt: received, SourceKey: key, UnitID: u.ID, TenantID: u.TenantID})
-		if errors.Is(err, pgx.ErrNoRows) {
-			res.Moved = true
+		if _, err := q.UnitPlacement(ctx, u.ID, u.TenantID); errors.Is(err, pgx.ErrNoRows) {
+			res.Moved = true // the unit left u's school: its photo is nobody's here
 			return nil
+		} else if err != nil {
+			return err
 		}
+		ok, err := q.TapIsSchools(ctx, u.TenantID, key)
 		if err != nil {
 			return err
 		}
-		if err := writeFileDurably(filepath.Join(s.FilesDir, filepath.FromSlash(sk)), jpeg); err != nil {
-			return err
+		if !ok {
+			res.Held = true
+			return q.HoldPhoto(ctx, u.ID, jpeg, received, int64(seq))
 		}
-		n, err := q.AttachUnitPhoto(ctx, id, u.TenantID, key)
-		if err != nil {
-			return err
-		}
-		res.Stored, res.Attached = true, int(n)
-		return nil
+		res.Stored, res.Attached, err = s.fileTapPhoto(ctx, q, u, int64(seq), jpeg, received)
+		return err
 	})
 	if err != nil {
 		return PhotoResult{}, fmt.Errorf("store photo: %w", err)
 	}
 	return res, nil
+}
+
+// fileTapPhoto puts a tap's photo into the school's files (row first, file written before commit, so a failed write
+// leaves no row) and attaches it to the tap's boarding or alert. Its TAP must be the school's (caller checks).
+// Already stored (a resend) → nothing.
+func (s DBPipeline) fileTapPhoto(ctx context.Context, q *platformq.Queries, u Unit, seq int64, jpeg []byte,
+	received time.Time) (stored bool, attached int, err error) {
+	key := sourceKey(u.UID, seq)
+	if _, err := q.UnitPhotoKey(ctx, u.TenantID, key); err == nil {
+		return false, 0, nil
+	} else if !errors.Is(err, pgx.ErrNoRows) {
+		return false, 0, err
+	}
+	sk := photoKey(u.TenantID, u.UID, uint64(seq), received)
+	sum := sha256.Sum256(jpeg)
+	id, err := q.InsertUnitPhoto(ctx, platformq.InsertUnitPhotoParams{StorageKey: sk, Bytes: int32(len(jpeg)),
+		Sha256: sum[:], ReceivedAt: received, SourceKey: key, UnitID: u.ID, TenantID: u.TenantID})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return false, 0, nil // the unit left the school since (UnitPlacement in the same tx says otherwise)
+	}
+	if err != nil {
+		return false, 0, err
+	}
+	if err := writeFileDurably(filepath.Join(s.FilesDir, filepath.FromSlash(sk)), jpeg); err != nil {
+		return false, 0, err
+	}
+	n, err := q.AttachUnitPhoto(ctx, id, u.TenantID, key)
+	if err != nil {
+		return false, 0, err
+	}
+	return true, int(n), nil
 }
 
 // writeFileDurably writes b to path durably: a temp file in the same directory, fsync, rename.

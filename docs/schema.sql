@@ -394,15 +394,19 @@ CREATE TABLE unit_commands (                     -- cloud → unit commands, sen
 CREATE TABLE unit_rejects (
     id            bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     unit_id       bigint  NOT NULL REFERENCES bus_units(id),
-    channel       text    NOT NULL CHECK (channel IN ('telemetry','status','ack')),
+    channel       text    NOT NULL CHECK (channel IN ('telemetry','status','ack','photo')),
     reason        text    NOT NULL CHECK (reason IN ('invalid','did_mismatch','too_big','pending_events',
-                                                     'before_allocation')),
+                                                     'before_allocation','pending_tap')),
     location      text,                             -- JSON pointer of the refused value; never the value itself
     payload       bytea   NOT NULL,
     received_at   timestamptz NOT NULL,
-    replayed_at   timestamptz
+    replayed_at   timestamptz,
+    photo_seq     bigint,                           -- 'pending_tap': a tap photo that came before its TAP; it joins
+                                                    -- the school's files only once the TAP is the school's (replayed_at)
+    CONSTRAINT unit_rejects_photo CHECK ((reason = 'pending_tap') = (photo_seq IS NOT NULL))
 );
 CREATE INDEX unit_rejects_unit ON unit_rejects (unit_id, received_at);
+CREATE UNIQUE INDEX unit_rejects_pending_photo ON unit_rejects (unit_id, photo_seq) WHERE reason = 'pending_tap';
 
 CREATE TABLE routes (
     id                  bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,

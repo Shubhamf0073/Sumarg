@@ -167,3 +167,21 @@ LIMIT @lim::int;
 -- name: MarkRejectReplayed :exec
 -- Ingest → replay: the row's data is stored (kept until the M3.7 purge).
 UPDATE unit_rejects SET replayed_at = @at::timestamptz WHERE id = @id::bigint AND replayed_at IS NULL;
+
+-- name: TapIsSchools :one
+-- Ingest → photo/{seq}: the photo's TAP is stored for this school (so it was taken after the unit's allocation).
+SELECT EXISTS (SELECT 1 FROM unit_events
+               WHERE tenant_id = @tenant_id::bigint AND source_key = @source_key::text AND kind = 'TAP');
+
+-- name: HoldPhoto :exec
+-- Ingest → photo/{seq} before its TAP: held platform-side (never in a school's files) until the TAP is stored; a
+-- resend holds nothing new.
+INSERT INTO unit_rejects (unit_id, channel, reason, payload, received_at, photo_seq)
+VALUES (@unit_id::bigint, 'photo', 'pending_tap', @payload::bytea, @received_at::timestamptz, @photo_seq::bigint)
+ON CONFLICT (unit_id, photo_seq) WHERE reason = 'pending_tap' DO NOTHING;
+
+-- name: TakeHeldPhoto :one
+-- Ingest → TAP stored for a school, same tx: the photo that came before it, if any, to move into the school's files.
+UPDATE unit_rejects SET replayed_at = @at::timestamptz
+WHERE unit_id = @unit_id::bigint AND photo_seq = @photo_seq::bigint AND reason = 'pending_tap' AND replayed_at IS NULL
+RETURNING payload, received_at;

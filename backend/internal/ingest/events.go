@@ -43,6 +43,7 @@ type PhotoResult struct {
 	Stored   bool
 	Attached int
 	Moved    bool // the unit is no longer in u's school: nothing stored
+	Held     bool // its TAP isn't the school's yet: held platform-side until it is (never in a school's files)
 }
 
 // ReplayRow is a unit_rejects telemetry row to replay, with its unit as bus_units has it now.

@@ -213,7 +213,7 @@ and its host tests, Expo app config.
   - [ ] M3.6: simulator scenario for the tap path (board, duplicate, alight, unknown card + photo, SOS) checking
     boardings, notices and alerts
   - [ ] M3.7: purge `unit_events` with the raw positions (they hold card uids) and expired photo files (row + file);
-    photos whose TAP never came are purged the same way
+    held photos (`unit_rejects` `pending_tap`, children's photos whose TAP never became the school's) with them
   - [ ] Review follow-ups (minor): taps of one batch take per-student advisory locks in batch order — two batches
     with students A,B / B,A can deadlock (Postgres aborts one, no PUBACK, the unit resends); sort by student if seen.
     A late-replayed older tap is decided only against boardings before it. ~7 queries per tap: cache the trip per

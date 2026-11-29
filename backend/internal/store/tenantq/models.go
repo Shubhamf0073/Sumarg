@@ -633,6 +633,7 @@ type UnitReject struct {
 	Payload    []byte
 	ReceivedAt time.Time
 	ReplayedAt *time.Time
+	PhotoSeq   *int64
 }
 
 type User struct {

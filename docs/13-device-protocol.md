@@ -57,7 +57,10 @@ alert), like positions. Photos: ≤ 240 per unit per hour, beyond that no PUBACK
 `TAP` → boarding + parent notices, or an `unknown_card` alert (docs/05 §3); `SOS` → a critical alert (pushes and
 siren: M4.5); other kinds are stored only (TRIP_*: M4.2, power/tamper: M4.3). An event time more than 5 min ahead
 is taken as the time it was received. The photo on `photo/{seq}` (a JPEG ≤ 60 KB, anything else is dropped) is
-written to disk and `files` before its PUBACK and attached to the tap's boarding or alert, whichever comes first.
+written to disk and `files` before its PUBACK and attached to the tap's boarding or alert — but only once its `TAP`
+is stored for the unit's school (so it was taken after the unit's allocation). A photo that comes before its `TAP`
+is held platform-side (`unit_rejects`, `pending_tap`) and moved into the school's files with the `TAP`; the photo of
+a previous school's tap never reaches the new school.
 From M3.3 to M3.4 such batches were parked in `unit_rejects` (`pending_events`); ingest replays those rows at start.
 
 ## 4. Status (birth), retained

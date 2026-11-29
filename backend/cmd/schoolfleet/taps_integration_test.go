@@ -259,6 +259,25 @@ func TestTapsTwoSchools(t *testing.T) {
 		t.Fatalf("school A photo rows = %d", n)
 	}
 
+	// A photo of a tap from before the unit joined its school (a previous school's journal) never reaches the new
+	// school's files: B's unit replays tap 77 from two hours ago, then its photo. Held platform-side instead.
+	handle(ingest.Message{Unit: B.unit, Channel: ingest.ChanTelemetry, Payload: telemetry(B.unit,
+		tap(77, now.Add(-2*time.Hour), card, "B", 0, 23.01))})
+	handle(ingest.Message{Unit: B.unit, Channel: ingest.ChanPhoto, PhotoSeq: 77, Payload: jpeg(7)})
+	handle(ingest.Message{Unit: B.unit, Channel: ingest.ChanPhoto, PhotoSeq: 77, Payload: jpeg(7)}) // resend
+	if n := e.count(t, `SELECT count(*) FROM files WHERE source_key = $1`, B.unit.UID+":77"); n != 0 {
+		t.Fatalf("a previous school's photo reached a school's files (%d rows)", n)
+	}
+	if n := e.count(t, `SELECT count(*) FROM unit_rejects WHERE unit_id = $1 AND reason = 'pending_tap'
+		AND photo_seq = 77 AND replayed_at IS NULL`, B.unit.ID); n != 1 {
+		t.Fatalf("held photos = %d", n)
+	}
+	// The photo of tap 10 came before its TAP: held, then moved into A's files with the TAP (checked above).
+	if n := e.count(t, `SELECT count(*) FROM unit_rejects WHERE unit_id = $1 AND photo_seq = 10
+		AND replayed_at IS NOT NULL`, A.unit.ID); n != 1 {
+		t.Fatalf("tap 10's held photo promoted %d times", n)
+	}
+
 	// Replay: a batch parked by M3.3 (a later tap: Aarav boards again) and a row still invalid.
 	parked := telemetry(A.unit, tap(20, t1.Add(6*time.Minute), card, "B", A.trip, 23.01))
 	var parkedID, invalidID int64

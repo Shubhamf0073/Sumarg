@@ -50,6 +50,24 @@ func (q *Queries) CardAtTap(ctx context.Context, tenantID int64, uid string, at 
 	return student_id, err
 }
 
+const holdPhoto = `-- name: HoldPhoto :exec
+INSERT INTO unit_rejects (unit_id, channel, reason, payload, received_at, photo_seq)
+VALUES ($1::bigint, 'photo', 'pending_tap', $2::bytea, $3::timestamptz, $4::bigint)
+ON CONFLICT (unit_id, photo_seq) WHERE reason = 'pending_tap' DO NOTHING
+`
+
+// Ingest → photo/{seq} before its TAP: held platform-side (never in a school's files) until the TAP is stored; a
+// resend holds nothing new.
+func (q *Queries) HoldPhoto(ctx context.Context, unitID int64, payload []byte, receivedAt time.Time, photoSeq int64) error {
+	_, err := q.db.Exec(ctx, holdPhoto,
+		unitID,
+		payload,
+		receivedAt,
+		photoSeq,
+	)
+	return err
+}
+
 const insertTapBoarding = `-- name: InsertTapBoarding :one
 INSERT INTO boardings (tenant_id, trip_id, student_id, kind, method, at, stop_id, lat, lon, photo_file_id, unit_id,
                        source_key)
@@ -397,6 +415,38 @@ func (q *Queries) SetEventOutcome(ctx context.Context, result string, tripID *in
 		iD,
 	)
 	return err
+}
+
+const takeHeldPhoto = `-- name: TakeHeldPhoto :one
+UPDATE unit_rejects SET replayed_at = $1::timestamptz
+WHERE unit_id = $2::bigint AND photo_seq = $3::bigint AND reason = 'pending_tap' AND replayed_at IS NULL
+RETURNING payload, received_at
+`
+
+type TakeHeldPhotoRow struct {
+	Payload    []byte
+	ReceivedAt time.Time
+}
+
+// Ingest → TAP stored for a school, same tx: the photo that came before it, if any, to move into the school's files.
+func (q *Queries) TakeHeldPhoto(ctx context.Context, at time.Time, unitID int64, photoSeq int64) (TakeHeldPhotoRow, error) {
+	row := q.db.QueryRow(ctx, takeHeldPhoto, at, unitID, photoSeq)
+	var i TakeHeldPhotoRow
+	err := row.Scan(&i.Payload, &i.ReceivedAt)
+	return i, err
+}
+
+const tapIsSchools = `-- name: TapIsSchools :one
+SELECT EXISTS (SELECT 1 FROM unit_events
+               WHERE tenant_id = $1::bigint AND source_key = $2::text AND kind = 'TAP')
+`
+
+// Ingest → photo/{seq}: the photo's TAP is stored for this school (so it was taken after the unit's allocation).
+func (q *Queries) TapIsSchools(ctx context.Context, tenantID int64, sourceKey string) (bool, error) {
+	row := q.db.QueryRow(ctx, tapIsSchools, tenantID, sourceKey)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
 }
 
 const tripAtTap = `-- name: TripAtTap :one
