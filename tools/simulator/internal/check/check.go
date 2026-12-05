@@ -1,0 +1,278 @@
+// Package check compares what the platform stored for a seeded school with the scenario's expectations: boardings
+// (student, direction, stop), one push per linked guardian per boarding, TAP results, alerts, filed photos, every
+// position and event the unit sent stored once with no seq gap (also after an offline replay), and the bus's live
+// row. Every query names the school (sf_platform bypasses RLS), so a row that crossed schools fails the counts.
+package check
+
+import (
+	"context"
+	"fmt"
+	"maps"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/Shubhamf0073/previa-school-fleet/backend/platform/db/platformdb"
+	"github.com/Shubhamf0073/previa-school-fleet/tools/simulator/internal/device"
+	"github.com/Shubhamf0073/previa-school-fleet/tools/simulator/internal/scenario"
+	"github.com/Shubhamf0073/previa-school-fleet/tools/simulator/internal/seed"
+)
+
+// Run checks one school and returns its failures (empty = pass).
+func Run(ctx context.Context, pool *pgxpool.Pool, sc *scenario.Scenario, s seed.School, res device.Result,
+	from, to time.Time,
+) ([]string, error) {
+	var fails []string
+	fail := func(format string, a ...any) { fails = append(fails, fmt.Sprintf(format, a...)) }
+	err := platformdb.InPlatformReadOnly(ctx, pool, func(tx pgx.Tx) error {
+		names := map[int64]string{}
+		for n, id := range s.Students {
+			names[id] = n
+		}
+		stops := map[int64]string{}
+		for n, id := range s.Stops {
+			stops[id] = n
+		}
+
+		// Boardings, in time order.
+		rows, err := tx.Query(ctx, `SELECT id, student_id, kind, stop_id FROM boardings
+			WHERE tenant_id = $1 AND voided_at IS NULL ORDER BY at, id`, s.TenantID)
+		if err != nil {
+			return fmt.Errorf("boardings: %w", err)
+		}
+		var got []scenario.Boarding
+		wantNotices := map[string]int{}
+		for rows.Next() {
+			var id, student int64
+			var kind string
+			var stop *int64
+			if err := rows.Scan(&id, &student, &kind, &stop); err != nil {
+				return fmt.Errorf("boardings: %w", err)
+			}
+			b := scenario.Boarding{Student: names[student], Kind: kind}
+			if stop != nil {
+				b.Stop = stops[*stop]
+			}
+			got = append(got, b)
+			ev := "boarded"
+			if kind == "alight" {
+				ev = "alighted"
+			}
+			wantNotices[ev] += s.Guardians[student]
+		}
+		if err := rows.Err(); err != nil {
+			return fmt.Errorf("boardings: %w", err)
+		}
+		want := sc.Expect.Boardings
+		if want == nil {
+			want = []scenario.Boarding{}
+		}
+		if got == nil {
+			got = []scenario.Boarding{}
+		}
+		if !slices.Equal(got, want) {
+			fail("boardings: got %s, want %s", fmtBoardings(got), fmtBoardings(want))
+		}
+
+		// One push per linked guardian per boarding, and nothing else for these events.
+		gotNotices := map[string]int{}
+		var dupes int
+		if err := tx.QueryRow(ctx, `SELECT count(*) - count(DISTINCT dedupe_key) FROM notifications
+			WHERE tenant_id = $1 AND event IN ('boarded', 'alighted')`, s.TenantID).Scan(&dupes); err != nil {
+			return fmt.Errorf("notifications: %w", err)
+		}
+		rows, err = tx.Query(ctx, `SELECT event, count(*) FROM notifications
+			WHERE tenant_id = $1 AND event IN ('boarded', 'alighted') AND channel = 'push' GROUP BY event`, s.TenantID)
+		if err != nil {
+			return fmt.Errorf("notifications: %w", err)
+		}
+		for rows.Next() {
+			var ev string
+			var n int
+			if err := rows.Scan(&ev, &n); err != nil {
+				return fmt.Errorf("notifications: %w", err)
+			}
+			gotNotices[ev] = n
+		}
+		if err := rows.Err(); err != nil {
+			return fmt.Errorf("notifications: %w", err)
+		}
+		// …and to the right people: every (boarding, linked guardian) has its push, and no push is for another pair.
+		var missing, stray int
+		if err := tx.QueryRow(ctx, `
+			WITH pairs AS (
+				SELECT b.id AS boarding, sg.guardian_id AS guardian,
+				       CASE b.kind WHEN 'board' THEN 'boarded' ELSE 'alighted' END AS event
+				FROM boardings b
+				JOIN student_guardians sg ON sg.tenant_id = b.tenant_id AND sg.student_id = b.student_id AND sg.is_active
+				WHERE b.tenant_id = $1 AND b.voided_at IS NULL),
+			sent AS (
+				SELECT (data->>'boarding_id')::bigint AS boarding, guardian_id AS guardian, event FROM notifications
+				WHERE tenant_id = $1 AND event IN ('boarded', 'alighted'))
+			SELECT (SELECT count(*) FROM pairs p WHERE NOT EXISTS (SELECT 1 FROM sent s
+			            WHERE s.boarding = p.boarding AND s.guardian = p.guardian AND s.event = p.event)),
+			       (SELECT count(*) FROM sent s WHERE NOT EXISTS (SELECT 1 FROM pairs p
+			            WHERE s.boarding = p.boarding AND s.guardian = p.guardian AND s.event = p.event))`,
+			s.TenantID).Scan(&missing, &stray); err != nil {
+			return fmt.Errorf("notification pairs: %w", err)
+		}
+		if missing != 0 || stray != 0 {
+			fail("notifications: %d (boarding, guardian) pairs without their push, %d pushes for no such pair",
+				missing, stray)
+		}
+		if !maps.Equal(gotNotices, wantNotices) || dupes != 0 {
+			fail("notifications: got %v (%d duplicate keys), want %v (one per linked guardian per boarding)",
+				gotNotices, dupes, wantNotices)
+		}
+
+		// TAP results.
+		gotTaps := map[string]int{}
+		rows, err = tx.Query(ctx, `SELECT coalesce(result, ''), count(*) FROM unit_events
+			WHERE tenant_id = $1 AND unit_id = $2 AND kind = 'TAP' GROUP BY 1`, s.TenantID, s.Unit.ID)
+		if err != nil {
+			return fmt.Errorf("taps: %w", err)
+		}
+		for rows.Next() {
+			var r string
+			var n int
+			if err := rows.Scan(&r, &n); err != nil {
+				return fmt.Errorf("taps: %w", err)
+			}
+			gotTaps[r] = n
+		}
+		if err := rows.Err(); err != nil {
+			return fmt.Errorf("taps: %w", err)
+		}
+		wantTaps := map[string]int{} // a 0 means the same as leaving the result out
+		for k, n := range sc.Expect.TapResults {
+			if n != 0 {
+				wantTaps[k] = n
+			}
+		}
+		if !maps.Equal(gotTaps, wantTaps) {
+			fail("tap results: got %v, want %v", gotTaps, wantTaps)
+		}
+
+		// Alerts, in time order.
+		rows, err = tx.Query(ctx, `SELECT kind, severity, photo_file_id IS NOT NULL FROM alerts
+			WHERE tenant_id = $1 ORDER BY at, id`, s.TenantID)
+		if err != nil {
+			return fmt.Errorf("alerts: %w", err)
+		}
+		var gotAlerts []scenario.Alert
+		for rows.Next() {
+			var a scenario.Alert
+			if err := rows.Scan(&a.Kind, &a.Severity, &a.Photo); err != nil {
+				return fmt.Errorf("alerts: %w", err)
+			}
+			gotAlerts = append(gotAlerts, a)
+		}
+		if err := rows.Err(); err != nil {
+			return fmt.Errorf("alerts: %w", err)
+		}
+		if !slices.Equal(gotAlerts, sc.Expect.Alerts) && (len(gotAlerts) != 0 || len(sc.Expect.Alerts) != 0) {
+			fail("alerts: got %v, want %v", gotAlerts, sc.Expect.Alerts)
+		}
+
+		// Photos filed for the school.
+		var photos int
+		if err := tx.QueryRow(ctx, `SELECT count(*) FROM files WHERE tenant_id = $1 AND kind = 'boarding_photo'`,
+			s.TenantID).Scan(&photos); err != nil {
+			return fmt.Errorf("photos: %w", err)
+		}
+		if photos != sc.Expect.Photos {
+			fail("photos: got %d filed, want %d", photos, sc.Expect.Photos)
+		}
+
+		// Every record and event the unit sent, stored once: their seqs cover first..last with no gap.
+		var nPos, nEv int
+		var minSeq, maxSeq *int64
+		if err := tx.QueryRow(ctx, `SELECT count(*) FROM positions
+			WHERE tenant_id = $1 AND unit_id = $2 AND at BETWEEN $3 AND $4`, s.TenantID, s.Unit.ID, from, to).Scan(&nPos); err != nil {
+			return fmt.Errorf("positions: %w", err)
+		}
+		if err := tx.QueryRow(ctx, `SELECT count(*) FROM unit_events WHERE tenant_id = $1 AND unit_id = $2`,
+			s.TenantID, s.Unit.ID).Scan(&nEv); err != nil {
+			return fmt.Errorf("events: %w", err)
+		}
+		if err := tx.QueryRow(ctx, `SELECT min(seq), max(seq) FROM (
+				SELECT seq FROM positions WHERE tenant_id = $1 AND unit_id = $2 AND at BETWEEN $3 AND $4
+				UNION ALL SELECT seq FROM unit_events WHERE tenant_id = $1 AND unit_id = $2) x`,
+			s.TenantID, s.Unit.ID, from, to).Scan(&minSeq, &maxSeq); err != nil {
+			return fmt.Errorf("seqs: %w", err)
+		}
+		if nPos != res.Records || nEv != res.Events {
+			fail("stored %d positions and %d events, the unit sent %d and %d", nPos, nEv, res.Records, res.Events)
+		}
+		if minSeq == nil || *minSeq != res.FirstSeq || *maxSeq != res.LastSeq ||
+			int64(nPos+nEv) != res.LastSeq-res.FirstSeq+1 {
+			fail("seq gaps: stored seqs %v..%v (%d rows), the unit sent %d..%d", deref(minSeq), deref(maxSeq),
+				nPos+nEv, res.FirstSeq, res.LastSeq)
+		}
+
+		// Nothing of this unit under another school.
+		var foreign int
+		if err := tx.QueryRow(ctx, `SELECT (SELECT count(*) FROM unit_events WHERE unit_id = $2 AND tenant_id <> $1)
+			+ (SELECT count(*) FROM positions WHERE unit_id = $2 AND tenant_id <> $1 AND at BETWEEN $3 AND $4)
+			+ (SELECT count(*) FROM boardings WHERE unit_id = $2 AND tenant_id <> $1)`,
+			s.TenantID, s.Unit.ID, from, to).Scan(&foreign); err != nil {
+			return fmt.Errorf("isolation: %w", err)
+		}
+		if foreign != 0 {
+			fail("isolation: %d rows of this unit stored under another school", foreign)
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, fmt.Errorf("check %s: %w", s.Code, err)
+	}
+	return fails, nil
+}
+
+// Live waits until the bus's vehicle_live row holds the unit's last fix (ingest flushes it every 30 s).
+func Live(ctx context.Context, pool *pgxpool.Pool, s seed.School, last time.Time) error {
+	for {
+		var at *time.Time
+		err := platformdb.InPlatformReadOnly(ctx, pool, func(tx pgx.Tx) error {
+			err := tx.QueryRow(ctx, `SELECT at FROM vehicle_live WHERE tenant_id = $1 AND vehicle_id = $2`,
+				s.TenantID, s.Vehicle).Scan(&at)
+			if err == pgx.ErrNoRows {
+				return nil
+			}
+			return err
+		})
+		if err != nil {
+			return fmt.Errorf("live %s: %w", s.Code, err)
+		}
+		if at != nil && !at.Before(last) {
+			return nil
+		}
+		select {
+		case <-ctx.Done():
+			return fmt.Errorf("live %s: vehicle_live at %v, want the last fix %v: %w", s.Code, at, last, ctx.Err())
+		case <-time.After(2 * time.Second):
+		}
+	}
+}
+
+func deref(p *int64) any {
+	if p == nil {
+		return "none"
+	}
+	return *p
+}
+
+func fmtBoardings(bs []scenario.Boarding) string {
+	parts := make([]string, 0, len(bs))
+	for _, b := range bs {
+		stop := b.Stop
+		if stop == "" {
+			stop = "off-stop"
+		}
+		parts = append(parts, fmt.Sprintf("%s %s @%s", b.Student, b.Kind, stop))
+	}
+	return "[" + strings.Join(parts, ", ") + "]"
+}

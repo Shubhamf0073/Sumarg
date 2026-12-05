@@ -189,7 +189,7 @@ and its host tests, Expo app config.
   Go types + examples; firmware `src/logic/codec.h` writes the events and reads roster/tap/trip, host-tested against
   the examples. Ingest parks school-event batches (migration 00017 `pending_events`).)
   - [x] M3.5: build `config.v1` from `protocol.Config` (validate before publishing; names cut to 15 chars, ≤ 128 cards)
-  - [ ] M3.6: the simulator sends exactly what `testdata/examples/telemetry.v1.tap.json` / `.sos.json` show
+  - [x] M3.6: the simulator sends exactly what `testdata/examples/telemetry.v1.tap.json` / `.sos.json` show
   - [ ] M4.2: firmware reads `routes[].geo` (the codec's filter skips it today)
 - [x] M3.4 TAP handling: server-side direction, boarding + photo file + notifications in one tx; unknown card alert **[opus] [review]**
   (`internal/ingest/events*.go`, `queries/platform/taps.sql`, migration 00018: `unit_events` (every event once per
@@ -210,7 +210,7 @@ and its host tests, Expo app config.
     or trips can't be moved to another school (FK error on the tenant change). Decide before allocation changes ship:
     drop those FKs like `unit_events.unit_id` (invariant 4 forbids a non-composite one), or keep a per-school unit
     record (human decision)
-  - [ ] M3.6: simulator scenario for the tap path (board, duplicate, alight, unknown card + photo, SOS) checking
+  - [x] M3.6: simulator scenario for the tap path (board, duplicate, alight, unknown card + photo, SOS) checking
     boardings, notices and alerts
   - [ ] M3.7: purge `unit_events` with the raw positions (they hold card uids) and expired photo files (row + file);
     held photos (`unit_rejects` `pending_tap`, children's photos whose TAP never became the school's) with them
@@ -243,7 +243,19 @@ and its host tests, Expo app config.
     SUBSCRIBE, and a subscribe clears the unit's retained config on topics its session no longer holds (docs/13 §2)
   - [ ] Review follow-ups (minor): each tick reads every unit's config data (5 queries) — fine for Phase 1; switch to
     change detection (roster ver / version columns) if units reach thousands
-- [ ] M3.6 Simulator (port Previa Fleet `tools/simulator`): virtual buses follow route polylines, tap roster cards, SOS, power cut, offline replay; `make sim` **[review]**
+- [x] M3.6 Simulator (port Previa Fleet `tools/simulator`): virtual buses follow route polylines, tap roster cards, SOS, power cut, offline replay; `make sim` **[review]**
+  (own module `tools/simulator`, no new dependency: MQTT client on mochi's packet codec, JSON scenarios. Each run
+  seeds two new demo schools (local DB only, sf_platform; refuses a live school), the unit takes its roster and trip
+  from the retained config and `config.tk`, publishes schema-checked v1 batches/photos/birth, drops and replays its
+  journal; checks boardings, pushes per (boarding, guardian), TAP results, alerts, photos, no seq gap, vehicle_live.
+  Scenarios `morning-route`, `offline-replay`; units retired when a run ends. Skill `/simulate`.)
+  - [ ] Review follow-ups (minor): time is compressed, so no scenario waits for offline detection (add one with a
+    real wait for M3.7's detector / M4.3 power alerts); a run started just after 00:00 UTC falls in yesterday's
+    positions partition (start later or ensure yesterday); the isolation check can't fail with one unit per school —
+    add a scenario where a unit publishes under another school's `{tk}`; checks assume the pipeline stores before the
+    PUBACK (add a bounded retry if any step goes async); `mqttc` drops broker publishes when its 64-slot inbox is full
+    (fine for config; read `cmd` before scenarios use commands); no host tests for `mqttc` / `check` (the live runs
+    cover them)
 - [ ] M3.7 Partition jobs (ensure ahead, drop old), photo/position retention, unit-offline detector
 
 ### M4 — Live, ETA, alerts, notifications (2 d)

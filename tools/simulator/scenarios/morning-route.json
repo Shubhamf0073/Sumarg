@@ -1,0 +1,46 @@
+{
+  "name": "morning-route",
+  "description": "Tap path on a morning route: two riders board and alight, a quick second tap (duplicate), an unknown card with a photo, an SOS pressed and cleared at the key.",
+  "route": {
+    "code": "R-01",
+    "direction": "to_school",
+    "speed_kmh": 25,
+    "dwell_s": 60,
+    "path": [
+      { "at": [23.03000, 72.50000], "stop": "Ghatlodia" },
+      { "at": [23.03300, 72.50400] },
+      { "at": [23.03600, 72.50800], "stop": "Sola" },
+      { "at": [23.03950, 72.51200] },
+      { "at": [23.04300, 72.51600], "stop": "School gate", "radius_m": 80 }
+    ]
+  },
+  "report_s": 10,
+  "students": [
+    { "name": "Aarav Shah", "card": "04A1B2C3D4E5F6", "stop": "Ghatlodia", "guardians": 2 },
+    { "name": "Diya Patel", "card": "0A1B2C3D", "stop": "Sola" }
+  ],
+  "actions": [
+    { "stop": "Ghatlodia", "offset_s": 10, "tap": "Aarav Shah" },
+    { "stop": "Ghatlodia", "offset_s": 13, "tap": "Aarav Shah", "photo": false },
+    { "stop": "Ghatlodia", "offset_s": 30, "uid": "0BADCAFE" },
+    { "stop": "Sola", "offset_s": 10, "tap": "Diya Patel" },
+    { "stop": "Sola", "offset_s": 40, "sos": "btn1", "clear_after_s": 20 },
+    { "stop": "School gate", "offset_s": 10, "tap": "Aarav Shah" },
+    { "stop": "School gate", "offset_s": 20, "tap": "Diya Patel" }
+  ],
+  "expect": {
+    "boardings": [
+      { "student": "Aarav Shah", "kind": "board", "stop": "Ghatlodia" },
+      { "student": "Diya Patel", "kind": "board", "stop": "Sola" },
+      { "student": "Aarav Shah", "kind": "alight", "stop": "School gate" },
+      { "student": "Diya Patel", "kind": "alight", "stop": "School gate" }
+    ],
+    "tap_results": { "board": 2, "alight": 2, "duplicate": 1, "unknown_card": 1 },
+    "alerts": [
+      { "kind": "unknown_card", "severity": "normal", "photo": true },
+      { "kind": "sos", "severity": "critical", "photo": false }
+    ],
+    "photos": 5,
+    "live": true
+  }
+}

@@ -1,0 +1,299 @@
+// Package scenario loads and validates simulator scenarios (tools/simulator/scenarios/*.json). A scenario is one
+// school's bus run: the route as a path of waypoints (some of them stops), the riders with their cards, what happens
+// at each stop (taps, SOS), the unit faults to inject (power cut, lost signal) and the results the platform must
+// produce. Every run seeds the scenario into two new schools with the same cards, so the checks also prove that
+// nothing crosses between schools.
+package scenario
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"regexp"
+	"strings"
+)
+
+// Scenario is one parsed scenario file.
+type Scenario struct {
+	Name        string    `json:"name"`
+	Description string    `json:"description"`
+	Route       Route     `json:"route"`
+	ReportS     int       `json:"report_s"` // fix interval (default 10)
+	Students    []Student `json:"students"`
+	Actions     []Action  `json:"actions"`
+	Faults      []Fault   `json:"faults"`
+	Expect      Expect    `json:"expect"`
+}
+
+// Route is the bus route: waypoints in driving order; waypoints with a Stop name are the route's stops.
+type Route struct {
+	Code      string     `json:"code"`
+	Direction string     `json:"direction"` // to_school | from_school
+	SpeedKmh  float64    `json:"speed_kmh"`
+	DwellS    int        `json:"dwell_s"` // time stopped at each stop (default 60)
+	Path      []Waypoint `json:"path"`
+}
+
+// Waypoint is one point of the path; Stop names a stop there (RadiusM default 60).
+type Waypoint struct {
+	At      [2]float64 `json:"at"` // [lat, lon]
+	Stop    string     `json:"stop,omitempty"`
+	RadiusM int        `json:"radius_m,omitempty"`
+}
+
+// Student is one rider: card UID, the stop they ride from/to, and how many guardians are linked (default 1).
+type Student struct {
+	Name      string `json:"name"`
+	Card      string `json:"card"`
+	Stop      string `json:"stop"`
+	Guardians int    `json:"guardians"`
+}
+
+// Action happens OffsetS seconds after the bus arrives at Stop: a tap of a student's card (Tap = student name) or of
+// an unknown card (UID), or an SOS press (SOS = source, e.g. "btn1"; ClearAfterS > 0 clears it at the key that much
+// later). Photo (default true) makes the unit send a photo with a tap.
+type Action struct {
+	Stop        string `json:"stop"`
+	OffsetS     int    `json:"offset_s"`
+	Tap         string `json:"tap,omitempty"`
+	UID         string `json:"uid,omitempty"`
+	Photo       *bool  `json:"photo,omitempty"`
+	SOS         string `json:"sos,omitempty"`
+	ClearAfterS int    `json:"clear_after_s,omitempty"`
+}
+
+// WantsPhoto reports whether a tap sends a photo.
+func (a Action) WantsPhoto() bool { return a.Photo == nil || *a.Photo }
+
+// Fault is a unit fault, AtS seconds after the run starts, lasting DurS: power_cut (external power lost: POWER_CUT,
+// then POWER_RESTORE; the unit runs on its battery) or offline (signal lost: the connection drops without a
+// DISCONNECT, so the broker sends the Last Will; the journal keeps everything and replays it in seq order on
+// reconnect).
+type Fault struct {
+	Kind string `json:"kind"`
+	AtS  int    `json:"at_s"`
+	DurS int    `json:"dur_s"`
+}
+
+// Fault kinds.
+const (
+	FaultPowerCut = "power_cut"
+	FaultOffline  = "offline"
+)
+
+// Expect is what the platform must hold for each school after the run.
+type Expect struct {
+	// Boardings in time order: the server's board/alight decisions (duplicates make none).
+	Boardings []Boarding `json:"boardings"`
+	// TapResults counts unit_events TAP rows per result (board, alight, duplicate, unknown_card, no_trip).
+	TapResults map[string]int `json:"tap_results"`
+	// Alerts in time order.
+	Alerts []Alert `json:"alerts"`
+	// Photos is the number of boarding photos filed for the school.
+	Photos int `json:"photos"`
+	// Live: the bus's vehicle_live row reaches the last fix (ingest flushes it every 30 s, so the run waits).
+	Live bool `json:"live"`
+}
+
+// Boarding is one expected boarding: the student, board/alight, and the stop it was matched to ("" = off-stop).
+type Boarding struct {
+	Student string `json:"student"`
+	Kind    string `json:"kind"`
+	Stop    string `json:"stop"`
+}
+
+// Alert is one expected alert.
+type Alert struct {
+	Kind     string `json:"kind"`
+	Severity string `json:"severity"`
+	Photo    bool   `json:"photo"`
+}
+
+var (
+	nameRE = regexp.MustCompile(`^[a-z][a-z0-9-]{1,15}$`) // school codes are "sim-<name>-a-xxxxxx" (≤ 30)
+	codeRE = regexp.MustCompile(`^[A-Z0-9-]{2,12}$`)
+	cardRE = regexp.MustCompile(`^(?:[0-9A-F]{8}|[0-9A-F]{14}|[0-9A-F]{20})$`) // 4/7/10-byte UIDs (docs/13 §3)
+)
+
+// MaxDuration bounds a run: the timeline is placed in the recent past (it ends about now), inside the unit's
+// allocation and today's positions partition.
+const MaxDuration = 90 * 60 // seconds
+
+// Load reads and validates a scenario file.
+func Load(path string) (*Scenario, error) {
+	b, err := os.ReadFile(path) // #nosec G304 -- the operator names the scenario
+	if err != nil {
+		return nil, fmt.Errorf("scenario: %w", err)
+	}
+	return Parse(b)
+}
+
+// Parse decodes (unknown fields refused) and validates a scenario, filling defaults.
+func Parse(b []byte) (*Scenario, error) {
+	dec := json.NewDecoder(strings.NewReader(string(b)))
+	dec.DisallowUnknownFields()
+	var sc Scenario
+	if err := dec.Decode(&sc); err != nil {
+		return nil, fmt.Errorf("scenario: %w", err)
+	}
+	if sc.ReportS == 0 {
+		sc.ReportS = 10
+	}
+	if sc.Route.DwellS == 0 {
+		sc.Route.DwellS = 60
+	}
+	for i := range sc.Route.Path {
+		if sc.Route.Path[i].Stop != "" && sc.Route.Path[i].RadiusM == 0 {
+			sc.Route.Path[i].RadiusM = 60
+		}
+	}
+	for i := range sc.Students {
+		if sc.Students[i].Guardians == 0 {
+			sc.Students[i].Guardians = 1
+		}
+	}
+	if err := sc.validate(); err != nil {
+		return nil, fmt.Errorf("scenario %q: %w", sc.Name, err)
+	}
+	return &sc, nil
+}
+
+func (sc *Scenario) validate() error {
+	var errs []error
+	bad := func(format string, a ...any) { errs = append(errs, fmt.Errorf(format, a...)) }
+	if !nameRE.MatchString(sc.Name) {
+		bad("name must match %s", nameRE)
+	}
+	r := sc.Route
+	if !codeRE.MatchString(r.Code) {
+		bad("route.code must match %s", codeRE)
+	}
+	if r.Direction != "to_school" && r.Direction != "from_school" {
+		bad("route.direction must be to_school or from_school")
+	}
+	if r.SpeedKmh <= 0 || r.SpeedKmh > 80 {
+		bad("route.speed_kmh must be in (0, 80]")
+	}
+	if r.DwellS < 0 || r.DwellS > 600 {
+		bad("route.dwell_s must be in [0, 600]")
+	}
+	if sc.ReportS < 1 || sc.ReportS > 60 {
+		bad("report_s must be in [1, 60]")
+	}
+	if len(r.Path) < 2 {
+		bad("route.path needs at least two waypoints")
+	}
+	stops := map[string]bool{}
+	for i, w := range r.Path {
+		if w.At[0] < -90 || w.At[0] > 90 || w.At[1] < -180 || w.At[1] > 180 || (w.At[0] == 0 && w.At[1] == 0) {
+			bad("route.path[%d]: bad coordinates", i)
+		}
+		if w.Stop == "" {
+			continue
+		}
+		if stops[w.Stop] {
+			bad("route.path[%d]: stop %q twice", i, w.Stop)
+		}
+		stops[w.Stop] = true
+		if w.RadiusM < 20 || w.RadiusM > 300 {
+			bad("route.path[%d]: radius_m must be in [20, 300]", i)
+		}
+	}
+	if len(stops) == 0 {
+		bad("route.path has no stop")
+	}
+	students := map[string]bool{}
+	cards := map[string]bool{}
+	for i, s := range sc.Students {
+		if s.Name == "" || students[s.Name] {
+			bad("students[%d]: name empty or repeated", i)
+		}
+		students[s.Name] = true
+		if !cardRE.MatchString(s.Card) || cards[s.Card] {
+			bad("students[%d]: card must be 8/14/20 uppercase hex digits, unique", i)
+		}
+		cards[s.Card] = true
+		if !stops[s.Stop] {
+			bad("students[%d]: unknown stop %q", i, s.Stop)
+		}
+		if s.Guardians < 1 || s.Guardians > 4 {
+			bad("students[%d]: guardians must be 1–4", i)
+		}
+	}
+	for i, a := range sc.Actions {
+		if !stops[a.Stop] {
+			bad("actions[%d]: unknown stop %q", i, a.Stop)
+		}
+		if a.OffsetS < 0 || a.OffsetS > r.DwellS {
+			bad("actions[%d]: offset_s must be within the stop's dwell (0–%d)", i, r.DwellS)
+		}
+		n := 0
+		if a.Tap != "" {
+			n++
+			if !students[a.Tap] {
+				bad("actions[%d]: unknown student %q", i, a.Tap)
+			}
+		}
+		if a.UID != "" {
+			n++
+			if !cardRE.MatchString(a.UID) || cards[a.UID] {
+				bad("actions[%d]: uid must be a card UID no student holds", i)
+			}
+		}
+		if a.SOS != "" {
+			n++
+			if len(a.SOS) > 16 {
+				bad("actions[%d]: sos source longer than 16", i)
+			}
+		}
+		if n != 1 {
+			bad("actions[%d]: exactly one of tap, uid, sos", i)
+		}
+		if a.ClearAfterS < 0 || (a.ClearAfterS > 0 && a.SOS == "") {
+			bad("actions[%d]: clear_after_s only with sos", i)
+		}
+	}
+	for i, f := range sc.Faults {
+		if f.Kind != FaultPowerCut && f.Kind != FaultOffline {
+			bad("faults[%d]: kind must be power_cut or offline", i)
+		}
+		if f.AtS < 1 || f.DurS < 1 {
+			bad("faults[%d]: at_s and dur_s must be positive", i)
+		}
+	}
+	for i, b := range sc.Expect.Boardings {
+		if !students[b.Student] || (b.Kind != "board" && b.Kind != "alight") || (b.Stop != "" && !stops[b.Stop]) {
+			bad("expect.boardings[%d]: unknown student/stop or kind not board/alight", i)
+		}
+	}
+	for k := range sc.Expect.TapResults {
+		switch k {
+		case "board", "alight", "duplicate", "unknown_card", "no_trip":
+		default:
+			bad("expect.tap_results: unknown result %q", k)
+		}
+	}
+	return errors.Join(errs...)
+}
+
+// StopNames are the stops in driving order.
+func (sc *Scenario) StopNames() []string {
+	var out []string
+	for _, w := range sc.Route.Path {
+		if w.Stop != "" {
+			out = append(out, w.Stop)
+		}
+	}
+	return out
+}
+
+// StudentByName returns the named student.
+func (sc *Scenario) StudentByName(name string) (Student, bool) {
+	for _, s := range sc.Students {
+		if s.Name == name {
+			return s, true
+		}
+	}
+	return Student{}, false
+}

@@ -62,8 +62,9 @@ run: ## API + worker + ingest in one process (:8000 HTTP, :1883/:8883 MQTT)
 web: ## Vite dev server on :5173 (proxies /api and /b to :8000)
 	cd frontend && npm run dev
 
-test: ## Unit tests (no database) + portal/app typecheck + firmware logic tests
+test: ## Unit tests (no database) + simulator host tests + portal/app typecheck + firmware logic tests
 	cd backend && go test ./...
+	cd tools/simulator && go test ./...
 	cd frontend && npm run typecheck
 	cd mobile && npm run typecheck
 	$(MAKE) fw-test
@@ -75,6 +76,7 @@ test-integration: ## Isolation, numbering, permissions on sf_test with two tenan
 
 lint: ## golangci-lint (incl. architecture rules) + Biome (portal, app)
 	cd backend && golangci-lint run ./...
+	cd tools/simulator && golangci-lint run ./...
 	cd frontend && npm run lint
 	cd mobile && npm run lint
 
@@ -100,8 +102,9 @@ e2e: ## Playwright UAT smoke against the local stack (run + web must be running)
 app: ## Expo dev server for the parent/driver app
 	cd mobile && npx expo start
 
-sim: ## Device simulator: virtual buses over MQTT (SCENARIO=morning-route by default; M3.6)
-	cd tools/simulator && go run ./cmd/sim --scenario $${SCENARIO:-morning-route}
+sim: ## Device simulator against `make run`: seeds 2 demo schools, drives their buses over MQTT, checks (SCENARIO=morning-route)
+	cd tools/simulator && SIM_DATABASE_URL='$(call db_url,sf_platform,schoolfleet)' \
+	  go run ./cmd/sim --scenario $${SCENARIO:-morning-route} --broker localhost:$(MQTT_PLAIN_PORT)
 
 fw-test: ## Firmware logic tests on the host (PlatformIO native env; falls back to g++ if pio is missing)
 	@if command -v pio >/dev/null 2>&1; then cd firmware && pio test -e native; \

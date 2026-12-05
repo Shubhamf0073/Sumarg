@@ -28,7 +28,7 @@ Fleet demo (`schoolfleet-mobile.previasoftwares.com`, saved in `reference/demo/s
 | docs/02 hardware notes (power, BMS, modem, SD, opto blocks — inferred from a board photo; no KiCad exists) | review checklist items in `hardware/checklists/` only; SB-C1/SB-R1 are designed from scratch (docs/12) |
 | ADR-003 edge vs cloud split | taps decided on the unit, re-checked in the cloud |
 | `services/ingest` pipeline (validation, store, dead-letter) | M3.2 (adapted to the embedded broker) |
-| `tools/simulator` (virtual vehicles over MQTT, scenarios, e2e tests) | M3.6 → `tools/simulator` |
+| `tools/simulator` (virtual vehicles over MQTT, scenarios, e2e tests) | M3.6 → `tools/simulator`: structure kept (scenario → motion → device → publish → seed → checks); mining parts dropped; paho/YAML replaced by a client on mochi's codec and JSON scenarios (no new dependency) |
 | Skills `hw-bringup`, `protocol-change`, `provision-device`, `release-firmware`, `simulate`; agents `hardware-bringup`, `protocol-guardian` | `.claude/skills` + `.claude/agents` (adapted, §3) |
 
 ## 3. Not adopted, and why
