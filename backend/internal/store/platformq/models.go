@@ -138,6 +138,8 @@ type BusUnit struct {
 	LastStatus  []byte
 	CreatedAt   time.Time
 	AllocatedAt *time.Time
+	CfgVer      int32
+	CfgHash     []byte
 }
 
 type Campuse struct {

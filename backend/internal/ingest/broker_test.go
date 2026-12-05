@@ -113,6 +113,12 @@ type env struct {
 // newEnv starts a broker with a TLS and a plain listener on 127.0.0.1:0. verify, if set, replaces the comparison.
 func newEnv(t *testing.T, verify func(plain, encoded string) (bool, error)) *env {
 	t.Helper()
+	return newEnvDown(t, verify, nil)
+}
+
+// newEnvDown is newEnv with a config publisher reading down.
+func newEnvDown(t *testing.T, verify func(plain, encoded string) (bool, error), down DownlinkStore) *env {
+	t.Helper()
 	e := &env{units: &fakeUnits{}, sink: &recordSink{}, certDir: t.TempDir(),
 		clock: clock.NewFake(time.Date(2026, 11, 28, 8, 0, 0, 0, time.UTC))}
 	certFile, keyFile, pool, err := mqtttest.WriteCert(e.certDir, "first")
@@ -126,7 +132,7 @@ func newEnv(t *testing.T, verify func(plain, encoded string) (bool, error)) *env
 	counted := func(plain, encoded string) (bool, error) { e.verifies.Add(1); return verify(plain, encoded) }
 	b, err := New(Config{TLSAddr: "127.0.0.1:0", CertFile: certFile, KeyFile: keyFile, PlainAddr: "127.0.0.1:0",
 		MaxUnits: 10}, Deps{Units: e.units, Verify: counted, Sink: e.sink, Clock: e.clock,
-		Log: slog.New(slog.DiscardHandler)})
+		Log: slog.New(slog.DiscardHandler), Downlink: down})
 	if err != nil {
 		t.Fatal(err)
 	}

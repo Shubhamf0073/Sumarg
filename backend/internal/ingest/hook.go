@@ -95,13 +95,15 @@ type hook struct {
 
 	mu    sync.RWMutex
 	conns map[*mqtt.Client]Unit // authenticated connections; looked up by the ACL and publish hooks
+
+	down *downlink // nil = no config publisher (Deps.Downlink unset)
 }
 
 func (h *hook) ID() string { return "sumarg-units" }
 
 func (h *hook) Provides(b byte) bool {
 	return bytes.Contains([]byte{mqtt.OnConnectAuthenticate, mqtt.OnACLCheck, mqtt.OnPublish, mqtt.OnWill,
-		mqtt.OnDisconnect}, []byte{b})
+		mqtt.OnDisconnect, mqtt.OnSubscribed}, []byte{b})
 }
 
 // OnConnectAuthenticate: cheap checks first, then bus_units, and argon2 only for a known unit that may connect.
@@ -220,7 +222,7 @@ func (h *hook) OnACLCheck(cl *mqtt.Client, topic string, write bool) bool {
 // subscribe to status, and the server takes status from the sink. Only the server's own config is retained (M3.5).
 func (h *hook) OnPublish(cl *mqtt.Client, pk packets.Packet) (packets.Packet, error) {
 	if cl.Net.Inline {
-		return pk, nil // the server's own publishes (config/cmd, M3.5)
+		return pk, nil // the server's own publishes (config/cmd, downlink.go)
 	}
 	u, ok := h.unit(cl)
 	if !ok {
@@ -246,6 +248,26 @@ func (h *hook) OnPublish(cl *mqtt.Client, pk packets.Packet) (packets.Packet, er
 		}
 	}
 	return pk, nil
+}
+
+// OnSubscribed: a unit subscribing to one of its config topics gets its current config as that topic's retained
+// message (docs/13 §6), whatever {tk} it used. The ACL has already refused any other topic.
+func (h *hook) OnSubscribed(cl *mqtt.Client, pk packets.Packet, codes []byte) {
+	if h.down == nil || cl.Net.Inline {
+		return
+	}
+	u, ok := h.unit(cl)
+	if !ok {
+		return
+	}
+	for i, sub := range pk.Filters {
+		if i >= len(codes) || codes[i] > packets.CodeGrantedQos2.Code {
+			continue
+		}
+		if ch, _, ok := ownTopic(sub.Filter, u.UID); ok && ch == ChanConfig {
+			h.down.subscribed(u.ID, sub.Filter)
+		}
+	}
 }
 
 // OnWill: the Last Will (checked at CONNECT to be the unit's own status) is delivered but not retained, for the same

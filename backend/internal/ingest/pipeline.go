@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log/slog"
 	"sync"
 	"sync/atomic"
@@ -116,6 +117,8 @@ type PipelineStore interface {
 	// ReplayRejects lists unit_rejects telemetry rows to replay after id `after`; MarkReplayed sets replayed_at.
 	ReplayRejects(ctx context.Context, after int64, limit int) ([]ReplayRow, error)
 	MarkReplayed(ctx context.Context, id int64, at time.Time) error
+	// AckCommand records the unit's ack of its own unit_commands row; false = no open command of this unit has id.
+	AckCommand(ctx context.Context, u Unit, id int64, ok bool, result []byte, at time.Time) (bool, error)
 	Flush(ctx context.Context, rows []live.Notice, seen []UnitSeen) error
 	EnsurePartitions(ctx context.Context) error
 }
@@ -179,6 +182,7 @@ type pipeStats struct {
 	photosCapped    atomic.Int64 // photos over photosPerHour (no PUBACK)
 	keptBefore      atomic.Int64 // batches kept raw for a TAP/SOS from before the unit's allocation
 	replayed        atomic.Int64 // unit_rejects rows replayed
+	ackUnknown      atomic.Int64 // acks for no open command of the unit (ignored)
 
 	mu        sync.Mutex
 	lastWhere string // the last refused message: uid, channel, JSON pointer (never values)
@@ -204,10 +208,53 @@ func (p *Pipeline) Handle(ctx context.Context, m Message) error {
 		return p.status(ctx, m)
 	case ChanPhoto:
 		return p.photo(ctx, m)
-	default: // ack arrives with M3.5; no unit sends it before that ships
+	case ChanAck:
+		return p.ack(ctx, m)
+	default:
 		p.heard(m.Unit, m.Received)
 		return nil
 	}
+}
+
+// maxAckResult: an ack longer than this is stored without its err/r (unit_commands.result is not a dumping ground).
+const maxAckResult = 2 << 10
+
+type ackIn struct {
+	ID string `json:"id"`
+	OK bool   `json:"ok"`
+	T  int64  `json:"t"`
+}
+
+// ack records a unit's answer to one of its commands (docs/13 §5). An ack for an id that is not one of this unit's
+// open commands (another unit's, a resend, a command it made up) changes nothing and is acknowledged.
+func (p *Pipeline) ack(ctx context.Context, m Message) error {
+	if err := protocol.Validate("ack", m.Payload); err != nil {
+		return p.refuse(ctx, m, rejectInvalid, &p.stats.invalid, protocol.Where(err))
+	}
+	var a ackIn
+	if err := json.Unmarshal(m.Payload, &a); err != nil {
+		return p.refuse(ctx, m, rejectInvalid, &p.stats.invalid, "")
+	}
+	p.heard(m.Unit, m.Received)
+	id, err := commandID(a.ID)
+	if err != nil {
+		p.stats.ackUnknown.Add(1)
+		return nil
+	}
+	result := m.Payload
+	if len(result) > maxAckResult {
+		if result, err = json.Marshal(a); err != nil {
+			return fmt.Errorf("ack: %w", err)
+		}
+	}
+	found, err := p.store.AckCommand(ctx, m.Unit, id, a.OK, result, m.Received)
+	if err != nil {
+		return err
+	}
+	if !found {
+		p.stats.ackUnknown.Add(1)
+	}
+	return nil
 }
 
 // recordIn is a telemetry record as decoded here: numbers as float64, because the schema's integers may arrive as
@@ -658,6 +705,7 @@ func (p *Pipeline) logStats() {
 		{"events_before_allocation", &p.stats.eventsBefore}, {"events_unit_moved", &p.stats.eventsMoved},
 		{"taps_no_trip", &p.stats.tapsNoTrip}, {"bad_photo", &p.stats.badPhoto},
 		{"photos_capped", &p.stats.photosCapped}, {"kept_before_allocation", &p.stats.keptBefore}, {"replayed", &p.stats.replayed},
+		{"acks_unknown", &p.stats.ackUnknown},
 	} {
 		if n := c.v.Swap(0); n != 0 {
 			attrs = append(attrs, slog.Int64(c.name, n))

@@ -27,6 +27,11 @@ with `/device-protocol` (the `protocol-guardian` review applies).
 | ↓ | `v1/t/{tk}/d/{id}/config` | 1 | yes | `config.v1.json` — full desired config incl. **roster** and **trip** (Sumarg additions) |
 | ↓ | `v1/t/{tk}/d/{id}/cmd` | 1 | no | `command.v1.json` — OTA, REBOOT, TRIP_START, TRIP_END, SELFTEST |
 
+Down topics (M3.5): the unit subscribes to its `config` and `cmd` topics on **every** connect, with the `{tk}` it holds
+(`_pool` until its first config names its school — `config.tk`). Retained messages match exact topics, so the server
+publishes the config on the config topic(s) the unit is subscribed to, whatever their `{tk}`, and clears the retained
+config of any topic it no longer subscribes to (or of every topic once the unit leaves its school).
+
 ## 3. Telemetry
 
 Same envelope as Previa Fleet: `{"v":1,"did","fw","bt","recs":[…],"evs":[…]}` (example:
@@ -75,6 +80,12 @@ Previa Fleet commands (`REBOOT`, `PING`, `BUZZER_TEST`, `REQUEST_STATUS`, `SET_S
 driver starts/ends in the app; both fields required) and `SOS_CLEAR` (no `p`). Examples `command.v1.trip-start.json`,
 `…trip-end.json`, `…sos-clear.json`. Every command has `id`; the unit acks with `ack.v1` (`ok`/`err` + detail).
 
+Queue (M3.5): `unit_commands` (platform-only). `ingest.EnqueueCommand` validates the command and requires `exp`
+(at most 7 days ahead). Ingest sends a unit's queued commands, oldest first, on its `cmd` topic within 10 s while it is
+connected and subscribed (`id` = `c<row id>`), marks them `sent`, and never sends one whose `exp` has passed
+(`expired`). The `ack` with that id marks it `acked` (`ok`) or `failed`; an ack for another unit's command, an unknown
+id or a second ack changes nothing. An invalid ack is kept raw in `unit_rejects` like status.
+
 ## 6. Config (retained, full document)
 
 Previa Fleet `config.v1` (`cfgVer`, report policy, broker, APN, OTA channel…) plus:
@@ -95,6 +106,17 @@ unit, `ver` required. `routes` ≤ 16, each `geo` = stops in order as `[la, lo, 
 `start` is school-local `HH:MM`. `tap`: `dedupeS` 1–60, `minRideS` 0–3600, `jpegQ` 4–63, `frame` `QVGA`/`VGA`.
 `trip` (`id` + `route`, both required, ≤ 2³¹−1 like every trip/route id the unit holds) is the trip running now and is absent otherwise: the command starts a trip
 at once, the retained config lets a unit that rebooted or was offline at the start pick it up.
+
+Publisher (M3.5, `internal/ingest/downlink.go`): ingest rebuilds every allocated/installed unit's config from the
+database every 10 s and at start. Data: `tk` = school code; `school.speedKmh` = `tenant_settings.speed_limit_kmph`,
+`tz` Asia/Kolkata; `tap.photo` = `photo_on_tap`, `minRideS` = the server's (90), `dedupeS` 5, `jpegQ` 12, `VGA`;
+`report` as the example. Installed units only: `routes` = the bus's active routes with their active stops (cut to
+16 / 64), `roster` = `vehicle_rosters.ver` + current cards of active transport students on those routes (first word of
+the name, ≤ 15 characters; uids of other lengths left out), `trip` = the bus's started trip. `cfgVer` is
+`bus_units.cfg_ver`: it moves only when the config (without cfgVer) changes, so a restart republishes the same one.
+The config is validated before publishing; one that fails, or a roster over 128 cards, is not published (the unit
+keeps the previous one; logged). A unit whose school, bus or status changes while connected is disconnected and
+reconnects with its new allocation.
 
 ## 7. Versioning
 

@@ -46,8 +46,10 @@ type Deps struct {
 	Units  UnitStore
 	Verify func(plain, encoded string) (bool, error)
 	Sink   Sink // nil = accept everything
-	Clock  clock.Clock
-	Log    *slog.Logger
+	// Downlink is where unit configs and commands come from (M3.5); nil = none published (tests, local without a DB).
+	Downlink DownlinkStore
+	Clock    clock.Clock
+	Log      *slog.Logger
 }
 
 // Broker is the embedded MQTT broker. New binds the listeners; Run serves until its context ends.
@@ -56,6 +58,7 @@ type Broker struct {
 	hook      *hook
 	certs     *certReloader // nil without a TLS listener
 	listeners []*listener
+	down      *downlink // nil without Deps.Downlink
 	clock     clock.Clock
 	log       *slog.Logger
 	warned    time.Time // last certificate-expiry warning
@@ -105,6 +108,10 @@ func New(cfg Config, d Deps) (*Broker, error) {
 		Logger:       slog.New(minLevel{Handler: log.Handler(), min: slog.LevelError}),
 		InlineClient: true, // the server publishes config and commands (M3.5)
 	})
+	if d.Downlink != nil {
+		b.down = newDownlink(d.Downlink, mochiNet{srv: b.srv, hook: b.hook}, d.Clock, log)
+		b.hook.down = b.down
+	}
 	if err := b.srv.AddHook(b.hook, nil); err != nil {
 		return nil, fmt.Errorf("ingest: %w", err)
 	}
@@ -155,7 +162,8 @@ func (b *Broker) Addr(id string) string {
 func (b *Broker) Connected() int { return b.hook.connected() }
 
 // Run serves until ctx ends, then disconnects every unit. Each minute it reloads a renewed certificate and logs a
-// summary of refused traffic.
+// summary of refused traffic; every downlinkEvery (and once at start) it publishes changed unit configs and sends
+// queued commands.
 func (b *Broker) Run(ctx context.Context) error {
 	b.hook.base = ctx // before Serve starts the listeners, so every hook call sees it
 	if err := b.srv.Serve(); err != nil {
@@ -170,6 +178,13 @@ func (b *Broker) Run(ctx context.Context) error {
 	}
 	t := time.NewTicker(tickEvery)
 	defer t.Stop()
+	var downC <-chan time.Time
+	if b.down != nil {
+		b.down.tick(ctx)
+		dt := time.NewTicker(downlinkEvery)
+		defer dt.Stop()
+		downC = dt.C
+	}
 	for {
 		select {
 		case <-ctx.Done():
@@ -177,6 +192,8 @@ func (b *Broker) Run(ctx context.Context) error {
 			return nil
 		case <-t.C:
 			b.tick()
+		case <-downC:
+			b.down.tick(ctx)
 		}
 	}
 }

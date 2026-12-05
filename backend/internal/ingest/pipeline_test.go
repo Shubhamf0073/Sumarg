@@ -48,6 +48,7 @@ type fakePipeStore struct {
 	replay      []ReplayRow
 	replayCalls int
 	marked      []int64
+	acks        []ackCall
 	moved       bool // SaveStatus / MarkOffline find no allocated/installed row
 
 	mustStoreAfter   time.Time
@@ -833,5 +834,59 @@ func TestPhotosAreCappedPerUnit(t *testing.T) {
 	}
 	if len(st.photos) != photosPerHour+2 {
 		t.Fatalf("stored %d", len(st.photos))
+	}
+}
+
+func (f *fakePipeStore) AckCommand(_ context.Context, u Unit, id int64, ok bool, result []byte, _ time.Time) (bool,
+	error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.acks = append(f.acks, ackCall{unit: u.ID, id: id, ok: ok, result: string(result)})
+	return id != 404, nil
+}
+
+type ackCall struct {
+	unit, id int64
+	ok       bool
+	result   string
+}
+
+func TestPipelineAck(t *testing.T) {
+	ctx := context.Background()
+	p, st, clk := newPipe(t)
+	send := func(payload string) error {
+		return p.Handle(ctx, Message{Unit: busUnit, Channel: ChanAck, Payload: []byte(payload), Received: clk.Now()})
+	}
+	for _, payload := range []string{
+		`{"v":1,"id":"c7","ok":true,"t":1764900000}`,
+		`{"v":1,"id":"c8","ok":false,"t":1764900000,"err":"no trip"}`,
+		`{"v":1,"id":"c404","ok":true,"t":1764900000}`,     // not this unit's open command: ignored
+		`{"v":1,"id":"PV-cmd-1","ok":true,"t":1764900000}`, // not ours at all: never reaches the store
+	} {
+		if err := send(payload); err != nil {
+			t.Fatalf("%s: %v", payload, err)
+		}
+	}
+	if len(st.acks) != 3 || st.acks[0].id != 7 || !st.acks[0].ok || st.acks[1].id != 8 || st.acks[1].ok ||
+		st.acks[0].unit != busUnit.ID || !strings.Contains(st.acks[1].result, "no trip") {
+		t.Fatalf("acks %+v", st.acks)
+	}
+	if p.stats.ackUnknown.Load() != 2 {
+		t.Errorf("unknown acks %d", p.stats.ackUnknown.Load())
+	}
+
+	big := `{"v":1,"id":"c9","ok":false,"t":1,"err":"` + strings.Repeat("x", maxAckResult) + `"}`
+	if err := send(big); err != nil {
+		t.Fatal(err)
+	}
+	if r := st.acks[len(st.acks)-1].result; len(r) > 100 || strings.Contains(r, "xxx") {
+		t.Errorf("oversized ack stored as %q", r)
+	}
+
+	if err := send(`{"v":1,"ok":true}`); err != nil { // invalid: kept raw, acknowledged
+		t.Fatal(err)
+	}
+	if len(st.rejects) != 1 || st.rejects[0].Channel != ChanAck {
+		t.Errorf("rejects %+v", st.rejects)
 	}
 }

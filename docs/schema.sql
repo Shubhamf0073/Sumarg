@@ -365,6 +365,8 @@ CREATE TABLE bus_units (
     created_at       timestamptz NOT NULL DEFAULT now(),
     allocated_at     timestamptz,                          -- to its current school; earlier fixes are refused (a
                                                            -- returned unit's journal must not reach the next school)
+    cfg_ver          integer NOT NULL DEFAULT 0,           -- config.v1 cfgVer last built for the unit (M3.5)
+    cfg_hash         bytea,                                -- SHA-256 of that config without cfgVer: same hash, same ver
     UNIQUE (tenant_id, id),
     FOREIGN KEY (tenant_id, vehicle_id) REFERENCES vehicles (tenant_id, id),
     CONSTRAINT bus_units_alloc CHECK (status = 'stock' OR status = 'retired' OR tenant_id IS NOT NULL),
@@ -382,8 +384,11 @@ CREATE TABLE unit_commands (                     -- cloud → unit commands, sen
     created_at    timestamptz NOT NULL DEFAULT now(),
     sent_at       timestamptz,
     acked_at      timestamptz,
-    result        jsonb
+    result        jsonb                             -- the unit's ack.v1 (ok/err/r), as received
 );
+-- Ingest sends a unit's queued commands (oldest first) while it is connected, then waits for its ack; command.v1 id
+-- = "c<id>". cmd.exp (Unix s, required) passed → expired, never sent late (M3.5).
+CREATE INDEX unit_commands_open ON unit_commands (unit_id, id) WHERE status IN ('queued','sent');
 
 -- Unit messages ingest refused (schema / wrong did), kept raw so a fixed parser can replay them: a refused batch may
 -- hold TAP or SOS events, which are never lost (invariant 5). The unit gets its PUBACK, so this row is the only copy.

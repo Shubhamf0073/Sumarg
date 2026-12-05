@@ -137,7 +137,8 @@ func setup(ctx context.Context, cfg config.Config, log *slog.Logger) (*app.Runti
 		},
 		Ingest: []func(context.Context) error{
 			func(ctx context.Context) error {
-				return runBroker(ctx, cfg, ingest.DBUnits{DB: inPlatformRead}, pipeline, log)
+				return runBroker(ctx, cfg, ingest.DBUnits{DB: inPlatformRead}, pipeline,
+					ingest.DBDownlink{DB: inPlatform}, log)
 			},
 			pipeline.Run, // vehicle_live + last_seen_at every 30 s
 		},
@@ -179,15 +180,15 @@ func brokerConfig(cfg config.Config) ingest.Config {
 // runBroker is the ingest loop. It builds the broker here, not in setup, so api and worker containers (which don't
 // mount /certs) never load the certificate.
 func runBroker(ctx context.Context, cfg config.Config, units ingest.UnitStore, sink ingest.Sink,
-	log *slog.Logger) error {
+	down ingest.DownlinkStore, log *slog.Logger) error {
 	bc := brokerConfig(cfg)
 	if bc.TLSAddr == "" && bc.PlainAddr == "" {
 		log.Warn("ingest: no MQTT listener (local without MQTT_CERT or MQTT_PLAIN_PORT)")
 		<-ctx.Done()
 		return nil
 	}
-	b, err := ingest.New(bc, ingest.Deps{Units: units, Verify: devicesecret.Verify, Sink: sink, Clock: clock.System{},
-		Log: log})
+	b, err := ingest.New(bc, ingest.Deps{Units: units, Verify: devicesecret.Verify, Sink: sink, Downlink: down,
+		Clock: clock.System{}, Log: log})
 	if err != nil {
 		return err
 	}

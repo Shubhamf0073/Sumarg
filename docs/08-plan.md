@@ -177,7 +177,7 @@ and its host tests, Expo app config.
     `installed_at = now()`, in the same statement that changes status/tenant/vehicle (the CHECKs only require them
     to be non-null — a reused unit keeping the old cutoff would let its journal through). M7.5: wipe the journal at
     re-provisioning; replaying `unit_rejects` (M3.3/M3.4) must apply the same bounds
-  - [ ] M3.5: a unit reallocated (other bus/school, repair) while connected keeps its CONNECT snapshot until it
+  - [x] M3.5: a unit reallocated (other bus/school, repair) while connected keeps its CONNECT snapshot until it
     reconnects; positions already follow `bus_units` (unit in another school → nothing stored), but the live map
     doesn't. Disconnect the unit when its allocation changes
   - [ ] M3.7 offline detector: the ingest live map starts empty, so after a restart a unit that disconnects before
@@ -188,7 +188,7 @@ and its host tests, Expo app config.
   `roster`, `tap`, retained `trip`; commands TRIP_START/TRIP_END/SOS_CLEAR; status `rdr`, `cam`, `roster`, `trip`.
   Go types + examples; firmware `src/logic/codec.h` writes the events and reads roster/tap/trip, host-tested against
   the examples. Ingest parks school-event batches (migration 00017 `pending_events`).)
-  - [ ] M3.5: build `config.v1` from `protocol.Config` (validate before publishing; names cut to 15 chars, ≤ 128 cards)
+  - [x] M3.5: build `config.v1` from `protocol.Config` (validate before publishing; names cut to 15 chars, ≤ 128 cards)
   - [ ] M3.6: the simulator sends exactly what `testdata/examples/telemetry.v1.tap.json` / `.sos.json` show
   - [ ] M4.2: firmware reads `routes[].geo` (the codec's filter skips it today)
 - [x] M3.4 TAP handling: server-side direction, boarding + photo file + notifications in one tx; unknown card alert **[opus] [review]**
@@ -221,10 +221,24 @@ and its host tests, Expo app config.
     ever scaled out). `unit_rejects` `before_allocation` rows are written again on a resend (purged by M3.7)
   - [ ] Replayed batches stamp no trip on their positions (they are old; the bus's current trip would be wrong) —
     the trip-path builder (M4.2) should take trip times, not the stamp
-- [ ] M3.5 Config publisher (retained): roster + routes + tap settings per unit when data changes; commands queue (`unit_commands`)
-  - also publish every allocated/installed unit's config **when ingest starts**: the broker's retained store is in
+- [x] M3.5 Config publisher (retained): roster + routes + tap settings per unit when data changes; commands queue (`unit_commands`)
+  (`internal/ingest/downlink*.go`, `queries/platform/downlink.sql`, migration 00020: `bus_units.cfg_ver/cfg_hash`,
+  `unit_commands_open`. Ingest rebuilds every unit's config every 10 s and at start, cfgVer moves with the hash only;
+  published retained on the config topic(s) the unit subscribed to, whatever `{tk}`, stale ones cleared; a unit whose
+  allocation changed is disconnected. Commands: `ingest.EnqueueCommand` (exp required), sent while connected as
+  `c<id>`, acks recorded for the unit's own command only, expired never sent.)
+  - [x] also publish every allocated/installed unit's config **when ingest starts**: the broker's retained store is in
     memory, so after a restart or deploy a unit that connects would otherwise get no roster until its school's data
     changes
+  - [ ] **M4.2 decide first (human):** the app (sf_app) can't write `unit_commands` (deliberately not granted), so a
+    driver's trip start can't queue TRIP_START yet: a narrow grant/SECURITY DEFINER function (ADR), or ingest queues
+    the command when it sees the trip start (it already puts the trip in the config). Either way commands wait for
+    the next 10 s downlink tick — add a wake-up (NOTIFY) if that is too slow
+  - [ ] M4.x / firmware: subscribe to `config` and `cmd` on every connect with the held `{tk}`; take `config.tk` for
+    later connects (docs/13 §2). The M3.6 simulator does the same
+  - [ ] Portal: warn when a bus's roster exceeds 128 cards (its unit's config is then not published; only logged)
+  - [ ] Review follow-ups (minor): each tick reads every unit's config data (5 queries) — fine for Phase 1; switch to
+    change detection (roster ver / version columns) if units reach thousands
 - [ ] M3.6 Simulator (port Previa Fleet `tools/simulator`): virtual buses follow route polylines, tap roster cards, SOS, power cut, offline replay; `make sim` **[review]**
 - [ ] M3.7 Partition jobs (ensure ahead, drop old), photo/position retention, unit-offline detector
 
