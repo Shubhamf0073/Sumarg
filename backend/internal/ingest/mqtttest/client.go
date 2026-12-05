@@ -100,22 +100,35 @@ func (c *Client) Connect(p Connect) (byte, error) {
 
 // Subscribe sends SUBSCRIBE for one filter at QoS 1 and returns the SUBACK return code (0x80 = refused).
 func (c *Client) Subscribe(id uint16, filter string) (byte, error) {
-	pk := packets.Packet{FixedHeader: packets.FixedHeader{Type: packets.Subscribe, Qos: 1}, ProtocolVersion: 4,
-		PacketID: id, Filters: packets.Subscriptions{{Filter: filter, Qos: 1}}}
-	var buf bytes.Buffer
-	if err := pk.SubscribeEncode(&buf); err != nil {
+	codes, err := c.SubscribeMany(id, filter)
+	if err != nil {
 		return 0, err
 	}
+	return codes[0], nil
+}
+
+// SubscribeMany sends one SUBSCRIBE for several filters at QoS 1 and returns the SUBACK return codes in order.
+func (c *Client) SubscribeMany(id uint16, filters ...string) ([]byte, error) {
+	subs := make(packets.Subscriptions, 0, len(filters))
+	for _, f := range filters {
+		subs = append(subs, packets.Subscription{Filter: f, Qos: 1})
+	}
+	pk := packets.Packet{FixedHeader: packets.FixedHeader{Type: packets.Subscribe, Qos: 1}, ProtocolVersion: 4,
+		PacketID: id, Filters: subs}
+	var buf bytes.Buffer
+	if err := pk.SubscribeEncode(&buf); err != nil {
+		return nil, err
+	}
 	if err := c.write(buf.Bytes()); err != nil {
-		return 0, err
+		return nil, err
 	}
 	for {
 		ack, err := c.Read(5 * time.Second)
 		if err != nil {
-			return 0, err
+			return nil, err
 		}
-		if ack.FixedHeader.Type == packets.Suback && ack.PacketID == id && len(ack.ReasonCodes) == 1 {
-			return ack.ReasonCodes[0], nil
+		if ack.FixedHeader.Type == packets.Suback && ack.PacketID == id && len(ack.ReasonCodes) == len(filters) {
+			return ack.ReasonCodes, nil
 		}
 	}
 }

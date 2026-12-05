@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"strconv"
 	"sync"
 	"time"
@@ -94,12 +95,23 @@ func newDownlink(store DownlinkStore, net downNet, clk clock.Clock, log *slog.Lo
 
 // subscribed is called when a unit's connection subscribes to one of its config topics: the current config is set as
 // that topic's retained message so the subscribe delivers it. Before the first tick there is nothing yet: the tick
-// publishes it.
-func (d *downlink) subscribed(unitID int64, topic string) {
+// publishes it. session is every config topic that connection now subscribes to (topic included, ≤ maxSubsPerChannel):
+// the unit's other retained topics are cleared at once, so reconnecting with new {tk} values between ticks can't
+// pile up retained copies (an offline unit keeps its retained topics until the next connect).
+func (d *downlink) subscribed(unitID int64, topic string, session []string) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	du := d.units[unitID]
-	if du == nil || du.payload == nil || du.retained[topic] {
+	if du == nil || du.payload == nil {
+		return
+	}
+	for t := range du.retained {
+		if t != topic && !slices.Contains(session, t) {
+			d.net.retain(t, nil) // an empty retained message deletes the topic's (no publish from inside the hook)
+			delete(du.retained, t)
+		}
+	}
+	if du.retained[topic] {
 		return
 	}
 	d.net.retain(topic, du.payload)

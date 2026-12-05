@@ -108,6 +108,7 @@ func New(cfg Config, d Deps) (*Broker, error) {
 		Logger:       slog.New(minLevel{Handler: log.Handler(), min: slog.LevelError}),
 		InlineClient: true, // the server publishes config and commands (M3.5)
 	})
+	b.hook.topics = b.srv.Topics
 	if d.Downlink != nil {
 		b.down = newDownlink(d.Downlink, mochiNet{srv: b.srv, hook: b.hook}, d.Clock, log)
 		b.hook.down = b.down

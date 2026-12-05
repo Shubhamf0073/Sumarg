@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"net"
 	"net/netip"
+	"strings"
 	"sync"
 	"time"
 
@@ -96,14 +97,15 @@ type hook struct {
 	mu    sync.RWMutex
 	conns map[*mqtt.Client]Unit // authenticated connections; looked up by the ACL and publish hooks
 
-	down *downlink // nil = no config publisher (Deps.Downlink unset)
+	down   *downlink         // nil = no config publisher (Deps.Downlink unset)
+	topics *mqtt.TopicsIndex // the broker's subscription index (OnSubscribe evicts superseded filters)
 }
 
 func (h *hook) ID() string { return "sumarg-units" }
 
 func (h *hook) Provides(b byte) bool {
 	return bytes.Contains([]byte{mqtt.OnConnectAuthenticate, mqtt.OnACLCheck, mqtt.OnPublish, mqtt.OnWill,
-		mqtt.OnDisconnect, mqtt.OnSubscribed}, []byte{b})
+		mqtt.OnDisconnect, mqtt.OnSubscribe, mqtt.OnSubscribed}, []byte{b})
 }
 
 // OnConnectAuthenticate: cheap checks first, then bus_units, and argon2 only for a known unit that may connect.
@@ -206,12 +208,75 @@ func (h *hook) OnACLCheck(cl *mqtt.Client, topic string, write bool) bool {
 	if write {
 		ok = mayPublish(ch)
 	} else {
-		ok = maySubscribe(ch)
+		ok = maySubscribe(ch) && withinSubscribeCap(cl, u.UID, ch, topic)
 	}
 	if !ok {
 		h.stats.aclDenied.Add(1)
 	}
 	return ok
+}
+
+// poolTK is the {tk} of a unit not yet allocated to a school (docs/13 §2).
+const poolTK = "_pool"
+
+// maxSubsPerChannel caps the config (and cmd) topics one session holds. {tk} is free-form and the config is retained
+// on every config topic a unit subscribes to, so without a cap a unit could grow the broker's retained store without
+// bound by varying {tk}. Two covers the real case: "_pool" and the school's code (docs/13 §2). OnSubscribe keeps it
+// there by replacing; this is the backstop for one SUBSCRIBE naming several new {tk}.
+const maxSubsPerChannel = 2
+
+// withinSubscribeCap: the session may add topic unless it already holds maxSubsPerChannel other filters of the same
+// channel. mochi adds each filter of a SUBSCRIBE right after its ACL check, so one packet can't pass the cap either.
+func withinSubscribeCap(cl *mqtt.Client, uid, channel, topic string) bool {
+	n := 0
+	for f := range cl.State.Subscriptions.GetAll() {
+		if f == topic {
+			return true // resubscribe
+		}
+		if ch, _, ok := ownTopic(f, uid); ok && ch == channel {
+			n++
+		}
+	}
+	return n < maxSubsPerChannel
+}
+
+// OnSubscribe runs before the ACL. A unit subscribing to its config or cmd topic under a school {tk} has taken that
+// code (a new school after a reallocation, docs/13 §2): the session's filters of the same channel under any other
+// school {tk} are dropped, so it holds "_pool" and one school's topics at most. Sessions persist (clean session
+// false), so without this a reallocated unit would keep its previous school's topics. Nothing is refused here.
+func (h *hook) OnSubscribe(cl *mqtt.Client, pk packets.Packet) packets.Packet {
+	if cl.Net.Inline || h.topics == nil {
+		return pk
+	}
+	u, ok := h.unit(cl)
+	if !ok {
+		return pk
+	}
+	for _, sub := range pk.Filters {
+		ch, _, ok := ownTopic(sub.Filter, u.UID)
+		if !ok || !maySubscribe(ch) || topicTK(sub.Filter) == poolTK {
+			continue
+		}
+		for f := range cl.State.Subscriptions.GetAll() {
+			if f == sub.Filter || topicTK(f) == poolTK {
+				continue
+			}
+			if fch, _, ok := ownTopic(f, u.UID); ok && fch == ch {
+				h.topics.Unsubscribe(f, cl.ID)
+				cl.State.Subscriptions.Delete(f)
+			}
+		}
+	}
+	return pk
+}
+
+// topicTK is the {tk} segment of a v1 topic ("" if it has none).
+func topicTK(topic string) string {
+	p := strings.SplitN(topic, "/", 4)
+	if len(p) < 4 {
+		return ""
+	}
+	return p[2]
 }
 
 // OnPublish runs after the ACL and before the PUBACK: the per-unit rate limit, then the sink. A rejected packet gets
@@ -265,9 +330,20 @@ func (h *hook) OnSubscribed(cl *mqtt.Client, pk packets.Packet, codes []byte) {
 			continue
 		}
 		if ch, _, ok := ownTopic(sub.Filter, u.UID); ok && ch == ChanConfig {
-			h.down.subscribed(u.ID, sub.Filter)
+			h.down.subscribed(u.ID, sub.Filter, configFilters(cl, u.UID))
 		}
 	}
+}
+
+// configFilters are the unit's own config topics the session subscribes to.
+func configFilters(cl *mqtt.Client, uid string) []string {
+	var out []string
+	for f := range cl.State.Subscriptions.GetAll() {
+		if ch, _, ok := ownTopic(f, uid); ok && ch == ChanConfig {
+			out = append(out, f)
+		}
+	}
+	return out
 }
 
 // OnWill: the Last Will (checked at CONNECT to be the unit's own status) is delivered but not retained, for the same

@@ -30,7 +30,11 @@ with `/device-protocol` (the `protocol-guardian` review applies).
 Down topics (M3.5): the unit subscribes to its `config` and `cmd` topics on **every** connect, with the `{tk}` it holds
 (`_pool` until its first config names its school — `config.tk`). Retained messages match exact topics, so the server
 publishes the config on the config topic(s) the unit is subscribed to, whatever their `{tk}`, and clears the retained
-config of any topic it no longer subscribes to (or of every topic once the unit leaves its school).
+config of any topic it no longer subscribes to (or of every topic once the unit leaves its school). A session holds `_pool`
+and **one** school `tk` per channel: subscribing to `config`/`cmd` under a new school `tk` (after a reallocation) drops
+the session's topics of that channel under the previous one, and their retained config is cleared. One SUBSCRIBE
+can't add more than two topics per channel (the rest get SUBACK 0x80). {tk} is free-form, so this bounds the retained
+copies a unit can cause.
 
 ## 3. Telemetry
 

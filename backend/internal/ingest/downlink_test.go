@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"net"
 	"slices"
 	"strings"
@@ -107,7 +108,13 @@ func (n *fakeNet) publish(topic string, payload []byte, retain bool) error {
 	return nil
 }
 
-func (n *fakeNet) retain(topic string, payload []byte) { n.retained[topic] = string(payload) }
+func (n *fakeNet) retain(topic string, payload []byte) {
+	if len(payload) == 0 {
+		delete(n.retained, topic)
+		return
+	}
+	n.retained[topic] = string(payload)
+}
 
 func (n *fakeNet) drop(ref any) {
 	n.dropped = append(n.dropped, ref.(int64))
@@ -194,7 +201,7 @@ func TestDownlinkConfig(t *testing.T) {
 	d2 := newDownlink(st, n, clock.NewFake(time.Time{}), slog.Default())
 	n.retained = map[string]string{}
 	d2.tick(ctx)
-	d2.subscribed(in.UnitID, acmeTopic)
+	d2.subscribed(in.UnitID, acmeTopic, []string{acmeTopic})
 	if cfgVerOf(t, n.retained[acmeTopic]) != 3 {
 		t.Errorf("after restart: %v", n.retained)
 	}
@@ -203,7 +210,7 @@ func TestDownlinkConfig(t *testing.T) {
 func TestDownlinkSubscribeBeforeFirstTick(t *testing.T) {
 	ctx := context.Background()
 	d, _, n, in := newTestDownlink()
-	d.subscribed(in.UnitID, acmeTopic) // nothing built yet
+	d.subscribed(in.UnitID, acmeTopic, []string{acmeTopic}) // nothing built yet
 	if len(n.retained) != 0 {
 		t.Fatal("retained before any config was built")
 	}
@@ -212,9 +219,35 @@ func TestDownlinkSubscribeBeforeFirstTick(t *testing.T) {
 	if p := n.take(); len(p) != 1 || p[0].topic != acmeTopic {
 		t.Fatalf("tick after subscribe: %+v", p)
 	}
-	d.subscribed(in.UnitID, acmeTopic) // resubscribe: already retained, nothing to do
+	d.subscribed(in.UnitID, acmeTopic, []string{acmeTopic}) // resubscribe: already retained, nothing to do
 	if p := n.take(); len(p) != 0 {
 		t.Errorf("published on resubscribe: %+v", p)
+	}
+}
+
+// Reconnecting with a new {tk} each time between two ticks must not pile up retained copies: a subscribe keeps only
+// the topics its session holds.
+func TestDownlinkSubscribeKeepsOnlySessionTopics(t *testing.T) {
+	ctx := context.Background()
+	d, _, n, in := newTestDownlink()
+	d.tick(ctx) // config built; not connected
+	for i := range 50 {
+		topic := fmt.Sprintf("v1/t/tk%d/d/%s/config", i, in.UID)
+		d.subscribed(in.UnitID, topic, []string{topic})
+	}
+	last := fmt.Sprintf("v1/t/tk49/d/%s/config", in.UID)
+	if len(n.retained) != 1 || n.retained[last] == "" {
+		t.Fatalf("retained after 50 reconnects: %d topics", len(n.retained))
+	}
+	// Two topics in one session (the _pool one and the school's) are both kept.
+	d.subscribed(in.UnitID, acmeTopic, []string{last, acmeTopic})
+	if len(n.retained) != 2 || n.retained[last] == "" || n.retained[acmeTopic] == "" {
+		t.Fatalf("session topics: %v", slices.Collect(maps.Keys(n.retained)))
+	}
+	// Offline: the next tick keeps (and updates) only those.
+	d.tick(ctx)
+	if len(n.retained) != 2 {
+		t.Errorf("after tick: %d topics", len(n.retained))
 	}
 }
 

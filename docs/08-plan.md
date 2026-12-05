@@ -237,6 +237,10 @@ and its host tests, Expo app config.
   - [ ] M4.x / firmware: subscribe to `config` and `cmd` on every connect with the held `{tk}`; take `config.tk` for
     later connects (docs/13 §2). The M3.6 simulator does the same
   - [ ] Portal: warn when a bus's roster exceeds 128 cards (its unit's config is then not published; only logged)
+  - [x] Security review: `{tk}` is free-form and every config topic got a retained copy, so a unit could grow the
+    broker's retained store by subscribing under many `{tk}`. A session now holds `_pool` + one school `{tk}` per
+    channel (a new school `{tk}` replaces the previous, so a reallocated unit's persistent session follows it), ≤ 2 per
+    SUBSCRIBE, and a subscribe clears the unit's retained config on topics its session no longer holds (docs/13 §2)
   - [ ] Review follow-ups (minor): each tick reads every unit's config data (5 queries) — fine for Phase 1; switch to
     change detection (roster ver / version columns) if units reach thousands
 - [ ] M3.6 Simulator (port Previa Fleet `tools/simulator`): virtual buses follow route polylines, tap roster cards, SOS, power cut, offline replay; `make sim` **[review]**

@@ -11,6 +11,7 @@ import (
 	"net"
 	"os"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -388,6 +389,71 @@ func TestACL(t *testing.T) {
 		t.Fatalf("refused publishes reached the sink (%d messages)", n)
 	}
 }
+
+// A session holds "_pool" and one school {tk} per channel: a new school {tk} replaces the previous one (a
+// reallocated unit with a persistent session), and one SUBSCRIBE can't add more than two. {tk} is free-form and every
+// config topic gets a retained copy, so more would let a unit grow the broker's retained store.
+func TestSubscribeCap(t *testing.T) {
+	e := newEnv(t, nil)
+	a := e.connect(t, uidA, secretA)
+	topic := func(tk, ch string) string { return "v1/t/" + tk + "/d/" + uidA + "/" + ch }
+	held := func(ch string) []string {
+		t.Helper()
+		cl, ok := e.b.srv.Clients.Get(uidA)
+		if !ok {
+			t.Fatal("client not found")
+		}
+		var out []string
+		for f := range cl.State.Subscriptions.GetAll() {
+			if strings.HasSuffix(f, "/"+ch) {
+				out = append(out, f)
+			}
+		}
+		slices.Sort(out)
+		return out
+	}
+	sub := func(id uint16, filter string) byte {
+		t.Helper()
+		code, err := a.Subscribe(id, filter)
+		if err != nil {
+			t.Fatalf("subscribe %s: %v", filter, err)
+		}
+		return code
+	}
+	for i, tk := range []string{"_pool", "school-a", "school-b", "x1", "x2", "x3"} {
+		for j, ch := range []string{"config", "cmd"} {
+			if code := sub(uint16(i*2+j+1), topic(tk, ch)); code >= 0x80 { //nolint:gosec // small test index
+				t.Fatalf("subscribe %s %s refused (%#x)", tk, ch, code)
+			}
+		}
+	}
+	for _, ch := range []string{"config", "cmd"} {
+		if got, want := held(ch), []string{topic("_pool", ch), topic("x3", ch)}; !slices.Equal(got, want) {
+			t.Errorf("%s: session holds %v, want %v", ch, got, want)
+		}
+	}
+	if code := sub(20, topic("_pool", "config")); code >= 0x80 {
+		t.Errorf("resubscribe refused (%#x)", code)
+	}
+
+	// One SUBSCRIBE naming three school codes: the hard cap refuses what doesn't fit.
+	b := e.connect(t, uidB, secretB)
+	codes, err := b.SubscribeMany(1, topic2(uidB, "s1"), topic2(uidB, "s2"), topic2(uidB, "s3"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	granted := 0
+	for _, c := range codes {
+		if c < 0x80 {
+			granted++
+		}
+	}
+	if granted > 2 {
+		t.Errorf("one SUBSCRIBE got %d config topics (codes %v)", granted, codes)
+	}
+}
+
+func topic2(uid, tk string) string { return "v1/t/" + tk + "/d/" + uid + "/config" }
 
 // A message the sink can't store is not acknowledged, so the unit keeps it in its journal and sends it again.
 func TestSinkFailureWithholdsPuback(t *testing.T) {
