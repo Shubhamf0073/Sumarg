@@ -1,0 +1,43 @@
+{
+  "name": "alerts-route",
+  "description": "Alerts from fixes and unit events (M4.3a): the bus drives at 50 km/h (the school's limit is 40) so each leg is an overspeed episode, takes a 2 km detour off its route between the two stops (route deviation) and loses external power while the trip runs (power cut).",
+  "route": {
+    "code": "R-03",
+    "direction": "to_school",
+    "speed_kmh": 50,
+    "dwell_s": 90,
+    "path": [
+      { "at": [23.03000, 72.50000], "stop": "Ghatlodia" },
+      { "at": [23.03000, 72.52000], "detour": true },
+      { "at": [23.04000, 72.52000], "detour": true },
+      { "at": [23.04000, 72.50000], "stop": "Sola" },
+      { "at": [23.04500, 72.50500], "stop": "School gate", "radius_m": 80 }
+    ]
+  },
+  "report_s": 10,
+  "students": [
+    { "name": "Aarav Shah", "card": "04A1B2C3D4E5F6", "stop": "Ghatlodia" }
+  ],
+  "actions": [
+    { "stop": "Ghatlodia", "offset_s": 10, "tap": "Aarav Shah", "photo": false },
+    { "stop": "School gate", "offset_s": 10, "tap": "Aarav Shah", "photo": false }
+  ],
+  "faults": [
+    { "kind": "power_cut", "at_s": 500, "dur_s": 30 }
+  ],
+  "expect": {
+    "boardings": [
+      { "student": "Aarav Shah", "kind": "board", "stop": "Ghatlodia" },
+      { "student": "Aarav Shah", "kind": "alight", "stop": "School gate" }
+    ],
+    "tap_results": { "board": 1, "alight": 1 },
+    "alerts": [
+      { "kind": "overspeed", "severity": "normal", "photo": false },
+      { "kind": "route_deviation", "severity": "high", "photo": false },
+      { "kind": "power_cut", "severity": "high", "photo": false },
+      { "kind": "overspeed", "severity": "normal", "photo": false }
+    ],
+    "photos": 0,
+    "live": true
+  }
+}

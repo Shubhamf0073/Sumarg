@@ -181,7 +181,9 @@ func Seed(ctx context.Context, pool *pgxpool.Pool, sc *scenario.Scenario, plan *
 		}
 		pts := make([][2]float64, 0, len(sc.Route.Path))
 		for _, w := range sc.Route.Path {
-			pts = append(pts, w.At)
+			if !w.Detour { // driven, but not the route's path (deviation)
+				pts = append(pts, w.At)
+			}
 		}
 		if err := q("route", `INSERT INTO routes (tenant_id, campus_id, code, name, direction, vehicle_id, planned_start,
 			polyline, distance_m) VALUES ($1, $2, $3, $4, $5, $6, ($9::timestamptz AT TIME ZONE 'Asia/Kolkata')::time, $7, $8)

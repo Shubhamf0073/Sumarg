@@ -1,6 +1,6 @@
 {
   "name": "offline-replay",
-  "description": "Power cut then lost signal: the unit runs on battery (POWER_CUT / POWER_RESTORE), loses the signal for 4 minutes (Last Will), keeps a boarding and its photo in the journal and replays everything in seq order on reconnect.",
+  "description": "Power cut then lost signal: the unit runs on battery (POWER_CUT / POWER_RESTORE: a power_cut alert, the trip is running), loses the signal for 4 minutes (Last Will), keeps a boarding and its photo in the journal and replays everything in seq order on reconnect.",
   "route": {
     "code": "R-02",
     "direction": "to_school",
@@ -37,7 +37,9 @@
       { "student": "Diya Patel", "kind": "alight", "stop": "School gate" }
     ],
     "tap_results": { "board": 2, "alight": 2 },
-    "alerts": [],
+    "alerts": [
+      { "kind": "power_cut", "severity": "high", "photo": false }
+    ],
     "photos": 4,
     "live": true
   }

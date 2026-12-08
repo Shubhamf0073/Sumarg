@@ -77,6 +77,8 @@ func (s DBPipeline) StoreEvents(ctx context.Context, u Unit, evs []Event, receiv
 					err = sos(ctx, q, ev, &res)
 				case protocol.KindTripStart, protocol.KindTripEnd:
 					err = tripEvent(ctx, q, ev, &res)
+				case protocol.KindTamper, protocol.KindPowerCut, protocol.KindPowerRestore:
+					err = unitAlarm(ctx, q, ev, &res)
 				}
 				if err != nil {
 					return err

@@ -100,13 +100,21 @@ type PipelineStore interface {
 	// StoreFixes inserts the fixes (a resent one is a no-op) under the unit's school and bus as bus_units has them
 	// now. The notice is sent only if the unit is still in u's school on u's bus. A fix with no partition is skipped
 	// if it is older than mustStoreAfter; a newer one fails the whole call with ErrNoPartition (nothing stored).
-	// visits (stop arrivals/departures of tripID, M4.2b) are written in the same transaction, only if the unit is
-	// still on u's bus.
+	// visits (stop arrivals/departures of tripID, M4.2b) and alerts (overspeed/deviation episodes, M4.3a) are written
+	// in the same transaction, only if the unit is still on u's bus (alerts: raised only from its install on).
 	StoreFixes(ctx context.Context, u Unit, tripID *int64, fixes []Fix, mustStoreAfter time.Time,
-		notice *live.Notice, visits []StopVisit) (FixResult, error)
+		notice *live.Notice, visits []StopVisit, alerts []AlertOp) (FixResult, error)
 	StartedTrip(ctx context.Context, tenantID, vehicleID int64, since time.Time) (*int64, error)
 	// TripStops is the started trip's start and its route's active stops with what is recorded (stop detection).
 	TripStops(ctx context.Context, tenantID, vehicleID, tripID int64) (TripStopsState, error)
+	// SpeedLimit is the school's speed limit in km/h (overspeed, M4.3a).
+	SpeedLimit(ctx context.Context, tenantID int64) (int, error)
+	// TripShape is the started trip's route path (deviation, M4.3a); Found false = not the bus's started trip.
+	TripShape(ctx context.Context, tenantID, vehicleID, tripID int64) (TripShape, error)
+	// OpenEpisode is the bus's latest unended episode alert of kind raised since `since` (on trip, if given): after a
+	// restart the episode goes on instead of raising a second alert.
+	OpenEpisode(ctx context.Context, tenantID, vehicleID int64, kind string, trip *int64,
+		since time.Time) (OpenEpisode, error)
 	// SaveStatus stores the unit's status document; false = the unit is no longer allocated/installed there.
 	SaveStatus(ctx context.Context, u Unit, at time.Time, status []byte, fw *string, notice *live.Notice) (bool, error)
 	MarkOffline(ctx context.Context, u Unit, notice *live.Notice) (bool, error)
@@ -152,6 +160,7 @@ type Pipeline struct {
 	units      map[int64]*unitState // by bus_units.id
 	trips      map[vehicleKey]cachedTrip
 	stops      map[vehicleKey]*stopTracker // the running trip's stop detection, per bus (M4.2b)
+	watches    map[vehicleKey]*busWatch    // overspeed/deviation episodes, per bus (M4.3a)
 	seen       map[int64]UnitSeen          // heard since the last flush
 	replayed   bool                        // unit_rejects replayed since start (retried each tick until it is)
 }
@@ -206,7 +215,7 @@ func NewPipeline(store PipelineStore, clk clock.Clock, log *slog.Logger) *Pipeli
 		photos: ratelimit.New(clk, photosPerHour, time.Hour),
 		live:   liveMap{m: map[vehicleKey]live.Notice{}, dirty: map[vehicleKey]struct{}{}},
 		units:  map[int64]*unitState{}, trips: map[vehicleKey]cachedTrip{}, stops: map[vehicleKey]*stopTracker{},
-		seen: map[int64]UnitSeen{}}
+		watches: map[vehicleKey]*busWatch{}, seen: map[int64]UnitSeen{}}
 }
 
 // Handle is ingest.Sink.
@@ -380,6 +389,8 @@ func (p *Pipeline) storeFixes(ctx context.Context, m Message, fixes []Fix, repla
 	var notice *live.Notice
 	var tracker *stopTracker // the bus's stop detection after this batch, kept once it is stored
 	var visits []StopVisit
+	var watch *busWatch // the bus's alert episodes after this batch, kept once it is stored
+	var alerts []AlertOp
 	var k vehicleKey
 	if m.Unit.VehicleID != nil && !replay {
 		k = vehicleKey{m.Unit.TenantID, *m.Unit.VehicleID}
@@ -396,8 +407,13 @@ func (p *Pipeline) storeFixes(ctx context.Context, m Message, fixes []Fix, repla
 			tracker = t.clone()
 			visits = tracker.observe(fixes)
 		}
+		var ended []AlertOp
+		if watch, ended, err = p.busWatch(ctx, k, trip, m.Received); err != nil {
+			return err
+		}
+		alerts = append(ended, watch.observe(fixes)...)
 	}
-	res, err := p.store.StoreFixes(ctx, m.Unit, trip, fixes, mustStoreAfter, notice, visits)
+	res, err := p.store.StoreFixes(ctx, m.Unit, trip, fixes, mustStoreAfter, notice, visits, alerts)
 	if errors.Is(err, ErrNoPartition) {
 		p.stats.noPartitionHeld.Add(1)
 		p.ensureSoon()
@@ -420,7 +436,69 @@ func (p *Pipeline) storeFixes(ctx context.Context, m Message, fixes []Fix, repla
 		p.stops[k] = tracker
 		p.mu.Unlock()
 	}
+	if watch != nil {
+		p.mu.Lock()
+		p.watches[k] = watch
+		p.mu.Unlock()
+	}
 	return nil
+}
+
+// busWatch is a copy of the bus's alert episodes (M4.3a), ready for this batch: built on first sight (an unended
+// overspeed episode resumed after a restart), the school's speed limit refreshed every speedLimitFor, and the trip's
+// route loaded when the bus's trip changes — a deviation episode of the trip left behind ends (the ops returned).
+func (p *Pipeline) busWatch(ctx context.Context, k vehicleKey, trip *int64, now time.Time) (*busWatch, []AlertOp,
+	error) {
+	p.mu.Lock()
+	w := p.watches[k]
+	p.mu.Unlock()
+	if w == nil {
+		open, err := p.store.OpenEpisode(ctx, k.tenant, k.vehicle, alertOverspeed, nil, now.Add(-episodeResumeFor))
+		if err != nil {
+			return nil, nil, err
+		}
+		w = newBusWatch(k.vehicle, open)
+	} else {
+		w = w.clone()
+	}
+	if !now.Before(w.limitUntil) {
+		lim, err := p.store.SpeedLimit(ctx, k.tenant)
+		if err != nil {
+			return nil, nil, err
+		}
+		w.limit, w.limitUntil = float64(lim), now.Add(speedLimitFor)
+	}
+	var want int64
+	if trip != nil {
+		want = *trip
+	}
+	if w.trip == want && (want == 0 || w.shape.Found) {
+		return w, nil, nil
+	}
+	var ended []AlertOp
+	if w.trip != want && w.dev.alertKey != "" {
+		ended = append(ended, w.dev.end())
+	}
+	var shape TripShape
+	var open OpenEpisode
+	if want != 0 {
+		var err error
+		if shape, err = p.store.TripShape(ctx, k.tenant, k.vehicle, want); err != nil {
+			return nil, nil, err
+		}
+		if shape.Found {
+			if open, err = p.store.OpenEpisode(ctx, k.tenant, k.vehicle, alertDeviation, trip,
+				now.Add(-episodeResumeFor)); err != nil {
+				return nil, nil, err
+			}
+		}
+	}
+	if w.trip == want { // same trip, its route not found before: keep its episode
+		w.shape = shape
+		return w, ended, nil
+	}
+	w.setTrip(want, shape, open)
+	return w, ended, nil
 }
 
 // stopTracker is the bus's stop detection for trip, loaded from the database when the bus's trip changes (or after

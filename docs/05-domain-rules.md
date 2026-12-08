@@ -112,6 +112,29 @@ Overspeed: speed > `speed_limit_kmph` for ≥ 20 s (unit pre-filters, server con
 Route deviation: > 300 m from the route polyline for ≥ 2 min during a trip. Unit offline: no message for 10 min
 during a trip window. Critical/high alerts push to owner/admin/transport manager; acknowledge + resolve with notes.
 
+As built (M4.3a; human decisions 2026-12-08):
+- An alert whose condition clears **stays open** until staff resolve it; the clear time goes into its details
+  (`ended_at` for an episode, `restored_at` for a power cut).
+- **Overspeed / route deviation** (ingest, in the positions' transaction, per bus): an *episode* starts at the first
+  fix over the school's `speed_limit_kmph` (fixes without a speed are skipped) / more than 300 m from the route's
+  stored road path, and is confirmed — one alert, `source_key`
+  `<kind>:<bus>:<start unix>`, at the start's time and place — once it has held 20 s / 2 min with no gap over 2 min
+  between fixes. It goes on (details `max` km/h or metres, `last_at`) until 60 s of fixes within limits (one good fix
+  doesn't end it) or 10 min without fixes; then `ended_at` = its last bad fix. Overspeed counts whenever the unit
+  sends fixes on its bus; deviation only on the bus's running trip, **from the trip's start** (a start at a depot
+  off the route alerts after 2 min); a trip change ends the old trip's deviation. A route with no stored path (not
+  computed, or unreadable) gets **no deviation check** — straight lines between stops would put a bending road off
+  the route (human decision 2026-12-08, after review). After an ingest restart an
+  unended episode raised in the last 30 min goes on (no second alert); an unconfirmed one starts again.
+- **`TAMPER`** → `tamper` (high) any time the unit is on a bus; **`POWER_CUT`** → `power_cut` (high) only in a trip's
+  window — from 30 min before the route's planned start (or the start, if earlier) to the trip's end, a trip not
+  started yet only on its own IST day — else stored only (a battery switched off at night); **`POWER_RESTORE`** sets
+  `restored_at` on the bus's power cuts of the last day without one. `OVERSPEED_LOCAL` is stored only (the server
+  confirms from fixes).
+- A critical/high alert queues, in its transaction, one `alert` push (`notifications.user_id`, dedupe
+  `alert:<alert id>:<user id>`) per active owner/admin/transport manager whose campus is the trip's route campus
+  (else the bus's) or all; M4.4 sends them. SOS staff pushes stay with M4.5, `inspection_failed`'s with M4.3b.
+
 ## 5. ETA
 Per stop: `learned_offset_s` = median of the last 10 completed trips (planned offset until 3 trips exist).
 ETA(next stops) = now + (learned_offset(stop) − learned_offset(last passed stop)) × slowdown factor (actual/learned

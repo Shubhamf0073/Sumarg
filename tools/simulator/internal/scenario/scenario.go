@@ -45,11 +45,13 @@ type Route struct {
 	Path      []Waypoint `json:"path"`
 }
 
-// Waypoint is one point of the path; Stop names a stop there (RadiusM default 60).
+// Waypoint is one point of the path; Stop names a stop there (RadiusM default 60). A Detour point is driven but left
+// out of the route's stored path (the polyline route deviation is measured against, M4.3a); it can't be a stop.
 type Waypoint struct {
 	At      [2]float64 `json:"at"` // [lat, lon]
 	Stop    string     `json:"stop,omitempty"`
 	RadiusM int        `json:"radius_m,omitempty"`
+	Detour  bool       `json:"detour,omitempty"`
 }
 
 // Student is one rider: card UID, the stop they ride from/to, and how many guardians are linked (default 1).
@@ -206,6 +208,9 @@ func (sc *Scenario) validate() error {
 	for i, w := range r.Path {
 		if w.At[0] < -90 || w.At[0] > 90 || w.At[1] < -180 || w.At[1] > 180 || (w.At[0] == 0 && w.At[1] == 0) {
 			bad("route.path[%d]: bad coordinates", i)
+		}
+		if w.Detour && (w.Stop != "" || i == 0 || i == len(r.Path)-1) {
+			bad("route.path[%d]: a detour point is neither a stop nor the path's first or last point", i)
 		}
 		if w.Stop == "" {
 			continue

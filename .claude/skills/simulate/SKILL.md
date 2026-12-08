@@ -9,7 +9,8 @@ description: Run or write device-simulator scenarios (virtual buses over MQTT th
   `--dry-run` (`cd tools/simulator && go run ./cmd/sim --scenario <name> --dry-run`) prints the unit's messages
   with no database or broker. Long runs → `test-runner` subagent.
 - Scenarios: `tools/simulator/scenarios/<name>.json` (JSON, stdlib only; unknown fields refused). `route.path` is the
-  polyline as waypoints, some named stops (`radius_m`, default 60); `students` (card UID, stop, guardians);
+  polyline as waypoints, some named stops (`radius_m`, default 60), `detour: true` = driven but left out of the
+  route's stored path (route deviation); `students` (card UID, stop, guardians);
   `actions` at a stop + `offset_s` within the dwell: `tap` (student), `uid` (unknown card), `sos` (+ `clear_after_s`),
   `photo` (default true); `faults`: `power_cut` / `offline` with `at_s`, `dur_s`; `expect`: `boardings` (student,
   kind, stop, in order), `tap_results`, `alerts` (kind, severity, photo), `photos`, `live`.

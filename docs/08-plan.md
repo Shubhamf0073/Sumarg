@@ -331,7 +331,25 @@ and its host tests, Expo app config.
     accepted for Phase 1 (docs/05 §5): late out-of-order journal fixes aren't examined for stops (such a stop ends
     up skipped); a restart mid-dwell records the departure at the arrival time. No DB-backed test of a detector
     rebuilt after an ingest restart (host test covers the rebuild).
-- [ ] M4.3 Alerts engine: overspeed, deviation, late start, delay, offline, power cut, tamper, not dropped **[review]**
+- [x] M4.3a Alerts from fixes and unit events: overspeed, route deviation, power cut, tamper; staff push rows for high/critical **[review]**
+  (human decisions 2026-12-08, M4.3 split into a/b: an alert whose condition clears **stays open** until staff
+  resolve it — the clear time goes into its details; `TAMPER` alerts any time the unit is on a bus, `POWER_CUT`
+  only in a trip window (planned start −30 min … the trip's end), else stored only; route deviation is checked
+  from the trip's start — a start at a depot off the route alerts after 2 min — and only against the route's stored
+  road path (none → no check, after review). For M4.3b: one `delay` alert per trip (details follow the latest
+  stop) + a parent `delay` row once per trip per stop per guardian of a child using it.
+  `internal/ingest/alerts.go` (per-bus episodes in the positions' tx, resumed after a restart), `alerts_store.go`
+  (`unitAlarm`), `queries/platform/alerts.sql`, `maps.DecodePolyline`, migration 00022 (`notifications.event`
+  `alert`, staff rows by campus); simulator `detour` waypoints + scenario `alerts-route`; `offline-replay` now
+  expects its `power_cut` alert.)
+  - [ ] Follow-ups (review, minor): a flapping tamper switch or power connector raises an alert + staff pushes per
+    event (dedupe per bus and kind within ~10 min, or fold repeats into the open alert); `OpenEpisodeAlert` /
+    `PowerRestored` scan the bus's alert history (add `(tenant_id, vehicle_id, kind, at DESC)` if volume grows);
+    a trip whose route isn't found is looked up again every batch; a `POWER_RESTORE` stored before its `POWER_CUT`
+    (out-of-order batches) leaves `restored_at` unset; ingest's 30 s fix cadence can't confirm a 20 s overspeed
+    from fewer than two fixes over the limit.
+- [ ] M4.3b Alerts from time and trip end: late start, delay (+ parent rows), unit offline, not dropped; staff push for
+  `inspection_failed` **[review]**
 - [ ] M4.4 Worker: FCM HTTP v1 sender (service account), dedupe, backoff, token cleanup, language templates en/gu/hi **[review]** — **decide first (human):** iOS rows in `push_tokens` hold the raw **APNs** device token (`expo-notifications` `getDevicePushTokenAsync`), which FCM can't deliver to — either add the Firebase iOS messaging SDK to the app so iOS registers an FCM token (new dependency → `/add-dependency`, ADR A10 note), or send iOS via APNs HTTP/2 directly with the `.p8` key (second sender path, changes A10). Push only to tokens whose session is live (M1.3a). Also sends the `trip_cancelled` rows queued since M2.6a (en/gu/hi from `data`; SMS fallback / skip for guardians without the app).
 - [ ] M4.5 SOS end to end (unit + app) with siren on the portal and repeat until ack **[review]**
 

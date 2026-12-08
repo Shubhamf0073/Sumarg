@@ -121,7 +121,7 @@ func TestIngestPipelineTwoSchools(t *testing.T) {
 	e.exec(t, `UPDATE bus_units SET allocated_at = now() - interval '500 days' WHERE id = $1`, unitA.ID)
 	old := now.Add(-400 * 24 * time.Hour)
 	_, err = store.StoreFixes(ctx, unitA, nil, []ingest.Fix{{Seq: 90, At: now, Lat: 23.1, Lon: 72.5},
-		{Seq: 91, At: old, Lat: 23.1, Lon: 72.5}}, now.Add(-500*24*time.Hour), nil, nil)
+		{Seq: 91, At: old, Lat: 23.1, Lon: 72.5}}, now.Add(-500*24*time.Hour), nil, nil, nil)
 	if !errors.Is(err, ingest.ErrNoPartition) {
 		t.Fatalf("recent fix without partition: err = %v", err)
 	}

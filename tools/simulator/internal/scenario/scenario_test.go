@@ -55,6 +55,7 @@ func TestRefused(t *testing.T) {
 		"two things":        {`"tap":"Kid One"`, `"tap":"Kid One","sos":"btn1"`},
 		"bad result":        {`{"board":1}`, `{"boarded":1}`},
 		"speed":             {`"speed_kmh":20`, `"speed_kmh":0`},
+		"detour stop":       {`"stop":"B"}]`, `"stop":"B","detour":true}]`},
 	} {
 		in := strings.Replace(valid, edit[0], edit[1], 1)
 		if in == valid && name != "unknown field" {

@@ -30,7 +30,7 @@ type DBPipeline struct {
 const pgNoPartition = "23514"
 
 func (s DBPipeline) StoreFixes(ctx context.Context, u Unit, tripID *int64, fixes []Fix, mustStoreAfter time.Time,
-	notice *live.Notice, visits []StopVisit) (FixResult, error) {
+	notice *live.Notice, visits []StopVisit, alerts []AlertOp) (FixResult, error) {
 	var res FixResult
 	err := s.DB(ctx, func(tx pgx.Tx) error {
 		res = FixResult{}
@@ -75,6 +75,12 @@ func (s DBPipeline) StoreFixes(ctx context.Context, u Unit, tripID *int64, fixes
 			}
 			if _, err := platformq.New(tx).UpsertTripStops(ctx, b, u.TenantID, *tripID, *u.VehicleID); err != nil {
 				return fmt.Errorf("trip stops: %w", err)
+			}
+		}
+		if len(alerts) > 0 && u.VehicleID != nil && row.InstalledAt != nil {
+			if err := writeAlertOps(ctx, platformq.New(tx), u.TenantID, *u.VehicleID, *row.InstalledAt,
+				alerts); err != nil {
+				return fmt.Errorf("alerts: %w", err)
 			}
 		}
 		if notice != nil && (row.InstalledAt == nil || notice.At < row.InstalledAt.Unix()) {

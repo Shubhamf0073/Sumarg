@@ -14,6 +14,7 @@ import (
 
 	"github.com/Shubhamf0073/previa-school-fleet/backend/internal/shared/live"
 	"github.com/Shubhamf0073/previa-school-fleet/backend/platform/clock"
+	"github.com/Shubhamf0073/previa-school-fleet/backend/platform/maps"
 	"github.com/Shubhamf0073/previa-school-fleet/backend/platform/protocol"
 )
 
@@ -38,6 +39,12 @@ type fakePipeStore struct {
 	tripStops   *TripStopsState // TripStops answer (nil = no trip found)
 	stopLoads   int
 	visits      []StopVisit // StoreFixes visits, every call
+	alerts      []AlertOp   // StoreFixes alert ops, every call
+	speedLimit  int         // SpeedLimit answer (0 = 40)
+	shape       *TripShape  // TripShape answer (nil = not found)
+	openOver    OpenEpisode // OpenEpisode answers
+	openDev     OpenEpisode
+	watchLoads  int // SpeedLimit + TripShape + OpenEpisode calls
 	noPartition int
 	failStore   bool
 	failFlush   bool
@@ -70,7 +77,7 @@ func (f *fakePipeStore) note(n *live.Notice) {
 }
 
 func (f *fakePipeStore) StoreFixes(_ context.Context, u Unit, trip *int64, fixes []Fix, mustStoreAfter time.Time,
-	n *live.Notice, visits []StopVisit) (FixResult, error) {
+	n *live.Notice, visits []StopVisit, alerts []AlertOp) (FixResult, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.mustStoreAfter = mustStoreAfter
@@ -82,6 +89,7 @@ func (f *fakePipeStore) StoreFixes(_ context.Context, u Unit, trip *int64, fixes
 	}
 	f.fixes = append(f.fixes, fixCall{u, trip, fixes, n})
 	f.visits = append(f.visits, visits...)
+	f.alerts = append(f.alerts, alerts...)
 	if f.moved {
 		return FixResult{NoPartition: f.noPartition, Moved: true}, nil
 	}
@@ -97,6 +105,37 @@ func (f *fakePipeStore) TripStops(_ context.Context, _, _, trip int64) (TripStop
 		return TripStopsState{}, nil
 	}
 	return *f.tripStops, nil
+}
+
+func (f *fakePipeStore) SpeedLimit(context.Context, int64) (int, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.watchLoads++
+	if f.speedLimit == 0 {
+		return 40, nil
+	}
+	return f.speedLimit, nil
+}
+
+func (f *fakePipeStore) TripShape(context.Context, int64, int64, int64) (TripShape, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.watchLoads++
+	if f.shape == nil {
+		return TripShape{}, nil
+	}
+	return *f.shape, nil
+}
+
+func (f *fakePipeStore) OpenEpisode(_ context.Context, _, _ int64, kind string, _ *int64,
+	_ time.Time) (OpenEpisode, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.watchLoads++
+	if kind == alertDeviation {
+		return f.openDev, nil
+	}
+	return f.openOver, nil
 }
 
 func (f *fakePipeStore) StartedTrip(context.Context, int64, int64, time.Time) (*int64, error) {
@@ -252,6 +291,7 @@ type rec struct {
 	at    time.Time
 	la    float64
 	noFix bool
+	sp    float64 // km/h; 0 = 30.5
 }
 
 // telemetryJSON builds a batch for uid; extra is spliced in as more top-level members (e.g. evs).
@@ -262,8 +302,12 @@ func telemetryJSON(uid string, recs []rec, extra string) []byte {
 			parts[i] = fmt.Sprintf(`{"s":%d,"t":%d,"tq":1,"ig":1}`, r.s, r.at.Unix())
 			continue
 		}
-		parts[i] = fmt.Sprintf(`{"s":%d,"t":%d,"la":%v,"lo":72.51,"sp":30.5,"hd":90.0,"sa":11,"hp":0.8,"ig":1}`,
-			r.s, r.at.Unix(), r.la)
+		sp := r.sp
+		if sp == 0 {
+			sp = 30.5
+		}
+		parts[i] = fmt.Sprintf(`{"s":%d,"t":%d,"la":%v,"lo":72.51,"sp":%v,"hd":90.0,"sa":11,"hp":0.8,"ig":1}`,
+			r.s, r.at.Unix(), r.la, sp)
 	}
 	return []byte(fmt.Sprintf(`{"v":1,"did":%q,"fw":"0.1.0","recs":[%s]%s}`, uid, strings.Join(parts, ","), extra))
 }
@@ -1062,5 +1106,85 @@ func TestStopsLookedUpAgainWhenMissing(t *testing.T) {
 	}
 	if st.stopLoads != 3 || len(st.visits) != 1 || st.visits[0].StopID != 70 {
 		t.Fatalf("loads %d visits %+v", st.stopLoads, st.visits)
+	}
+}
+
+// Alerts from fixes (M4.3a): the bus's episodes advance only once a batch is stored, the speed limit is cached, and a
+// deviation episode ends when the bus's trip changes.
+func TestPipelineAlertEpisodes(t *testing.T) {
+	p, st, clk := newPipe(t)
+	ctx := context.Background()
+	st.trip = ptr(55)
+	st.shape = &TripShape{Found: true, Started: clk.Now().Add(-time.Hour),
+		Path: []maps.Point{{Lat: 23.1, Lon: 72.40}, {Lat: 23.1, Lon: 72.60}}}
+	seq := int64(0)
+	send := func(la, sp float64) error {
+		seq++
+		b := telemetryJSON(busUnit.UID, []rec{{s: seq, at: clk.Now(), la: la, sp: sp}}, "")
+		err := p.Handle(ctx, tele(busUnit, b, clk.Now()))
+		clk.Advance(30 * time.Second)
+		return err
+	}
+	kinds := func() []string {
+		var out []string
+		for _, a := range st.alerts {
+			k := a.Kind
+			if a.Raise {
+				k = "raise " + k
+			} else if _, ok := a.Details["ended_at"]; ok {
+				k = "end " + k
+			}
+			out = append(out, k)
+		}
+		return out
+	}
+	// Over the limit (40) and 1.1 km off the route: overspeed after 30 s, deviation after 2 min.
+	for i := 0; i < 5; i++ {
+		if err := send(23.11, 60); err != nil {
+			t.Fatal(err)
+		}
+	}
+	want := []string{"raise overspeed", "overspeed", "overspeed", "raise route_deviation", "overspeed"}
+	if got := kinds(); strings.Join(got, ",") != strings.Join(want, ",") {
+		t.Fatalf("ops %v, want %v", got, want)
+	}
+	loads := st.watchLoads // 1 open overspeed + 1 limit + 1 shape + 1 open deviation
+	if loads != 4 {
+		t.Fatalf("watch loads %d", loads)
+	}
+	// A failed store doesn't advance the episodes: the retry raises nothing twice, and nothing is lost.
+	st.failStore = true
+	if err := send(23.11, 60); err == nil {
+		t.Fatal("no error")
+	}
+	st.failStore = false
+	n := len(st.alerts)
+	clk.Advance(-30 * time.Second)
+	seq--
+	if err := send(23.11, 60); err != nil {
+		t.Fatal(err)
+	}
+	if got := kinds()[n:]; strings.Join(got, ",") != "overspeed,route_deviation" {
+		t.Fatalf("after retry %v", got)
+	}
+	// The trip ends: the deviation episode ends with it; overspeed goes on.
+	st.trip = nil
+	clk.Advance(tripCacheFor)
+	n = len(st.alerts)
+	if err := send(23.11, 60); err != nil {
+		t.Fatal(err)
+	}
+	if got := kinds()[n:]; strings.Join(got, ",") != "end route_deviation,overspeed" {
+		t.Fatalf("trip ended %v", got)
+	}
+	if st.watchLoads != loads { // no trip: no route to load; the limit is cached for 5 min
+		t.Fatalf("watch loads %d", st.watchLoads)
+	}
+	clk.Advance(speedLimitFor)
+	if err := send(23.11, 60); err != nil {
+		t.Fatal(err)
+	}
+	if st.watchLoads != loads+1 {
+		t.Fatalf("limit not refreshed: watch loads %d", st.watchLoads)
 	}
 }

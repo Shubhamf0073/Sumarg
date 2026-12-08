@@ -66,7 +66,9 @@ alert), like positions. Photos: ≤ 240 per unit per hour, beyond that no PUBACK
 `TAP` → boarding + parent notices, or an `unknown_card` alert (docs/05 §3); `SOS` → a critical alert (pushes and
 siren: M4.5); `TRIP_START` / `TRIP_END` start/end the unit's own bus's trip at the event's time (M4.2, docs/05 §1;
 result `trip_start` / `trip_end`, or `ignored` for another bus's or stale trip, one already started/ended, an end
-before the start); other kinds are stored only (power/tamper: M4.3). An event time more than 5 min ahead
+before the start); `TAMPER` → a `tamper` alert, `POWER_CUT` within a trip window → a `power_cut` alert,
+`POWER_RESTORE` → its `restored_at` (M4.3a, docs/05 §4; result `alert` when one is raised); other kinds are stored
+only. An event time more than 5 min ahead
 is taken as the time it was received. The photo on `photo/{seq}` (a JPEG ≤ 60 KB, anything else is dropped) is
 written to disk and `files` before its PUBACK and attached to the tap's boarding or alert — but only once its `TAP`
 is stored for the unit's school (so it was taken after the unit's allocation). A photo that comes before its `TAP`

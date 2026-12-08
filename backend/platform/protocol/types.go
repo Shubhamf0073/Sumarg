@@ -67,6 +67,13 @@ const (
 	KindTripEnd   = "TRIP_END"
 )
 
+// Previa Fleet event kinds ingest acts on (M4.3a, docs/05 §4); the others are stored only.
+const (
+	KindPowerCut     = "POWER_CUT"
+	KindPowerRestore = "POWER_RESTORE"
+	KindTamper       = "TAMPER"
+)
+
 // SchoolKinds are the event kinds ingest must store (taps, SOS, trip boundaries); a batch holding one is never
 // acknowledged without storing it (invariant 5).
 var SchoolKinds = []string{KindTap, KindSOS, KindSOSClear, KindTripStart, KindTripEnd}

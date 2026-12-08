@@ -113,12 +113,12 @@ func TestTripStopsAndETA(t *testing.T) {
 	// The store never writes another school's trip, nor a visit outside the trip's own time.
 	arr := now.Add(-time.Minute)
 	if _, err := store.StoreFixes(ctx, ub, &la.trip, []ingest.Fix{{Seq: 900, At: now, Lat: 21.0, Lon: 72.8}},
-		now.Add(-time.Hour), nil, []ingest.StopVisit{{StopID: sa[2], ArrivedAt: &arr}}); err != nil {
+		now.Add(-time.Hour), nil, []ingest.StopVisit{{StopID: sa[2], ArrivedAt: &arr}}, nil); err != nil {
 		t.Fatal(err)
 	}
 	early := now.Add(-time.Hour)
 	if _, err := store.StoreFixes(ctx, ua, &la.trip, []ingest.Fix{{Seq: 901, At: now, Lat: 23.0095, Lon: 72.5}},
-		now.Add(-time.Hour), nil, []ingest.StopVisit{{StopID: sa[2], ArrivedAt: &early}}); err != nil {
+		now.Add(-time.Hour), nil, []ingest.StopVisit{{StopID: sa[2], ArrivedAt: &early}}, nil); err != nil {
 		t.Fatal(err)
 	}
 	if _, ok := visits(a.id, la.trip)[sa[2]]; ok {
