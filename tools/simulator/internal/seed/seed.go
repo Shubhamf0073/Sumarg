@@ -1,6 +1,7 @@
 // Package seed creates what a scenario needs, as Previa staff and the school portal would: a demo school (is_demo, so
 // the worker never pushes or texts real numbers) with its settings, campus, bus, route + stops + polyline, riders with
-// cards and guardians, an installed unit with a fresh secret, and the route's trip started just before the run.
+// cards and guardians, an installed unit with a fresh secret, and the route's trip started just before the run (or
+// scheduled, when the scenario's unit starts it).
 // Each run makes new schools (codes "sim-<scenario>-<a|b>-<hex>") so the checks see only that run's rows. Units of
 // earlier runs are retired first (never deleted), so ingest stops building their configs.
 //
@@ -183,9 +184,10 @@ func Seed(ctx context.Context, pool *pgxpool.Pool, sc *scenario.Scenario, plan *
 			pts = append(pts, w.At)
 		}
 		if err := q("route", `INSERT INTO routes (tenant_id, campus_id, code, name, direction, vehicle_id, planned_start,
-			polyline, distance_m) VALUES ($1, $2, $3, $4, $5, $6, '07:00', $7, $8) RETURNING id`, &s.Route, s.TenantID,
+			polyline, distance_m) VALUES ($1, $2, $3, $4, $5, $6, ($9::timestamptz AT TIME ZONE 'Asia/Kolkata')::time, $7, $8)
+			RETURNING id`, &s.Route, s.TenantID,
 			campus, sc.Route.Code, "Sim "+sc.Route.Code, sc.Route.Direction, s.Vehicle, motion.EncodePolyline(pts),
-			int32(plan.DistanceM)); err != nil {
+			int32(plan.DistanceM), runStart); err != nil { // planned at the run's start: the no_trip re-check window
 			return err
 		}
 		seq := 0
@@ -258,6 +260,11 @@ func Seed(ctx context.Context, pool *pgxpool.Pool, sc *scenario.Scenario, plan *
 			installed_at) VALUES ($1, $2, $3, $4, $5, 'installed', $6, $6) RETURNING id`, &s.Unit.ID, s.Unit.UID, HWRev,
 			hash, s.TenantID, s.Vehicle, allocated); err != nil {
 			return err
+		}
+		if sc.UnitStart != nil { // the unit starts it during the run (TRIP_START)
+			return q("trip", `INSERT INTO trips (tenant_id, route_id, service_date, vehicle_id, unit_id)
+				VALUES ($1, $2, ($3::timestamptz AT TIME ZONE 'Asia/Kolkata')::date, $4, $5) RETURNING id`,
+				&s.Trip, s.TenantID, s.Route, runStart, s.Vehicle, s.Unit.ID)
 		}
 		return q("trip", `INSERT INTO trips (tenant_id, route_id, service_date, vehicle_id, unit_id, status, started_at,
 			started_by) VALUES ($1, $2, ($3::timestamptz AT TIME ZONE 'Asia/Kolkata')::date, $4, $5, 'started', $3, 'unit')

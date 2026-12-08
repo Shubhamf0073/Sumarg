@@ -1,0 +1,42 @@
+{
+  "name": "unit-trip",
+  "description": "The unit starts the trip itself (TRIP_START by its button) after a child has already tapped at the first stop: that tap is no_trip until the start, then the server's re-check boards it (one notice per guardian, its photo attached). The unit ends the trip at the school gate (TRIP_END).",
+  "route": {
+    "code": "R-03",
+    "direction": "to_school",
+    "speed_kmh": 25,
+    "dwell_s": 60,
+    "path": [
+      { "at": [23.03000, 72.50000], "stop": "Ghatlodia" },
+      { "at": [23.03300, 72.50400] },
+      { "at": [23.03600, 72.50800], "stop": "Sola" },
+      { "at": [23.03950, 72.51200] },
+      { "at": [23.04300, 72.51600], "stop": "School gate", "radius_m": 80 }
+    ]
+  },
+  "report_s": 10,
+  "students": [
+    { "name": "Aarav Shah", "card": "04A1B2C3D4E5F6", "stop": "Ghatlodia", "guardians": 2 },
+    { "name": "Diya Patel", "card": "0A1B2C3D", "stop": "Sola" }
+  ],
+  "unit_start": { "stop": "Ghatlodia", "offset_s": 30 },
+  "actions": [
+    { "stop": "Ghatlodia", "offset_s": 10, "tap": "Aarav Shah" },
+    { "stop": "Sola", "offset_s": 10, "tap": "Diya Patel" },
+    { "stop": "School gate", "offset_s": 10, "tap": "Aarav Shah" },
+    { "stop": "School gate", "offset_s": 20, "tap": "Diya Patel" }
+  ],
+  "expect": {
+    "boardings": [
+      { "student": "Aarav Shah", "kind": "board", "stop": "Ghatlodia" },
+      { "student": "Diya Patel", "kind": "board", "stop": "Sola" },
+      { "student": "Aarav Shah", "kind": "alight", "stop": "School gate" },
+      { "student": "Diya Patel", "kind": "alight", "stop": "School gate" }
+    ],
+    "tap_results": { "board": 2, "alight": 2 },
+    "alerts": [],
+    "photos": 4,
+    "live": true,
+    "trip": { "started_by": "unit", "ended_by": "unit" }
+  }
+}

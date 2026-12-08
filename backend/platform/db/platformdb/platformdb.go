@@ -30,3 +30,9 @@ func InPlatform(ctx context.Context, pool *pgxpool.Pool, fn func(pgx.Tx) error) 
 func InPlatformReadOnly(ctx context.Context, pool *pgxpool.Pool, fn func(pgx.Tx) error) error {
 	return pgx.BeginTxFunc(ctx, pool, pgx.TxOptions{AccessMode: pgx.ReadOnly}, fn)
 }
+
+// Listen holds one platform-pool connection LISTENing on l.Channel until ctx ends, as db.Tenants.Listen does for
+// the app pool (reconnect with backoff; the connection is taken out of the pool for good).
+func Listen(ctx context.Context, pool *pgxpool.Pool, l db.Listener) error {
+	return db.ListenPool(ctx, pool, l)
+}

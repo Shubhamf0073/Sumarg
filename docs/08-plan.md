@@ -190,7 +190,7 @@ and its host tests, Expo app config.
   the examples. Ingest parks school-event batches (migration 00017 `pending_events`).)
   - [x] M3.5: build `config.v1` from `protocol.Config` (validate before publishing; names cut to 15 chars, ≤ 128 cards)
   - [x] M3.6: the simulator sends exactly what `testdata/examples/telemetry.v1.tap.json` / `.sos.json` show
-  - [ ] M4.2: firmware reads `routes[].geo` (the codec's filter skips it today)
+  - [ ] M4.2b: firmware reads `routes[].geo` (the codec's filter skips it today)
 - [x] M3.4 TAP handling: server-side direction, boarding + photo file + notifications in one tx; unknown card alert **[opus] [review]**
   (`internal/ingest/events*.go`, `queries/platform/taps.sql`, migration 00018: `unit_events` (every event once per
   `<uid>:<seq>`, school SELECT only), `files.source_key`, `alerts.photo_file_id`, `rfid_cards_uid`. One tx per
@@ -198,10 +198,10 @@ and its host tests, Expo app config.
   `boarded`/`alighted` push per linked guardian, or `unknown_card` alert; SOS → critical alert. Photos (JPEG ≤ 60 KB)
   written under `FILES_DIR` + `files` before the PUBACK, attached to the tap whichever comes first. Parked
   `pending_events` / `invalid` telemetry rows replayed at ingest start.)
-  - [ ] M4.2: taps stored as `no_trip` (no trip on the bus at their time — driver forgot to start, or the unit's
+  - [x] M4.2a: taps stored as `no_trip` (no trip on the bus at their time — driver forgot to start, or the unit's
     TRIP_START isn't processed yet) make no boarding and no parent notice. When a trip starts (any source), re-run
     that bus's `no_trip` taps of the day that fall inside the trip through the same tap logic
-  - [ ] M4.2: unit `TRIP_START`/`TRIP_END` are stored only; until M4.2 starts the server trip from them, taps on a
+  - [x] M4.2a: unit `TRIP_START`/`TRIP_END` are stored only; until M4.2 starts the server trip from them, taps on a
     trip started only at the unit are `no_trip` (the re-check above picks them up)
   - [ ] M4.5: SOS raises the alert only; staff pushes, siren, repeat until ack; SOS_CLEAR resolves nothing yet
   - [ ] M5.2: manual marks take the same per-student lock (`LockStudentTaps`, key space 1) and the same
@@ -220,7 +220,7 @@ and its host tests, Expo app config.
     batch if bursts hurt. Photo↔tap attach relies on the per-unit mutex (one ingest process; revisit if ingest is
     ever scaled out). `unit_rejects` `before_allocation` rows are written again on a resend (purged by M3.7)
   - [ ] Replayed batches stamp no trip on their positions (they are old; the bus's current trip would be wrong) —
-    the trip-path builder (M4.2) should take trip times, not the stamp
+    the trip-path builder (M4.2b) should take trip times, not the stamp
 - [x] M3.5 Config publisher (retained): roster + routes + tap settings per unit when data changes; commands queue (`unit_commands`)
   (`internal/ingest/downlink*.go`, `queries/platform/downlink.sql`, migration 00020: `bus_units.cfg_ver/cfg_hash`,
   `unit_commands_open`. Ingest rebuilds every unit's config every 10 s and at start, cfgVer moves with the hash only;
@@ -230,7 +230,7 @@ and its host tests, Expo app config.
   - [x] also publish every allocated/installed unit's config **when ingest starts**: the broker's retained store is in
     memory, so after a restart or deploy a unit that connects would otherwise get no roster until its school's data
     changes
-  - [ ] **M4.2 decide first (human):** the app (sf_app) can't write `unit_commands` (deliberately not granted), so a
+  - [x] **M4.2 decide first (human):** (decided: ingest queues the command, woken by NOTIFY `sf_trips`) the app (sf_app) can't write `unit_commands` (deliberately not granted), so a
     driver's trip start can't queue TRIP_START yet: a narrow grant/SECURITY DEFINER function (ADR), or ingest queues
     the command when it sees the trip start (it already puts the trip in the config). Either way commands wait for
     the next 10 s downlink tick — add a wake-up (NOTIFY) if that is too slow
@@ -285,7 +285,29 @@ and its host tests, Expo app config.
     `Trip.driver`) aren't marked nullable in the generated TS (huma); no query-budget harness exists yet (each live
     endpoint is one scope query + one warm query per school per LISTEN). The listener holds one sf_app connection
     out of `DB_MAX_CONNS`
-- [ ] M4.2 Trip start/end rules (app, unit, geofence), trip_stops arrival/departure, learned offsets, ETA **[review]**
+- [x] M4.2a Trip start/end: driver app (inspection, start, end) + school override, unit TRIP_START/TRIP_END, nightly auto-end, no_trip re-check, TRIP_* commands **[review]**
+  (human decisions 2026-12-08: split M4.2 into a/b; ingest queues the unit's command (no sf_app grant); driver only;
+  inspection built now, gate = passed or school override, unit start never gated; one running trip per bus, an app
+  start on a busy bus asks first then ends the old one; worker ends trips left running; no_trip taps from 30 min
+  before the planned start are taken by a late start. `internal/driver/trips`, `internal/tenant/trips` override,
+  `internal/ingest/events_trips.go` + `trips_follow.go` (NOTIFY `sf_trips` on one platform LISTEN, broker `Wake`),
+  `worker.TripPlanner.EndStale`, `queries/{tenant/crew_trips,platform/trip_events}.sql`, migration 00021
+  (`trips.ended_by`, `inspection_override_*`, `trips_one_running`, `trips_ended`, unit_events results, `unit_events_no_trip`,
+  `unit_commands_trip`); simulator `unit_start` + scenario `unit-trip`.)
+  - [ ] **M4.2b decide first (human, `/device-protocol`):** the unit's own `TRIP_START` (button, `geo`) must carry
+    the trip id, but the config holds only the *running* trip — a unit can't know today's scheduled trip id. Additive
+    v1 option: `routes[].trip` = the route's trip today (scheduled/started), set by the config publisher; or let the
+    server take a TRIP_START with the route id instead. The simulator's `unit_start` takes the id from its seed.
+  - [ ] Follow-ups (minor): `trip_running` names the running trip only in its message (no structured fields for the
+    app); a TRIP_END is queued for a trip the unit never got TRIP_START for if it started and ended within one
+    follow-up round (harmless: the unit ignores it); no host test drives the broker's `Wake` (integration and the
+    simulator cover it); a re-checked tap is decided only against boardings before it (as M3.4's replay); `/crew/today`
+    (the driver's trip list) is still M5.2; startup logs a harmless `ensure position partitions` race (worker and
+    ingest both create the day ahead — pre-existing). Review: no test races two starts on one bus (the advisory lock
+    serialises them) nor replays a stale unit TRIP_START after the bus's newer trip (handled: ignored); after the
+    school's override a later failing re-inspection raises no new alert (one `inspection_failed` per trip); a unit's
+    own start that ends the bus's previous trip still gets that trip's TRIP_END (the unit ignores it, docs/13 §5)
+- [ ] M4.2b trip_stops arrival/departure, learned offsets, ETA (`next_stop`, `eta_my_stop`), firmware reads `routes[].geo` **[review]**
 - [ ] M4.3 Alerts engine: overspeed, deviation, late start, delay, offline, power cut, tamper, not dropped **[review]**
 - [ ] M4.4 Worker: FCM HTTP v1 sender (service account), dedupe, backoff, token cleanup, language templates en/gu/hi **[review]** — **decide first (human):** iOS rows in `push_tokens` hold the raw **APNs** device token (`expo-notifications` `getDevicePushTokenAsync`), which FCM can't deliver to — either add the Firebase iOS messaging SDK to the app so iOS registers an FCM token (new dependency → `/add-dependency`, ADR A10 note), or send iOS via APNs HTTP/2 directly with the `.p8` key (second sender path, changes A10). Push only to tokens whose session is live (M1.3a). Also sends the `trip_cancelled` rows queued since M2.6a (en/gu/hi from `data`; SMS fallback / skip for guardians without the app).
 - [ ] M4.5 SOS end to end (unit + app) with siren on the portal and repeat until ack **[review]**

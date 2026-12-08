@@ -88,6 +88,9 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 func dryRun(sc *scenario.Scenario, plan *motion.Plan, stdout, stderr io.Writer) int {
 	cfg := device.Config{TK: "_pool", CfgVer: 1, Trip: 1, Route: 1, Roster: map[string]string{}, RosterVer: 1,
 		DedupeS: 5, MinRideS: 90, Photo: true}
+	if sc.UnitStart != nil {
+		cfg.Trip, cfg.StartTrip = 0, 1
+	}
 	for _, s := range sc.Students {
 		cfg.Roster[s.Card] = strings.Fields(s.Name)[0]
 	}
@@ -173,6 +176,11 @@ func live(ctx context.Context, o opts, sc *scenario.Scenario, plan *motion.Plan,
 
 	failed := false
 	for i, s := range schools {
+		if sc.UnitStart != nil { // the no_trip re-check runs in ingest after the unit's TRIP_START (NOTIFY sf_trips)
+			wctx, cancel := context.WithTimeout(ctx, 20*time.Second)
+			check.WaitTapResults(wctx, pool, sc, s)
+			cancel()
+		}
 		fails, err := check.Run(ctx, pool, sc, s, results[i], runStart.Add(-time.Minute), runEnd.Add(time.Minute))
 		if err != nil {
 			return err
@@ -256,8 +264,8 @@ func (u *unitConn) connect(ctx context.Context) error {
 	return nil
 }
 
-// waitConfig waits for a retained config that carries the seeded trip and the roster.
-func (u *unitConn) waitConfig(ctx context.Context, wait time.Duration, cards int) (protocol.Config, error) {
+// waitConfig waits for a retained config that carries the roster and trip (0 = none running).
+func (u *unitConn) waitConfig(ctx context.Context, wait time.Duration, cards int, trip int64) (protocol.Config, error) {
 	ctx, cancel := context.WithTimeout(ctx, wait)
 	defer cancel()
 	for {
@@ -276,12 +284,16 @@ func (u *unitConn) waitConfig(ctx context.Context, wait time.Duration, cards int
 			if err := json.Unmarshal(m.Payload, &cfg); err != nil {
 				return protocol.Config{}, fmt.Errorf("%s: config: %w", u.s.Unit.UID, err)
 			}
-			if cfg.Trip != nil && cfg.Trip.ID == u.s.Trip && cfg.Roster != nil && len(cfg.Roster.Cards) == cards {
+			gotTrip := int64(0)
+			if cfg.Trip != nil {
+				gotTrip = cfg.Trip.ID
+			}
+			if gotTrip == trip && cfg.Roster != nil && len(cfg.Roster.Cards) == cards {
 				return cfg, nil
 			}
 		case <-ctx.Done():
 			return protocol.Config{}, fmt.Errorf("%s: no config with trip %d and %d cards within %v (is make run up?)",
-				u.s.Unit.UID, u.s.Trip, cards, wait)
+				u.s.Unit.UID, trip, cards, wait)
 		}
 	}
 }
@@ -294,11 +306,18 @@ func drive(ctx context.Context, o opts, tlsCfg *tls.Config, sc *scenario.Scenari
 		return device.Result{}, err
 	}
 	defer func() { u.c.Disconnect() }() // the connection open at the end (after reconnects too)
-	pc, err := u.waitConfig(ctx, o.configWait, len(sc.Students))
+	wantTrip := s.Trip
+	if sc.UnitStart != nil {
+		wantTrip = 0 // scheduled: the unit starts it during the run
+	}
+	pc, err := u.waitConfig(ctx, o.configWait, len(sc.Students), wantTrip)
 	if err != nil {
 		return device.Result{}, err
 	}
 	cfg := device.ConfigFrom(pc)
+	if sc.UnitStart != nil {
+		cfg.StartTrip, cfg.Route = s.Trip, s.Route
+	}
 	// The unit takes config.tk for its next connections (docs/13 §2) and subscribes under it now.
 	if cfg.TK != "" && cfg.TK != u.tk {
 		u.tk = cfg.TK

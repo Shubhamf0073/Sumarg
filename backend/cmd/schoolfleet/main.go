@@ -133,6 +133,15 @@ func setup(ctx context.Context, cfg config.Config, log *slog.Logger) (*app.Runti
 	// warmed from vehicle_live by its first live request under RLS (internal/shared/live).
 	liveMap := live.NewMap()
 	pipeline := ingest.NewPipeline(ingest.DBPipeline{DB: inPlatform, FilesDir: cfg.FilesDir}, clock.System{}, log)
+	// Trip follow-up (M4.2): a trip started/ended in the app or by the unit (NOTIFY sf_trips) queues the unit's
+	// TRIP_START/TRIP_END and re-checks the bus's no_trip taps; queued commands wake the broker's downlink.
+	wake := make(chan struct{}, 1)
+	follow := ingest.NewTripFollowUp(inPlatform, clock.System{}, log, func() {
+		select {
+		case wake <- struct{}{}:
+		default:
+		}
+	})
 	return &app.Runtime{
 		Routes: func(r chi.Router) { mountAPI(r, deps, admin, rt, liveMap) },
 		API: []func(context.Context) error{
@@ -146,7 +155,12 @@ func setup(ctx context.Context, cfg config.Config, log *slog.Logger) (*app.Runti
 		Ingest: []func(context.Context) error{
 			func(ctx context.Context) error {
 				return runBroker(ctx, cfg, ingest.DBUnits{DB: inPlatformRead}, pipeline,
-					ingest.DBDownlink{DB: inPlatform}, log)
+					ingest.DBDownlink{DB: inPlatform}, wake, log)
+			},
+			follow.Run,
+			func(ctx context.Context) error {
+				return platformdb.Listen(ctx, platPool, db.Listener{Channel: ingest.TripsChannel,
+					OnListen: follow.Poke, OnNotify: func(string) { follow.Poke() }, Log: log})
 			},
 			pipeline.Run, // vehicle_live + last_seen_at every 30 s
 		},
@@ -188,7 +202,7 @@ func brokerConfig(cfg config.Config) ingest.Config {
 // runBroker is the ingest loop. It builds the broker here, not in setup, so api and worker containers (which don't
 // mount /certs) never load the certificate.
 func runBroker(ctx context.Context, cfg config.Config, units ingest.UnitStore, sink ingest.Sink,
-	down ingest.DownlinkStore, log *slog.Logger) error {
+	down ingest.DownlinkStore, wake <-chan struct{}, log *slog.Logger) error {
 	bc := brokerConfig(cfg)
 	if bc.TLSAddr == "" && bc.PlainAddr == "" {
 		log.Warn("ingest: no MQTT listener (local without MQTT_CERT or MQTT_PLAIN_PORT)")
@@ -196,7 +210,7 @@ func runBroker(ctx context.Context, cfg config.Config, units ingest.UnitStore, s
 		return nil
 	}
 	b, err := ingest.New(bc, ingest.Deps{Units: units, Verify: devicesecret.Verify, Sink: sink, Downlink: down,
-		Clock: clock.System{}, Log: log})
+		Wake: wake, Clock: clock.System{}, Log: log})
 	if err != nil {
 		return err
 	}

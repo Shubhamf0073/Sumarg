@@ -568,24 +568,28 @@ type TenantSetting struct {
 }
 
 type Trip struct {
-	ID              int64
-	TenantID        int64
-	RouteID         int64
-	ServiceDate     pgtype.Date
-	VehicleID       int64
-	UnitID          *int64
-	DriverCrewID    *int64
-	AttendantCrewID *int64
-	Status          string
-	StartedAt       *time.Time
-	StartedBy       *string
-	EndedAt         *time.Time
-	InspectionOk    *bool
-	DistanceM       *int32
-	Path            *string
-	CancelReason    *string
-	Version         int32
-	CreatedAt       time.Time
+	ID                       int64
+	TenantID                 int64
+	RouteID                  int64
+	ServiceDate              pgtype.Date
+	VehicleID                int64
+	UnitID                   *int64
+	DriverCrewID             *int64
+	AttendantCrewID          *int64
+	Status                   string
+	StartedAt                *time.Time
+	StartedBy                *string
+	EndedAt                  *time.Time
+	InspectionOk             *bool
+	DistanceM                *int32
+	Path                     *string
+	CancelReason             *string
+	Version                  int32
+	CreatedAt                time.Time
+	EndedBy                  *string
+	InspectionOverrideBy     *int64
+	InspectionOverrideAt     *time.Time
+	InspectionOverrideReason *string
 }
 
 type TripStop struct {

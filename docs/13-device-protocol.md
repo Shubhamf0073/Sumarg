@@ -64,7 +64,9 @@ are refused (a batch holding such a `TAP`/`SOS` is kept raw in `unit_rejects`, r
 staff — never handed to the new school), before its install on the current bus stored without bus (no boarding or
 alert), like positions. Photos: ≤ 240 per unit per hour, beyond that no PUBACK. A new
 `TAP` → boarding + parent notices, or an `unknown_card` alert (docs/05 §3); `SOS` → a critical alert (pushes and
-siren: M4.5); other kinds are stored only (TRIP_*: M4.2, power/tamper: M4.3). An event time more than 5 min ahead
+siren: M4.5); `TRIP_START` / `TRIP_END` start/end the unit's own bus's trip at the event's time (M4.2, docs/05 §1;
+result `trip_start` / `trip_end`, or `ignored` for another bus's or stale trip, one already started/ended, an end
+before the start); other kinds are stored only (power/tamper: M4.3). An event time more than 5 min ahead
 is taken as the time it was received. The photo on `photo/{seq}` (a JPEG ≤ 60 KB, anything else is dropped) is
 written to disk and `files` before its PUBACK and attached to the tap's boarding or alert — but only once its `TAP`
 is stored for the unit's school (so it was taken after the unit's allocation). A photo that comes before its `TAP`
@@ -81,7 +83,10 @@ Previa Fleet `status.v1` plus `"rdr":{"ok":true}` (reader), `"cam":{"ok":true}`,
 
 Previa Fleet commands (`REBOOT`, `PING`, `BUZZER_TEST`, `REQUEST_STATUS`, `SET_SEQ_FLOOR`, `RESEND`, `CAPTURE`,
 `OTA`, `FACTORY_RESET`) plus `TRIP_START` `p:{"trip":id,"route":id}` / `TRIP_END` `p:{"trip":id}` (sent when the
-driver starts/ends in the app; both fields required) and `SOS_CLEAR` (no `p`). Examples `command.v1.trip-start.json`,
+driver starts/ends in the app, or a trip is ended by a new start; both fields required — queued by ingest's trip
+follow-up on NOTIFY `sf_trips`, once per unit and trip, `exp` 10 min after the start/end, and sent at once). The unit
+acks and ignores a `TRIP_END` for a trip it isn't running and a `TRIP_START` for the trip it already runs (e.g. the
+TRIP_END of a trip the unit's own start ended) and `SOS_CLEAR` (no `p`). Examples `command.v1.trip-start.json`,
 `…trip-end.json`, `…sos-clear.json`. Every command has `id`; the unit acks with `ack.v1` (`ok`/`err` + detail).
 
 Queue (M3.5): `unit_commands` (platform-only). `ingest.EnqueueCommand` validates the command and requires `exp`

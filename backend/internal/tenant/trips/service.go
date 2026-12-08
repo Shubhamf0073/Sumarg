@@ -30,7 +30,11 @@ var (
 	errRouteInactive  = httpx.NewError(http.StatusConflict, "route_inactive", "That route is switched off.")
 	errNoVehicle      = httpx.NewError(http.StatusConflict, "route_no_vehicle", "That route has no bus. Assign one first.")
 	errCampusInactive = httpx.NewError(http.StatusConflict, "campus_inactive", "That route's campus is deactivated.")
-	errDate           = httpx.NewError(http.StatusUnprocessableEntity, "date_invalid",
+	errNotInspectable = httpx.NewError(http.StatusConflict, "trip_not_scheduled",
+		"Only a trip that hasn't started can be allowed to start.")
+	errNotFailed = httpx.NewError(http.StatusConflict, "inspection_not_failed",
+		"Only a trip whose latest inspection failed needs this (or it is already allowed).")
+	errDate = httpx.NewError(http.StatusUnprocessableEntity, "date_invalid",
 		"A trip can be added for today or up to 30 days ahead.")
 	errValue = httpx.NewError(http.StatusUnprocessableEntity, "value_invalid",
 		"One of the values isn't accepted. Check the form and try again.")
@@ -246,6 +250,61 @@ func cancelTrip(ctx context.Context, id int64, in TripCancel) (*Trip, error) {
 	return &t, nil
 }
 
+// overrideInspection lets a scheduled trip whose latest inspection failed start (docs/05 §1), resolving its
+// inspection_failed alert. The driver still starts it from the app.
+func overrideInspection(ctx context.Context, id int64, in InspectionOverride) (*Trip, error) {
+	p, q, err := writer(ctx)
+	if err != nil {
+		return nil, err
+	}
+	reason := strings.Join(strings.Fields(in.Reason), " ")
+	if reason == "" {
+		return nil, errValue
+	}
+	before, err := load(ctx, q, p, id)
+	if err != nil {
+		return nil, err
+	}
+	if err := overrideAllowed(before); err != nil {
+		return nil, err
+	}
+	if _, err := q.OverrideInspection(ctx, p.UserID, reason, id, in.Version); errors.Is(err, pgx.ErrNoRows) {
+		if now, err := load(ctx, q, p, id); err == nil {
+			if err := overrideAllowed(now); err != nil {
+				return nil, err
+			}
+		}
+		return nil, errChanged
+	} else if err != nil {
+		return nil, fmt.Errorf("trips: override: %w", err)
+	}
+	if _, err := q.ResolveInspectionAlert(ctx, p.UserID, "Allowed to start: "+reason, id); err != nil {
+		return nil, fmt.Errorf("trips: resolve alert: %w", err)
+	}
+	r, err := load(ctx, q, p, id)
+	if err != nil {
+		return nil, err
+	}
+	t := from(r)
+	if err := audit.Record(ctx, q, p, audit.Entry{Action: "trip.inspection_overridden", Entity: "trip", EntityID: t.ID,
+		Summary: fmt.Sprintf("Allowed trip %s on %s to start after a failed inspection: %s", t.Route.Code,
+			t.ServiceDate, reason),
+		Changes: map[string]any{"reason": reason}}); err != nil {
+		return nil, err
+	}
+	return &t, nil
+}
+
+func overrideAllowed(r tenantq.GetTripRow) error {
+	switch {
+	case r.Status != "scheduled":
+		return errNotInspectable
+	case r.InspectionOk == nil || *r.InspectionOk || r.InspectionOverrideAt != nil:
+		return errNotFailed
+	}
+	return nil
+}
+
 func clockString(t pgtype.Time) string {
 	m := t.Microseconds / 6e7
 	return fmt.Sprintf("%02d:%02d", m/60, m%60)
@@ -268,6 +327,7 @@ func from(r tenantq.GetTripRow) Trip {
 			PlannedStart: clockString(r.PlannedStart)},
 		Vehicle: TripVehicle{ID: r.VehicleID, Label: r.VehicleLabel, RegNo: r.RegNo}, UnitUID: r.UnitUid,
 		Driver: crewRef(r.DriverCrewID, r.DriverName), Attendant: crewRef(r.AttendantCrewID, r.AttendantName),
-		StartedAt: r.StartedAt, StartedBy: r.StartedBy, EndedAt: r.EndedAt, CancelReason: r.CancelReason,
-		InspectionOK: r.InspectionOk, DistanceM: r.DistanceM, Version: r.Version, CreatedAt: r.CreatedAt}
+		StartedAt: r.StartedAt, StartedBy: r.StartedBy, EndedAt: r.EndedAt, EndedBy: r.EndedBy,
+		CancelReason: r.CancelReason, InspectionOK: r.InspectionOk, OverrideAt: r.InspectionOverrideAt,
+		OverrideReason: r.InspectionOverrideReason, DistanceM: r.DistanceM, Version: r.Version, CreatedAt: r.CreatedAt}
 }

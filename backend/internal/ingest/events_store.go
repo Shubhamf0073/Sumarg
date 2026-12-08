@@ -75,6 +75,8 @@ func (s DBPipeline) StoreEvents(ctx context.Context, u Unit, evs []Event, receiv
 					err = tap(ctx, q, ev, &res)
 				case protocol.KindSOS:
 					err = sos(ctx, q, ev, &res)
+				case protocol.KindTripStart, protocol.KindTripEnd:
+					err = tripEvent(ctx, q, ev, &res)
 				}
 				if err != nil {
 					return err
@@ -152,17 +154,31 @@ func tap(ctx context.Context, q *platformq.Queries, ev storedEvent, res *EventRe
 		h := int64(*d.Trip)
 		hint = &h
 	}
-	trip, err := tripAt(ctx, q, ev, hint)
+	t, err := tripAt(ctx, q, ev, hint)
 	if err != nil {
 		return err
 	}
+	var trip *tapTrip
+	if t != nil {
+		trip = &tapTrip{ID: t.ID, RouteID: t.RouteID}
+	}
+	return tapOnTrip(ctx, q, ev, d.UID, trip, res)
+}
+
+// tapTrip is the trip a tap is decided on.
+type tapTrip struct{ ID, RouteID int64 }
+
+// tapOnTrip decides a TAP on trip (nil = none at its time): the rest of tap, shared with the no_trip re-check,
+// which passes the trip that took the tap since (M4.2).
+func tapOnTrip(ctx context.Context, q *platformq.Queries, ev storedEvent, uid string, trip *tapTrip,
+	res *EventResult) error {
 	var tripID *int64
 	if trip != nil {
 		tripID = &trip.ID
 	}
-	student, err := q.CardAtTap(ctx, ev.tenant, d.UID, ev.At)
+	student, err := q.CardAtTap(ctx, ev.tenant, uid, ev.At)
 	if errors.Is(err, pgx.ErrNoRows) {
-		details, err := json.Marshal(map[string]string{"card_uid": d.UID})
+		details, err := json.Marshal(map[string]string{"card_uid": uid})
 		if err != nil {
 			return err
 		}

@@ -50,8 +50,10 @@ type Deps struct {
 	Sink   Sink // nil = accept everything
 	// Downlink is where unit configs and commands come from (M3.5); nil = none published (tests, local without a DB).
 	Downlink DownlinkStore
-	Clock    clock.Clock
-	Log      *slog.Logger
+	// Wake runs the downlink at once (commands just queued, e.g. a trip's TRIP_START); nil = its ticks only.
+	Wake  <-chan struct{}
+	Clock clock.Clock
+	Log   *slog.Logger
 }
 
 // Broker is the embedded MQTT broker. New binds the listeners; Run serves until its context ends.
@@ -61,6 +63,7 @@ type Broker struct {
 	certs     *certReloader // nil without a TLS listener
 	listeners []*listener
 	down      *downlink // nil without Deps.Downlink
+	wake      <-chan struct{}
 	clock     clock.Clock
 	log       *slog.Logger
 	warned    time.Time // last certificate-expiry warning
@@ -75,7 +78,7 @@ func New(cfg Config, d Deps) (*Broker, error) {
 		return nil, errors.New("ingest: Units, Verify, Clock and Log are required")
 	}
 	log := d.Log.With(slog.String("component", "mqtt"))
-	b := &Broker{clock: d.Clock, log: log}
+	b := &Broker{clock: d.Clock, log: log, wake: d.Wake}
 	st := &stats{}
 	b.hook = &hook{
 		units: d.Units, verify: d.Verify, sink: d.Sink, clock: d.Clock, log: log, stats: st,
@@ -183,7 +186,9 @@ func (b *Broker) Run(ctx context.Context) error {
 	t := time.NewTicker(tickEvery)
 	defer t.Stop()
 	var downC <-chan time.Time
+	var wake <-chan struct{}
 	if b.down != nil {
+		wake = b.wake
 		b.down.tick(ctx)
 		dt := time.NewTicker(downlinkEvery)
 		defer dt.Stop()
@@ -198,6 +203,8 @@ func (b *Broker) Run(ctx context.Context) error {
 			b.tick()
 			b.sweepOffline(ctx, started)
 		case <-downC:
+			b.down.tick(ctx)
+		case <-wake:
 			b.down.tick(ctx)
 		}
 	}

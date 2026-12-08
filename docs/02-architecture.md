@@ -23,6 +23,12 @@ updates its in-memory live map, `NOTIFY sf_live` (same transaction) → api keep
 `vehicle_live` is written at most every 30 s; after an api start or a lost LISTEN connection each school warms the
 api's map from it on its first live request, in that request's tenant transaction (the api never reads across schools).
 
+Trip path (M4.2): a trip started or ended in the driver app, by the unit's `TRIP_START`/`TRIP_END` or by the worker
+sends `NOTIFY sf_trips` in its transaction → ingest (one platform-pool LISTEN connection) runs its trip follow-up at
+once (and every 10 s): queues the unit's `TRIP_START`/`TRIP_END` and wakes the downlink to send it, then re-checks the
+bus's `no_trip` taps the started trip now takes (one transaction per tap). The app never writes `unit_commands`
+(human decision 2026-12-08: ingest queues the command, no grant/ADR).
+
 Tap path: card tap → unit decides board/alight locally (instant beep + first name on the display) → journal →
 `TAP` event + photo → ingest re-checks against the trip and roster → `boardings` row + `notifications` rows in one
 transaction → worker sends FCM pushes ("Aarav boarded Bus 12 at 7:42 at Maple Street").

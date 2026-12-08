@@ -53,6 +53,9 @@ disk driver; keep an eye on the shared disk (docs/06 §7, docs/10 §6).
   positions (held tap photos: its photos), and when the unit leaves that school (M3.7).
 - `stops.learned_offset_s`: recomputed nightly from `trip_stops` (median of last 10).
 - `trips.path`: simplified polyline written at trip end (Douglas-Peucker, 10 m), kept after positions expire.
+- `trips`: at most one `started` trip per bus (`trips_one_running`); `started_by`/`ended_by` say who
+  (`driver_app`/`unit`/`auto`/`admin`); `inspection_ok` follows the driver's latest inspection and
+  `inspection_override_*` records the school letting a failed one start (docs/05 §1).
 - Tenants carry `onboarding_stage` / `go_live_on` for the `/admin` onboarding board (onboarding/README.md) and
   `is_demo` (the demo school: no SMS/push to real numbers, never invoiced, no commission).
 - `agent_commissions.package_no`: 1 = first package, 2+ = renewals; one row per paid invoice (docs/10 §5).

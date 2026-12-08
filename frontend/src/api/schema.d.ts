@@ -380,6 +380,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/crew/trips/{id}/end": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** End the running trip (driver) */
+        post: operations["crew-trip-end"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/crew/trips/{id}/inspection": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Pre-trip safety inspection (driver): every check ok or fail; the latest counts. A failure alerts the school, which may allow the start */
+        post: operations["crew-trip-inspection"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/crew/trips/{id}/live": {
         parameters: {
             query?: never;
@@ -391,6 +425,23 @@ export interface paths {
         get: operations["live-crew"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/crew/trips/{id}/start": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Start today's trip (driver) after a passed inspection or the school's override. Another trip running on the bus → 409 trip_running; send end_running to end it and start this one */
+        post: operations["crew-trip-start"];
         delete?: never;
         options?: never;
         head?: never;
@@ -829,6 +880,23 @@ export interface paths {
         put?: never;
         /** Cancel a trip that hasn't started (transport), with a reason; conditional on version */
         post: operations["trips-cancel"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/school/trips/{id}/inspection-override": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Let a trip whose inspection failed start (transport), with a reason; conditional on version. Resolves the trip's inspection_failed alert */
+        post: operations["trips-inspection-override"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1382,6 +1450,39 @@ export interface components {
              */
             on_date: string;
         };
+        Inspection: {
+            items: components["schemas"]["InspectionItems"];
+            /** @description for the school */
+            notes?: string;
+        };
+        InspectionItems: {
+            /** @enum {string} */
+            brakes: "ok" | "fail";
+            /**
+             * @description emergency kit
+             * @enum {string}
+             */
+            emkit: "ok" | "fail";
+            /**
+             * @description fire extinguisher
+             * @enum {string}
+             */
+            fire: "ok" | "fail";
+            /** @enum {string} */
+            firstaid: "ok" | "fail";
+            /** @enum {string} */
+            lights: "ok" | "fail";
+            /** @enum {string} */
+            other: "ok" | "fail";
+            /** @enum {string} */
+            tyres: "ok" | "fail";
+        };
+        InspectionOverride: {
+            /** @description why the bus may run anyway, kept on the trip */
+            reason: string;
+            /** Format: int32 */
+            version: number;
+        };
         Invite: {
             /** @description the school's invite page, /i/<school code>, on the portal's own origin */
             path: string;
@@ -1887,6 +1988,10 @@ export interface components {
             go_live_on: string | null;
             onboarding_stage: string;
         };
+        StartOptions: {
+            /** @description end the bus's other running trip (after 409 trip_running) */
+            end_running?: boolean;
+        };
         StatusInBody: {
             /**
              * @description the status you saw (409 if it changed)
@@ -2145,9 +2250,18 @@ export interface components {
             driver: components["schemas"]["CrewRef"];
             /** Format: date-time */
             ended_at: string | null;
+            /** @enum {string|null} */
+            ended_by: "driver_app" | "unit" | "auto" | "admin" | null;
             /** Format: int64 */
             id: number;
+            /** @description the driver's latest inspection passed; null = none yet */
             inspection_ok: boolean | null;
+            /**
+             * Format: date-time
+             * @description null = not overridden
+             */
+            inspection_override_at: string | null;
+            inspection_override_reason: string | null;
             route: components["schemas"]["TripRoute"];
             /**
              * Format: date
@@ -2208,6 +2322,24 @@ export interface components {
             planned_start: string;
             /** @enum {string} */
             shift: "regular" | "half_day" | "activity";
+        };
+        TripState: {
+            /** Format: date-time */
+            ended_at: string | null;
+            /** @enum {string|null} */
+            ended_by: "driver_app" | "unit" | "auto" | "admin" | null;
+            /** Format: int64 */
+            id: number;
+            /** @description the latest inspection passed; null = none yet */
+            inspection_ok: boolean | null;
+            /** @description the school allowed the start after a failed inspection */
+            inspection_overridden: boolean;
+            /** Format: date-time */
+            started_at: string | null;
+            /** @enum {string|null} */
+            started_by: "driver_app" | "unit" | "auto" | "admin" | null;
+            /** @enum {string} */
+            status: "scheduled" | "started" | "completed" | "cancelled";
         };
         TripVehicle: {
             /** Format: int64 */
@@ -4012,6 +4144,180 @@ export interface operations {
             };
         };
     };
+    "crew-trip-end": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TripState"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Locked */
+            423: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+        };
+    };
+    "crew-trip-inspection": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Inspection"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TripState"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Locked */
+            423: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+        };
+    };
     "live-crew": {
         parameters: {
             query?: never;
@@ -4071,6 +4377,95 @@ export interface operations {
             };
             /** @description Unprocessable Entity */
             422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+        };
+    };
+    "crew-trip-start": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["StartOptions"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TripState"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Locked */
+            423: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -6799,6 +7194,95 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["TripCancel"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Trip"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Locked */
+            423: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+        };
+    };
+    "trips-inspection-override": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["InspectionOverride"];
             };
         };
         responses: {

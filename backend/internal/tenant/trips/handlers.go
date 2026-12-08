@@ -35,6 +35,13 @@ func Register(api huma.API) {
 		DefaultStatus: http.StatusCreated, Errors: writeErrs,
 	}, create)
 	huma.Register(api, huma.Operation{
+		OperationID: "trips-inspection-override", Method: http.MethodPost, Path: Path + "/{id}/inspection-override",
+		Tags: []string{"school"},
+		Summary: "Let a trip whose inspection failed start (transport), with a reason; conditional on version. " +
+			"Resolves the trip's inspection_failed alert",
+		Errors: writeErrs,
+	}, override)
+	huma.Register(api, huma.Operation{
 		OperationID: "trips-cancel", Method: http.MethodPost, Path: Path + "/{id}/cancel", Tags: []string{"school"},
 		Summary: "Cancel a trip that hasn't started (transport), with a reason; conditional on version",
 		Errors:  writeErrs,
@@ -79,11 +86,15 @@ type Trip struct {
 	StartedAt    *time.Time  `json:"started_at"`
 	StartedBy    *string     `json:"started_by" enum:"driver_app,unit,auto,admin"`
 	EndedAt      *time.Time  `json:"ended_at"`
+	EndedBy      *string     `json:"ended_by" enum:"driver_app,unit,auto,admin"`
 	CancelReason *string     `json:"cancel_reason" doc:"\"holiday\" for a holiday's cancel"`
-	InspectionOK *bool       `json:"inspection_ok"`
-	DistanceM    *int32      `json:"distance_m"`
-	Version      int32       `json:"version" doc:"send it back on cancel"`
-	CreatedAt    time.Time   `json:"created_at"`
+	InspectionOK *bool       `json:"inspection_ok" doc:"the driver's latest inspection passed; null = none yet"`
+	// The school let the trip start after a failed inspection.
+	OverrideAt     *time.Time `json:"inspection_override_at" doc:"null = not overridden"`
+	OverrideReason *string    `json:"inspection_override_reason"`
+	DistanceM      *int32     `json:"distance_m"`
+	Version        int32      `json:"version" doc:"send it back on cancel"`
+	CreatedAt      time.Time  `json:"created_at"`
 }
 
 type listIn struct {
@@ -128,6 +139,25 @@ type TripCancel struct {
 	Reason  string `json:"reason" minLength:"1" maxLength:"200" pattern:"\\S" doc:"why, shown on the Trips page"`
 	// Replaced: a half-day/activity bus takes these children instead, so their parents aren't told "not running".
 	Replaced bool `json:"replaced,omitempty" doc:"another bus (half day, activity) replaces it: no trip_cancelled to parents"`
+}
+
+// InspectionOverride lets a trip with a failed inspection start.
+type InspectionOverride struct {
+	Version int32  `json:"version" minimum:"1"`
+	Reason  string `json:"reason" minLength:"1" maxLength:"200" pattern:"\\S" doc:"why the bus may run anyway, kept on the trip"`
+}
+
+type overrideIn struct {
+	ID   int64 `path:"id" minimum:"1"`
+	Body InspectionOverride
+}
+
+func override(ctx context.Context, in *overrideIn) (*tripOut, error) {
+	t, err := overrideInspection(ctx, in.ID, in.Body)
+	if err != nil {
+		return nil, err
+	}
+	return &tripOut{Body: *t}, nil
 }
 
 type cancelIn struct {

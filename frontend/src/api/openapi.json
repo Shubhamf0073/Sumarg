@@ -1326,6 +1326,111 @@
         ],
         "type": "object"
       },
+      "Inspection": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "$ref": "#/components/schemas/InspectionItems"
+          },
+          "notes": {
+            "description": "for the school",
+            "maxLength": 500,
+            "type": "string"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "type": "object"
+      },
+      "InspectionItems": {
+        "additionalProperties": false,
+        "properties": {
+          "brakes": {
+            "enum": [
+              "ok",
+              "fail"
+            ],
+            "type": "string"
+          },
+          "emkit": {
+            "description": "emergency kit",
+            "enum": [
+              "ok",
+              "fail"
+            ],
+            "type": "string"
+          },
+          "fire": {
+            "description": "fire extinguisher",
+            "enum": [
+              "ok",
+              "fail"
+            ],
+            "type": "string"
+          },
+          "firstaid": {
+            "enum": [
+              "ok",
+              "fail"
+            ],
+            "type": "string"
+          },
+          "lights": {
+            "enum": [
+              "ok",
+              "fail"
+            ],
+            "type": "string"
+          },
+          "other": {
+            "enum": [
+              "ok",
+              "fail"
+            ],
+            "type": "string"
+          },
+          "tyres": {
+            "enum": [
+              "ok",
+              "fail"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "tyres",
+          "brakes",
+          "lights",
+          "emkit",
+          "fire",
+          "firstaid",
+          "other"
+        ],
+        "type": "object"
+      },
+      "InspectionOverride": {
+        "additionalProperties": false,
+        "properties": {
+          "reason": {
+            "description": "why the bus may run anyway, kept on the trip",
+            "maxLength": 200,
+            "minLength": 1,
+            "pattern": "\\S",
+            "type": "string"
+          },
+          "version": {
+            "format": "int32",
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "version",
+          "reason"
+        ],
+        "type": "object"
+      },
       "Invite": {
         "additionalProperties": false,
         "properties": {
@@ -2896,6 +3001,16 @@
         ],
         "type": "object"
       },
+      "StartOptions": {
+        "additionalProperties": false,
+        "properties": {
+          "end_running": {
+            "description": "end the bus's other running trip (after 409 trip_running)",
+            "type": "boolean"
+          }
+        },
+        "type": "object"
+      },
       "StatusInBody": {
         "additionalProperties": false,
         "properties": {
@@ -3579,13 +3694,40 @@
               "null"
             ]
           },
+          "ended_by": {
+            "enum": [
+              "driver_app",
+              "unit",
+              "auto",
+              "admin"
+            ],
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "id": {
             "format": "int64",
             "type": "integer"
           },
           "inspection_ok": {
+            "description": "the driver's latest inspection passed; null = none yet",
             "type": [
               "boolean",
+              "null"
+            ]
+          },
+          "inspection_override_at": {
+            "description": "null = not overridden",
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "inspection_override_reason": {
+            "type": [
+              "string",
               "null"
             ]
           },
@@ -3653,8 +3795,11 @@
           "started_at",
           "started_by",
           "ended_at",
+          "ended_by",
           "cancel_reason",
           "inspection_ok",
+          "inspection_override_at",
+          "inspection_override_reason",
           "distance_m",
           "version",
           "created_at"
@@ -3779,6 +3924,84 @@
           "direction",
           "shift",
           "planned_start"
+        ],
+        "type": "object"
+      },
+      "TripState": {
+        "additionalProperties": false,
+        "properties": {
+          "ended_at": {
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "ended_by": {
+            "enum": [
+              "driver_app",
+              "unit",
+              "auto",
+              "admin"
+            ],
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "inspection_ok": {
+            "description": "the latest inspection passed; null = none yet",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "inspection_overridden": {
+            "description": "the school allowed the start after a failed inspection",
+            "type": "boolean"
+          },
+          "started_at": {
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "started_by": {
+            "enum": [
+              "driver_app",
+              "unit",
+              "auto",
+              "admin"
+            ],
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "status": {
+            "enum": [
+              "scheduled",
+              "started",
+              "completed",
+              "cancelled"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "status",
+          "started_at",
+          "started_by",
+          "ended_at",
+          "ended_by",
+          "inspection_ok",
+          "inspection_overridden"
         ],
         "type": "object"
       },
@@ -6369,6 +6592,222 @@
         ]
       }
     },
+    "/api/crew/trips/{id}/end": {
+      "post": {
+        "operationId": "crew-trip-end",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TripState"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "423": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Locked"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "End the running trip (driver)",
+        "tags": [
+          "crew"
+        ]
+      }
+    },
+    "/api/crew/trips/{id}/inspection": {
+      "post": {
+        "operationId": "crew-trip-inspection",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Inspection"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TripState"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "423": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Locked"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Pre-trip safety inspection (driver): every check ok or fail; the latest counts. A failure alerts the school, which may allow the start",
+        "tags": [
+          "crew"
+        ]
+      }
+    },
     "/api/crew/trips/{id}/live": {
       "get": {
         "operationId": "live-crew",
@@ -6464,6 +6903,118 @@
           }
         },
         "summary": "Own trip's bus position while it runs (else 409 no_trip); polled every 10 s",
+        "tags": [
+          "crew"
+        ]
+      }
+    },
+    "/api/crew/trips/{id}/start": {
+      "post": {
+        "operationId": "crew-trip-start",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StartOptions"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TripState"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "423": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Locked"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Start today's trip (driver) after a passed inspection or the school's override. Another trip running on the bus → 409 trip_running; send end_running to end it and start this one",
         "tags": [
           "crew"
         ]
@@ -9978,6 +10529,119 @@
           }
         },
         "summary": "Cancel a trip that hasn't started (transport), with a reason; conditional on version",
+        "tags": [
+          "school"
+        ]
+      }
+    },
+    "/api/school/trips/{id}/inspection-override": {
+      "post": {
+        "operationId": "trips-inspection-override",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/InspectionOverride"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Trip"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "423": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Locked"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Let a trip whose inspection failed start (transport), with a reason; conditional on version. Resolves the trip's inspection_failed alert",
         "tags": [
           "school"
         ]

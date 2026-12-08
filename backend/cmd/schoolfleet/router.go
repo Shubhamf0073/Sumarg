@@ -9,6 +9,7 @@ import (
 
 	"github.com/Shubhamf0073/previa-school-fleet/backend/internal/admin/adminauth"
 	"github.com/Shubhamf0073/previa-school-fleet/backend/internal/admin/schools"
+	crewtrips "github.com/Shubhamf0073/previa-school-fleet/backend/internal/driver/trips"
 	"github.com/Shubhamf0073/previa-school-fleet/backend/internal/shared/live"
 	"github.com/Shubhamf0073/previa-school-fleet/backend/internal/tenant/auth"
 	"github.com/Shubhamf0073/previa-school-fleet/backend/internal/tenant/calendar"
@@ -39,6 +40,7 @@ func registerAPI(api huma.API) {
 	calendar.Register(api)
 	trips.Register(api)
 	livesvc.Register(api)
+	crewtrips.Register(api)
 	adminauth.Register(api)
 	schools.Register(api)
 }

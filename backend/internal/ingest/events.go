@@ -32,7 +32,10 @@ type EventResult struct {
 	UnknownCards     int
 	NoTrip           int // taps with no trip on the bus at their time (stored as events only; docs/08 M4.2)
 	Alerts           int // SOS and unknown-card alerts raised
-	Moved            bool
+	// Trip boundaries from the unit (M4.2): trips it started or ended (incl. one ended by a new start), and
+	// TRIP_START/TRIP_END the server didn't act on.
+	TripsStarted, TripsEnded, TripsIgnored int
+	Moved                                  bool
 	// KeepRaw: a TAP or SOS was recorded before the unit's allocation. It is not this school's, but it is never
 	// lost (invariant 5): the pipeline keeps the batch raw in unit_rejects (before_allocation) for Previa staff.
 	KeepRaw bool

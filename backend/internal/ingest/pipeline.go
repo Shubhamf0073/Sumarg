@@ -181,6 +181,7 @@ type pipeStats struct {
 	eventsBefore    atomic.Int64 // events from before the unit's current allocation (refused)
 	eventsMoved     atomic.Int64 // events of a unit that left its school since it connected (not stored)
 	tapsNoTrip      atomic.Int64 // taps with no trip on the bus at their time (stored as events only)
+	tripIgnored     atomic.Int64 // unit TRIP_START/TRIP_END the server didn't act on (stored as events only)
 	badPhoto        atomic.Int64 // photo messages that are not a JPEG ≤ 60 KB (dropped)
 	photosCapped    atomic.Int64 // photos over photosPerHour (no PUBACK)
 	keptBefore      atomic.Int64 // batches kept raw for a TAP/SOS from before the unit's allocation
@@ -346,6 +347,7 @@ func (p *Pipeline) storeBatch(ctx context.Context, m Message, fixes []Fix, evs [
 		}
 		p.stats.eventsBefore.Add(int64(res.BeforeAllocation))
 		p.stats.tapsNoTrip.Add(int64(res.NoTrip))
+		p.stats.tripIgnored.Add(int64(res.TripsIgnored))
 		if res.Moved {
 			p.stats.eventsMoved.Add(int64(len(evs)))
 		}
@@ -725,7 +727,8 @@ func (p *Pipeline) logStats() {
 		{"no_partition_old", &p.stats.noPartition}, {"no_partition_held", &p.stats.noPartitionHeld}, {"unit_moved", &p.stats.unitMoved}, {"status_too_big", &p.stats.tooBig},
 		{"rejects_capped", &p.stats.capped}, {"before_allocation", &p.stats.beforeAlloc},
 		{"events_before_allocation", &p.stats.eventsBefore}, {"events_unit_moved", &p.stats.eventsMoved},
-		{"taps_no_trip", &p.stats.tapsNoTrip}, {"bad_photo", &p.stats.badPhoto},
+		{"taps_no_trip", &p.stats.tapsNoTrip}, {"trip_events_ignored", &p.stats.tripIgnored},
+		{"bad_photo", &p.stats.badPhoto},
 		{"photos_capped", &p.stats.photosCapped}, {"kept_before_allocation", &p.stats.keptBefore}, {"replayed", &p.stats.replayed},
 		{"acks_unknown", &p.stats.ackUnknown},
 	} {

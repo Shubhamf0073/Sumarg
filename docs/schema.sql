@@ -389,6 +389,9 @@ CREATE TABLE unit_commands (                     -- cloud → unit commands, sen
 -- Ingest sends a unit's queued commands (oldest first) while it is connected, then waits for its ack; command.v1 id
 -- = "c<id>". cmd.exp (Unix s, required) passed → expired, never sent late (M3.5).
 CREATE INDEX unit_commands_open ON unit_commands (unit_id, id) WHERE status IN ('queued','sent');
+-- Ingest queues one TRIP_START / TRIP_END per unit and trip for a trip started/ended outside the unit (M4.2).
+CREATE UNIQUE INDEX unit_commands_trip ON unit_commands (unit_id, (cmd->>'type'), (cmd->'p'->>'trip'))
+    WHERE cmd->>'type' IN ('TRIP_START','TRIP_END');
 
 -- Unit messages ingest refused (schema / wrong did), kept raw so a fixed parser can replay them: a refused batch may
 -- hold TAP or SOS events, which are never lost (invariant 5). The unit gets its PUBACK, so this row is the only copy.
@@ -653,21 +656,28 @@ CREATE TABLE trips (
     started_at         timestamptz,
     started_by         text    CHECK (started_by IN ('driver_app','unit','auto','admin')),
     ended_at           timestamptz,
-    inspection_ok      boolean,
+    inspection_ok      boolean,                      -- the latest inspection passed (null = none yet)
     distance_m         integer,
     path               text,                         -- simplified encoded polyline, kept after raw positions expire
     cancel_reason      text,
     version            integer NOT NULL DEFAULT 1,
     created_at         timestamptz NOT NULL DEFAULT now(),
+    ended_by           text    CHECK (ended_by IN ('driver_app','unit','auto','admin')),
+    inspection_override_by     bigint,               -- staff let a trip with a failed inspection start (docs/05 §1)
+    inspection_override_at     timestamptz,
+    inspection_override_reason text,
     UNIQUE (tenant_id, id),
     UNIQUE (tenant_id, route_id, service_date),
     FOREIGN KEY (tenant_id, route_id)          REFERENCES routes (tenant_id, id),
     FOREIGN KEY (tenant_id, vehicle_id)        REFERENCES vehicles (tenant_id, id),
     FOREIGN KEY (tenant_id, unit_id)           REFERENCES bus_units (tenant_id, id),
     FOREIGN KEY (tenant_id, driver_crew_id)    REFERENCES crew (tenant_id, id),
-    FOREIGN KEY (tenant_id, attendant_crew_id) REFERENCES crew (tenant_id, id)
+    FOREIGN KEY (tenant_id, attendant_crew_id) REFERENCES crew (tenant_id, id),
+    FOREIGN KEY (tenant_id, inspection_override_by) REFERENCES users (tenant_id, id)
 );
 CREATE INDEX trips_today ON trips (tenant_id, service_date, status);
+CREATE UNIQUE INDEX trips_one_running ON trips (tenant_id, vehicle_id) WHERE status = 'started';  -- one per bus
+CREATE INDEX trips_ended ON trips (ended_at) WHERE ended_at IS NOT NULL;   -- ingest: TRIP_END for trips just ended
 
 CREATE TABLE trip_stops (                          -- arrival/departure per stop (ETA learning, delays)
     tenant_id      bigint  NOT NULL REFERENCES tenants(id),
@@ -780,7 +790,8 @@ CREATE TABLE unit_events (
     lat            double precision,
     lon            double precision,
     d              jsonb   NOT NULL DEFAULT '{}',
-    result         text    CHECK (result IN ('board','alight','duplicate','unknown_card','no_trip','alert')),
+    result         text    CHECK (result IN ('board','alight','duplicate','unknown_card','no_trip','alert',
+                                                 'trip_start','trip_end','ignored')),
     source_key     text    NOT NULL,
     received_at    timestamptz NOT NULL,
     UNIQUE (tenant_id, id),
@@ -790,6 +801,7 @@ CREATE TABLE unit_events (
 );
 CREATE INDEX unit_events_vehicle_at ON unit_events (tenant_id, vehicle_id, at);
 CREATE INDEX unit_events_at ON unit_events (at);                     -- retention purge
+CREATE INDEX unit_events_no_trip ON unit_events (at) WHERE result = 'no_trip' AND kind = 'TAP';  -- re-check (M4.2)
 
 CREATE TABLE vehicle_live (                        -- latest state per bus (written by ingest at most every 30 s)
     tenant_id      bigint  NOT NULL REFERENCES tenants(id),

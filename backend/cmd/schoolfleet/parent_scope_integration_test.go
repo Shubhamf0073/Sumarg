@@ -160,9 +160,13 @@ func seedFamily(ctx context.Context, tx pgx.Tx, name string, tenant, campus, veh
 		sql  string
 		args []any
 	}{
+		// each family's own bus: a bus runs one trip at a time (trips_one_running)
+		{"bus", &vehicle, `INSERT INTO vehicles (tenant_id, campus_id, reg_no, label, seats)
+			VALUES ($1, $2, $3, $4, 40) RETURNING id`,
+			[]any{tenant, campus, fmt.Sprintf("GJ01FM%04d", n), fmt.Sprintf("Family bus %d", n)}},
 		{"route", &route, `INSERT INTO routes (tenant_id, campus_id, code, name, direction, vehicle_id, planned_start)
 			VALUES ($1, $2, $3, 'Route', 'to_school', $4, '07:00') RETURNING id`,
-			[]any{tenant, campus, fmt.Sprintf("R-%02d", n), vehicle}},
+			[]any{tenant, campus, fmt.Sprintf("R-%02d", n), &vehicle}},
 		{"student", &student, `INSERT INTO students (tenant_id, campus_id, admission_no, name, class_name, to_route_id)
 			VALUES ($1, $2, $3, 'Child', 'Grade 3', $4) RETURNING id`,
 			[]any{tenant, campus, fmt.Sprintf("A-%03d", n), &route}},
@@ -170,7 +174,7 @@ func seedFamily(ctx context.Context, tx pgx.Tx, name string, tenant, campus, veh
 			[]any{tenant, fmt.Sprintf("98000001%02d", n)}},
 		{"trip", &trip, `INSERT INTO trips (tenant_id, route_id, service_date, vehicle_id, status, started_at, started_by)
 			VALUES ($1, $2, current_date, $3, 'started', now(), 'unit') RETURNING id`,
-			[]any{tenant, &route, vehicle}},
+			[]any{tenant, &route, &vehicle}},
 		{"boarding", &boarding, `INSERT INTO boardings (tenant_id, trip_id, student_id, kind, method, at, source_key)
 			VALUES ($1, $2, $3, 'board', 'rfid', now(), $4) RETURNING id`,
 			[]any{tenant, &trip, &student, fmt.Sprintf("SB-00000%d:%d", n, n)}},

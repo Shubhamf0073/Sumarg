@@ -23,7 +23,17 @@ type Scenario struct {
 	Students    []Student `json:"students"`
 	Actions     []Action  `json:"actions"`
 	Faults      []Fault   `json:"faults"`
-	Expect      Expect    `json:"expect"`
+	// UnitStart: the unit starts the trip itself (TRIP_START by "btn") OffsetS after the bus arrives at Stop; until
+	// then it has no trip and its taps are no_trip, which the server re-checks once the trip starts (M4.2). Absent =
+	// the trip was started on the server before the run and comes in the retained config.
+	UnitStart *UnitStart `json:"unit_start,omitempty"`
+	Expect    Expect     `json:"expect"`
+}
+
+// UnitStart is where the unit starts its trip.
+type UnitStart struct {
+	Stop    string `json:"stop"`
+	OffsetS int    `json:"offset_s"`
 }
 
 // Route is the bus route: waypoints in driving order; waypoints with a Stop name are the route's stops.
@@ -94,6 +104,14 @@ type Expect struct {
 	Photos int `json:"photos"`
 	// Live: the bus's vehicle_live row reaches the last fix (ingest flushes it every 30 s, so the run waits).
 	Live bool `json:"live"`
+	// Trip: who started and ended the run's trip (checked when given; the trip must be completed).
+	Trip *TripExpect `json:"trip,omitempty"`
+}
+
+// TripExpect is the trip's expected start/end sources (trips.started_by / ended_by).
+type TripExpect struct {
+	StartedBy string `json:"started_by"`
+	EndedBy   string `json:"ended_by"`
 }
 
 // Boarding is one expected boarding: the student, board/alight, and the stop it was matched to ("" = off-stop).
@@ -260,6 +278,23 @@ func (sc *Scenario) validate() error {
 		}
 		if f.AtS < 1 || f.DurS < 1 {
 			bad("faults[%d]: at_s and dur_s must be positive", i)
+		}
+	}
+	if us := sc.UnitStart; us != nil {
+		if !stops[us.Stop] {
+			bad("unit_start: unknown stop %q", us.Stop)
+		}
+		if us.OffsetS < 0 || us.OffsetS > r.DwellS {
+			bad("unit_start: offset_s must be within the stop's dwell (0–%d)", r.DwellS)
+		}
+	}
+	if te := sc.Expect.Trip; te != nil {
+		for _, by := range []string{te.StartedBy, te.EndedBy} {
+			switch by {
+			case "driver_app", "unit", "auto", "admin":
+			default:
+				bad("expect.trip: started_by/ended_by must be driver_app, unit, auto or admin")
+			}
 		}
 	}
 	for i, b := range sc.Expect.Boardings {

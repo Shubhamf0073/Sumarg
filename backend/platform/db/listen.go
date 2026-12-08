@@ -33,6 +33,11 @@ func (t Tenants) Listen(ctx context.Context, l Listener) error {
 	return listen(ctx, t.pool, l)
 }
 
+// ListenPool is Listen on any pool (platformdb.Listen: the platform pool, for ingest).
+func ListenPool(ctx context.Context, pool *pgxpool.Pool, l Listener) error {
+	return listen(ctx, pool, l)
+}
+
 func listen(ctx context.Context, pool *pgxpool.Pool, l Listener) error {
 	wait := listenRetryMin
 	for {

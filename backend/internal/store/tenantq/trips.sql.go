@@ -60,8 +60,8 @@ const getTrip = `-- name: GetTrip :one
 SELECT t.id, t.service_date, t.status, t.route_id, r.code AS route_code, r.name AS route_name, r.direction,
        r.shift, r.planned_start, t.vehicle_id, v.label AS vehicle_label, v.reg_no, u.uid AS unit_uid,
        t.driver_crew_id, du.name AS driver_name, t.attendant_crew_id, au.name AS attendant_name,
-       t.started_at, t.started_by, t.ended_at, t.cancel_reason, t.inspection_ok, t.distance_m, t.version,
-       t.created_at
+       t.started_at, t.started_by, t.ended_at, t.ended_by, t.cancel_reason, t.inspection_ok,
+       t.inspection_override_at, t.inspection_override_reason, t.distance_m, t.version, t.created_at
 FROM trips t
 JOIN routes r   ON r.tenant_id = t.tenant_id AND r.id = t.route_id
 JOIN vehicles v ON v.tenant_id = t.tenant_id AND v.id = t.vehicle_id
@@ -75,31 +75,34 @@ WHERE t.id = $1::bigint
 `
 
 type GetTripRow struct {
-	ID              int64
-	ServiceDate     pgtype.Date
-	Status          string
-	RouteID         int64
-	RouteCode       string
-	RouteName       string
-	Direction       string
-	Shift           string
-	PlannedStart    pgtype.Time
-	VehicleID       int64
-	VehicleLabel    string
-	RegNo           string
-	UnitUid         *string
-	DriverCrewID    *int64
-	DriverName      *string
-	AttendantCrewID *int64
-	AttendantName   *string
-	StartedAt       *time.Time
-	StartedBy       *string
-	EndedAt         *time.Time
-	CancelReason    *string
-	InspectionOk    *bool
-	DistanceM       *int32
-	Version         int32
-	CreatedAt       time.Time
+	ID                       int64
+	ServiceDate              pgtype.Date
+	Status                   string
+	RouteID                  int64
+	RouteCode                string
+	RouteName                string
+	Direction                string
+	Shift                    string
+	PlannedStart             pgtype.Time
+	VehicleID                int64
+	VehicleLabel             string
+	RegNo                    string
+	UnitUid                  *string
+	DriverCrewID             *int64
+	DriverName               *string
+	AttendantCrewID          *int64
+	AttendantName            *string
+	StartedAt                *time.Time
+	StartedBy                *string
+	EndedAt                  *time.Time
+	EndedBy                  *string
+	CancelReason             *string
+	InspectionOk             *bool
+	InspectionOverrideAt     *time.Time
+	InspectionOverrideReason *string
+	DistanceM                *int32
+	Version                  int32
+	CreatedAt                time.Time
 }
 
 // Trip detail, and the trip shown after a cancel/add. No row = not this school's or out of scope (→ 404).
@@ -127,8 +130,11 @@ func (q *Queries) GetTrip(ctx context.Context, iD int64, scope *int64) (GetTripR
 		&i.StartedAt,
 		&i.StartedBy,
 		&i.EndedAt,
+		&i.EndedBy,
 		&i.CancelReason,
 		&i.InspectionOk,
+		&i.InspectionOverrideAt,
+		&i.InspectionOverrideReason,
 		&i.DistanceM,
 		&i.Version,
 		&i.CreatedAt,
@@ -141,8 +147,8 @@ const listTrips = `-- name: ListTrips :many
 SELECT t.id, t.service_date, t.status, t.route_id, r.code AS route_code, r.name AS route_name, r.direction,
        r.shift, r.planned_start, t.vehicle_id, v.label AS vehicle_label, v.reg_no, u.uid AS unit_uid,
        t.driver_crew_id, du.name AS driver_name, t.attendant_crew_id, au.name AS attendant_name,
-       t.started_at, t.started_by, t.ended_at, t.cancel_reason, t.inspection_ok, t.distance_m, t.version,
-       t.created_at
+       t.started_at, t.started_by, t.ended_at, t.ended_by, t.cancel_reason, t.inspection_ok,
+       t.inspection_override_at, t.inspection_override_reason, t.distance_m, t.version, t.created_at
 FROM trips t
 JOIN routes r   ON r.tenant_id = t.tenant_id AND r.id = t.route_id
 JOIN vehicles v ON v.tenant_id = t.tenant_id AND v.id = t.vehicle_id
@@ -168,31 +174,34 @@ type ListTripsParams struct {
 }
 
 type ListTripsRow struct {
-	ID              int64
-	ServiceDate     pgtype.Date
-	Status          string
-	RouteID         int64
-	RouteCode       string
-	RouteName       string
-	Direction       string
-	Shift           string
-	PlannedStart    pgtype.Time
-	VehicleID       int64
-	VehicleLabel    string
-	RegNo           string
-	UnitUid         *string
-	DriverCrewID    *int64
-	DriverName      *string
-	AttendantCrewID *int64
-	AttendantName   *string
-	StartedAt       *time.Time
-	StartedBy       *string
-	EndedAt         *time.Time
-	CancelReason    *string
-	InspectionOk    *bool
-	DistanceM       *int32
-	Version         int32
-	CreatedAt       time.Time
+	ID                       int64
+	ServiceDate              pgtype.Date
+	Status                   string
+	RouteID                  int64
+	RouteCode                string
+	RouteName                string
+	Direction                string
+	Shift                    string
+	PlannedStart             pgtype.Time
+	VehicleID                int64
+	VehicleLabel             string
+	RegNo                    string
+	UnitUid                  *string
+	DriverCrewID             *int64
+	DriverName               *string
+	AttendantCrewID          *int64
+	AttendantName            *string
+	StartedAt                *time.Time
+	StartedBy                *string
+	EndedAt                  *time.Time
+	EndedBy                  *string
+	CancelReason             *string
+	InspectionOk             *bool
+	InspectionOverrideAt     *time.Time
+	InspectionOverrideReason *string
+	DistanceM                *int32
+	Version                  int32
+	CreatedAt                time.Time
 }
 
 // School portal: Trips page — list/detail, cancel, add by hand (docs/04 "School portal", docs/05 §1). RLS limits
@@ -235,8 +244,11 @@ func (q *Queries) ListTrips(ctx context.Context, arg ListTripsParams) ([]ListTri
 			&i.StartedAt,
 			&i.StartedBy,
 			&i.EndedAt,
+			&i.EndedBy,
 			&i.CancelReason,
 			&i.InspectionOk,
+			&i.InspectionOverrideAt,
+			&i.InspectionOverrideReason,
 			&i.DistanceM,
 			&i.Version,
 			&i.CreatedAt,

@@ -47,6 +47,7 @@ type Config struct {
 	TK        string
 	CfgVer    int
 	Trip      int64 // 0 = no trip running
+	StartTrip int64 // the trip the unit starts itself at the scenario's unit_start (Trip is 0 until then)
 	Route     int64
 	Roster    map[string]string // card uid → first name
 	RosterVer int64
@@ -161,8 +162,9 @@ func Run(sc *scenario.Scenario, plan *motion.Plan, uid string, cfg Config, start
 
 func timeline(sc *scenario.Scenario, plan *motion.Plan, cfg Config) []item {
 	total := plan.DurationS()
-	// The trip comes from the retained config (started on the server), so the unit sends no TRIP_START of its own;
-	// the driver ends it at the unit (TRIP_END by "btn") when the bus reaches the end of the route.
+	// The trip comes from the retained config (started on the server), so the unit sends no TRIP_START of its own —
+	// unless the scenario has the unit start it (unit_start: TRIP_START by "btn"); the driver ends it at the unit
+	// (TRIP_END by "btn") when the bus reaches the end of the route.
 	var items []item
 	for t := 0.0; t <= total; t += float64(sc.ReportS) {
 		items = append(items, item{atS: t, order: 2, fix: true})
@@ -190,7 +192,11 @@ func timeline(sc *scenario.Scenario, plan *motion.Plan, cfg Config) []item {
 			items = append(items, item{atS: from, order: 1, kind: "drop"}, item{atS: to, order: 3, kind: "reconnect"})
 		}
 	}
-	if cfg.Trip != 0 {
+	if us := sc.UnitStart; us != nil && cfg.StartTrip != 0 { // before a tap at the same moment
+		w, _ := plan.Stop(us.Stop)
+		items = append(items, item{atS: w.ArriveS + float64(us.OffsetS), order: 0, kind: protocol.KindTripStart})
+	}
+	if cfg.Trip != 0 || cfg.StartTrip != 0 {
 		items = append(items, item{atS: total, order: 4, kind: protocol.KindTripEnd})
 	}
 	slices.SortStableFunc(items, func(a, b item) int {
@@ -223,6 +229,9 @@ func (u *unit) step(sc *scenario.Scenario, it item) error {
 	}
 	var d any
 	switch it.kind {
+	case protocol.KindTripStart:
+		u.cfg.Trip = u.cfg.StartTrip // taps from now on carry it
+		d = protocol.TripDetail{Trip: u.cfg.Trip, By: "btn"}
 	case protocol.KindTripEnd:
 		d = protocol.TripDetail{Trip: u.cfg.Trip, By: "btn"}
 	case protocol.KindSOS:

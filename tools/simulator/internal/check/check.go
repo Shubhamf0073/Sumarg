@@ -129,31 +129,25 @@ func Run(ctx context.Context, pool *pgxpool.Pool, sc *scenario.Scenario, s seed.
 		}
 
 		// TAP results.
-		gotTaps := map[string]int{}
-		rows, err = tx.Query(ctx, `SELECT coalesce(result, ''), count(*) FROM unit_events
-			WHERE tenant_id = $1 AND unit_id = $2 AND kind = 'TAP' GROUP BY 1`, s.TenantID, s.Unit.ID)
+		gotTaps, err := tapResults(ctx, tx, s)
 		if err != nil {
-			return fmt.Errorf("taps: %w", err)
+			return err
 		}
-		for rows.Next() {
-			var r string
-			var n int
-			if err := rows.Scan(&r, &n); err != nil {
-				return fmt.Errorf("taps: %w", err)
-			}
-			gotTaps[r] = n
-		}
-		if err := rows.Err(); err != nil {
-			return fmt.Errorf("taps: %w", err)
-		}
-		wantTaps := map[string]int{} // a 0 means the same as leaving the result out
-		for k, n := range sc.Expect.TapResults {
-			if n != 0 {
-				wantTaps[k] = n
-			}
-		}
-		if !maps.Equal(gotTaps, wantTaps) {
+		if wantTaps := wantTapResults(sc); !maps.Equal(gotTaps, wantTaps) {
 			fail("tap results: got %v, want %v", gotTaps, wantTaps)
+		}
+
+		// The trip: started and ended as expected.
+		if te := sc.Expect.Trip; te != nil {
+			var status, startedBy, endedBy string
+			if err := tx.QueryRow(ctx, `SELECT status, coalesce(started_by, ''), coalesce(ended_by, '') FROM trips
+				WHERE tenant_id = $1 AND id = $2`, s.TenantID, s.Trip).Scan(&status, &startedBy, &endedBy); err != nil {
+				return fmt.Errorf("trip: %w", err)
+			}
+			if status != "completed" || startedBy != te.StartedBy || endedBy != te.EndedBy {
+				fail("trip: %s, started by %q, ended by %q; want completed, %q, %q", status, startedBy, endedBy,
+					te.StartedBy, te.EndedBy)
+			}
 		}
 
 		// Alerts, in time order.
@@ -275,4 +269,61 @@ func fmtBoardings(bs []scenario.Boarding) string {
 		parts = append(parts, fmt.Sprintf("%s %s @%s", b.Student, b.Kind, stop))
 	}
 	return "[" + strings.Join(parts, ", ") + "]"
+}
+
+// tapResults counts the unit's TAP events per result.
+func tapResults(ctx context.Context, tx pgx.Tx, s seed.School) (map[string]int, error) {
+	got := map[string]int{}
+	rows, err := tx.Query(ctx, `SELECT coalesce(result, ''), count(*) FROM unit_events
+		WHERE tenant_id = $1 AND unit_id = $2 AND kind = 'TAP' GROUP BY 1`, s.TenantID, s.Unit.ID)
+	if err != nil {
+		return nil, fmt.Errorf("taps: %w", err)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var r string
+		var n int
+		if err := rows.Scan(&r, &n); err != nil {
+			return nil, fmt.Errorf("taps: %w", err)
+		}
+		got[r] = n
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("taps: %w", err)
+	}
+	return got, nil
+}
+
+func wantTapResults(sc *scenario.Scenario) map[string]int {
+	want := map[string]int{} // a 0 means the same as leaving the result out
+	for k, n := range sc.Expect.TapResults {
+		if n != 0 {
+			want[k] = n
+		}
+	}
+	return want
+}
+
+// WaitTapResults waits (until ctx ends) for the school's TAP results to match the scenario: work that ingest does
+// after the PUBACK — the no_trip re-check after a TRIP_START — lands within a moment. Run reports any mismatch.
+func WaitTapResults(ctx context.Context, pool *pgxpool.Pool, sc *scenario.Scenario, s seed.School) {
+	want := wantTapResults(sc)
+	t := time.NewTicker(250 * time.Millisecond)
+	defer t.Stop()
+	for {
+		var got map[string]int
+		err := platformdb.InPlatformReadOnly(ctx, pool, func(tx pgx.Tx) error {
+			var err error
+			got, err = tapResults(ctx, tx, s)
+			return err
+		})
+		if err == nil && maps.Equal(got, want) {
+			return
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+		}
+	}
 }

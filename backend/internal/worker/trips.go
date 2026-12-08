@@ -37,7 +37,8 @@ func NextTripRun(t time.Time) time.Time {
 }
 
 // TripPlanner creates each school day's trips (docs/05 §1): once when the worker starts (a run missed while it
-// was down is made up; a second run adds nothing) and then at 00:30 IST every day.
+// was down is made up; a second run adds nothing) and then at 00:30 IST every day. Before that it ends the trips of
+// earlier days left running (EndStale).
 type TripPlanner struct {
 	DB    InPlatform
 	Log   *slog.Logger
@@ -49,6 +50,10 @@ func (w TripPlanner) Run(ctx context.Context) error {
 	for {
 		now := w.Clock.Now()
 		wait := NextTripRun(now).Sub(now)
+		if _, err := w.EndStale(ctx, now); err != nil && ctx.Err() == nil {
+			w.Log.ErrorContext(ctx, "ending stale trips failed", slog.Any("error", err))
+			wait = min(wait, time.Minute)
+		}
 		if err := w.PlanDay(ctx, ServiceDate(now)); err != nil && ctx.Err() == nil {
 			w.Log.ErrorContext(ctx, "trip planning failed", slog.Any("error", err))
 			wait = min(wait, time.Minute)
@@ -61,6 +66,32 @@ func (w TripPlanner) Run(ctx context.Context) error {
 		case <-t.C:
 		}
 	}
+}
+
+// EndStale completes the trips of earlier IST days still running at now (no app end, no unit TRIP_END), ended_by
+// auto at the bus's last moving fix on the trip, or at their start without one (docs/05 §1). One statement for every
+// school; the trips are platform rows named by their own tenant_id. Returns how many ended.
+func (w TripPlanner) EndStale(ctx context.Context, now time.Time) (int, error) {
+	var n int
+	err := w.DB(ctx, func(tx pgx.Tx) error {
+		q := platformq.New(tx)
+		rows, err := q.EndStaleTrips(ctx, now, pgtype.Date{Time: ServiceDate(now), Valid: true})
+		if err != nil {
+			return err
+		}
+		n = len(rows)
+		if n > 0 {
+			return q.NotifyTripsPlatform(ctx)
+		}
+		return nil
+	})
+	if err != nil {
+		return 0, fmt.Errorf("trips: end stale: %w", err)
+	}
+	if n > 0 {
+		w.Log.InfoContext(ctx, "trips left running ended", slog.Int("trips", n))
+	}
+	return n, nil
 }
 
 // PlanDay creates the trips of date for every school, one transaction per school, so one school's failure

@@ -1,0 +1,211 @@
+package ingest
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log/slog"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+
+	"github.com/Shubhamf0073/previa-school-fleet/backend/internal/store/platformq"
+	"github.com/Shubhamf0073/previa-school-fleet/backend/platform/clock"
+	"github.com/Shubhamf0073/previa-school-fleet/backend/platform/protocol"
+)
+
+// TripsChannel is the NOTIFY channel a trip start or end sends on (driver app, unit event, worker), in its tx.
+const TripsChannel = "sf_trips"
+
+const (
+	followEvery = 10 * time.Second // the follow-up also runs on every sf_trips notice
+	// tripCommandTTL: a TRIP_START/TRIP_END is useful this long after the trip started/ended. Later, the retained
+	// config (trip present or absent) is what a unit that was offline picks up.
+	tripCommandTTL = 10 * time.Minute
+	// recheckSince: no_trip taps this old are still re-checked (a trip of the tap's IST day or the day before).
+	recheckSince = 36 * time.Hour
+	followBatch  = 200
+)
+
+// TripFollowUp does what follows a trip's start or end outside the unit (M4.2, docs/05 §1, §3): it queues
+// TRIP_START/TRIP_END for the bus's installed unit (once per unit and trip; unit_commands_trip), and re-runs the
+// bus's no_trip taps that the started trip now takes through the tap logic — boarding and parent notices in the
+// tap's own transaction, as if the trip had been running. It runs every followEvery and when Poke is called (NOTIFY
+// sf_trips), in ingest mode only (one process: the re-check's row lock makes a second one harmless).
+type TripFollowUp struct {
+	db    InPlatform
+	clock clock.Clock
+	log   *slog.Logger
+	sent  func() // commands were queued: wake the broker's downlink (nil = wait for its tick)
+	poke  chan struct{}
+}
+
+// NewTripFollowUp builds the follow-up. sent may be nil.
+func NewTripFollowUp(db InPlatform, clk clock.Clock, log *slog.Logger, sent func()) *TripFollowUp {
+	return &TripFollowUp{db: db, clock: clk, log: log.With(slog.String("component", "trips")), sent: sent,
+		poke: make(chan struct{}, 1)}
+}
+
+// Poke asks for a round now (never blocks; pokes during a round make one more round).
+func (f *TripFollowUp) Poke() {
+	select {
+	case f.poke <- struct{}{}:
+	default:
+	}
+}
+
+// Run does a round at start, every followEvery and on each Poke, until ctx ends.
+func (f *TripFollowUp) Run(ctx context.Context) error {
+	t := time.NewTicker(followEvery)
+	defer t.Stop()
+	for {
+		if _, err := f.Round(ctx); err != nil && ctx.Err() == nil {
+			f.log.ErrorContext(ctx, "ingest: trip follow-up", slog.Any("error", err))
+		}
+		select {
+		case <-ctx.Done():
+			return nil
+		case <-t.C:
+		case <-f.poke:
+		}
+	}
+}
+
+// FollowResult is what one round did.
+type FollowResult struct {
+	Commands  int         // TRIP_START/TRIP_END queued
+	Rechecked int         // no_trip taps decided again
+	Taps      EventResult // what they became
+}
+
+// Round queues the due commands, then re-checks the taps (tests call it directly).
+func (f *TripFollowUp) Round(ctx context.Context) (FollowResult, error) {
+	var out FollowResult
+	n, err := f.commands(ctx)
+	out.Commands = n
+	if err != nil {
+		return out, err
+	}
+	if n > 0 && f.sent != nil {
+		f.sent()
+	}
+	out.Rechecked, out.Taps, err = f.recheck(ctx)
+	return out, err
+}
+
+// tripCommand is a TRIP_START/TRIP_END as stored (no id; ingest adds "c<id>" when sending), validated.
+func tripCommand(typ string, trip, route int64, exp time.Time) ([]byte, error) {
+	p := map[string]int64{"trip": trip}
+	if typ == protocol.CmdTripStart {
+		p["route"] = route
+	}
+	raw, err := json.Marshal(p)
+	if err != nil {
+		return nil, err
+	}
+	body, err := json.Marshal(protocol.Command{V: 1, Type: typ, Exp: exp.Unix(), P: raw})
+	if err != nil {
+		return nil, err
+	}
+	if err := checkCommand(body); err != nil {
+		return nil, err
+	}
+	return body, nil
+}
+
+func (f *TripFollowUp) commands(ctx context.Context) (int, error) {
+	now := f.clock.Now()
+	queued := 0
+	err := f.db(ctx, func(tx pgx.Tx) error {
+		queued = 0
+		q := platformq.New(tx)
+		due, err := q.TripCommandsDue(ctx, now.Add(-tripCommandTTL))
+		if err != nil {
+			return err
+		}
+		for _, d := range due {
+			if d.At == nil {
+				continue
+			}
+			exp := d.At.Add(tripCommandTTL)
+			if !exp.After(now) {
+				continue
+			}
+			body, err := tripCommand(d.Type, d.TripID, d.RouteID, exp)
+			if err != nil {
+				f.log.ErrorContext(ctx, "ingest: trip command not valid; not queued", slog.Int64("trip", d.TripID),
+					slog.Any("error", err))
+				continue // an id beyond the protocol's range: the retained config still carries the trip
+			}
+			n, err := q.EnqueueTripCommand(ctx, d.UnitID, body)
+			if err != nil {
+				return err
+			}
+			queued += int(n)
+		}
+		return nil
+	})
+	if err != nil {
+		return 0, fmt.Errorf("trip commands: %w", err)
+	}
+	return queued, nil
+}
+
+// recheck decides again, oldest first, the no_trip taps a started trip now takes — each in its own transaction
+// with its row locked, so a tap is decided once (a resend or a second round finds it decided). The boarding takes
+// the tap's photo already filed (InsertTapBoarding looks it up by source_key). A tap that fails is logged and
+// skipped this round.
+func (f *TripFollowUp) recheck(ctx context.Context) (int, EventResult, error) {
+	var res EventResult
+	var rows []platformq.NoTripTapsToRecheckRow
+	err := f.db(ctx, func(tx pgx.Tx) error {
+		var err error
+		rows, err = platformq.New(tx).NoTripTapsToRecheck(ctx, f.clock.Now().Add(-recheckSince))
+		return err
+	})
+	if err != nil {
+		return 0, res, fmt.Errorf("no_trip taps: %w", err)
+	}
+	done := 0
+	for _, r := range rows {
+		var one EventResult
+		err := f.db(ctx, func(tx pgx.Tx) error {
+			one = EventResult{}
+			q := platformq.New(tx)
+			if _, err := q.LockNoTripTap(ctx, r.TenantID, r.ID); err != nil {
+				if errors.Is(err, pgx.ErrNoRows) {
+					return nil // decided meanwhile
+				}
+				return err
+			}
+			var d tapIn
+			if err := json.Unmarshal(r.D, &d); err != nil {
+				return fmt.Errorf("tap d: %w", err)
+			}
+			ev := storedEvent{Event: Event{Seq: r.Seq, At: r.At, Kind: protocol.KindTap, Lat: r.Lat, Lon: r.Lon,
+				D: r.D}, id: r.ID, key: r.SourceKey, tenant: r.TenantID, unit: r.UnitID, bus: r.VehicleID}
+			return tapOnTrip(ctx, q, ev, d.UID, &tapTrip{ID: r.TripID, RouteID: r.RouteID}, &one)
+		})
+		if err != nil {
+			if ctx.Err() != nil {
+				return done, res, ctx.Err()
+			}
+			// one tap's failure must not hold back the others: logged, retried next round (until it ages out)
+			f.log.ErrorContext(ctx, "ingest: re-check of a no_trip tap failed", slog.Int64("event_id", r.ID),
+				slog.Int64("tenant_id", r.TenantID), slog.Any("error", err))
+			continue
+		}
+		done++
+		res.Boarded += one.Boarded
+		res.Alight += one.Alight
+		res.Duplicates += one.Duplicates
+		res.UnknownCards += one.UnknownCards
+		res.Alerts += one.Alerts
+	}
+	if done > 0 {
+		f.log.InfoContext(ctx, "ingest: no_trip taps taken by a started trip", slog.Int("taps", done),
+			slog.Int("boarded", res.Boarded), slog.Int("alighted", res.Alight), slog.Int("duplicates", res.Duplicates))
+	}
+	return done, res, nil
+}

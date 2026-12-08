@@ -7,8 +7,8 @@
 SELECT t.id, t.service_date, t.status, t.route_id, r.code AS route_code, r.name AS route_name, r.direction,
        r.shift, r.planned_start, t.vehicle_id, v.label AS vehicle_label, v.reg_no, u.uid AS unit_uid,
        t.driver_crew_id, du.name AS driver_name, t.attendant_crew_id, au.name AS attendant_name,
-       t.started_at, t.started_by, t.ended_at, t.cancel_reason, t.inspection_ok, t.distance_m, t.version,
-       t.created_at
+       t.started_at, t.started_by, t.ended_at, t.ended_by, t.cancel_reason, t.inspection_ok,
+       t.inspection_override_at, t.inspection_override_reason, t.distance_m, t.version, t.created_at
 FROM trips t
 JOIN routes r   ON r.tenant_id = t.tenant_id AND r.id = t.route_id
 JOIN vehicles v ON v.tenant_id = t.tenant_id AND v.id = t.vehicle_id
@@ -29,8 +29,8 @@ LIMIT @lim::int;
 SELECT t.id, t.service_date, t.status, t.route_id, r.code AS route_code, r.name AS route_name, r.direction,
        r.shift, r.planned_start, t.vehicle_id, v.label AS vehicle_label, v.reg_no, u.uid AS unit_uid,
        t.driver_crew_id, du.name AS driver_name, t.attendant_crew_id, au.name AS attendant_name,
-       t.started_at, t.started_by, t.ended_at, t.cancel_reason, t.inspection_ok, t.distance_m, t.version,
-       t.created_at
+       t.started_at, t.started_by, t.ended_at, t.ended_by, t.cancel_reason, t.inspection_ok,
+       t.inspection_override_at, t.inspection_override_reason, t.distance_m, t.version, t.created_at
 FROM trips t
 JOIN routes r   ON r.tenant_id = t.tenant_id AND r.id = t.route_id
 JOIN vehicles v ON v.tenant_id = t.tenant_id AND v.id = t.vehicle_id

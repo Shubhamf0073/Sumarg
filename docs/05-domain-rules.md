@@ -21,6 +21,22 @@
   holiday never brings cancelled trips back. Changing the weekdays applies from the next run.
 - Start: driver app (after inspection; failed inspection → alert, trip can still start with admin override) or the
   unit (`geo` rule, docs/14 §4). End: driver app, unit, or auto (docs/14 §4). Times are stored in UTC, shown in IST.
+  Rules (M4.2a, human decisions 2026-12-08):
+  - Only the trip's **driver** inspects, starts and ends it in the app (the attendant can't). Inspection: seven
+    checks ok/fail on today's scheduled trip; the latest counts; a failure raises one `inspection_failed` alert per
+    trip (a passing re-check resolves it). The app start needs a passed inspection or the school's override
+    (`transport`, with a reason; resolves the alert). The **unit's** `TRIP_START` is never gated: the bus is
+    already moving with children on it.
+  - A bus runs **one trip at a time** (`trips_one_running`). An app start while another trip runs on the bus asks
+    the driver first (409 `trip_running`); once confirmed, the running trip is completed (`ended_by auto`). A unit
+    `TRIP_START` ends the running trip at the event's time (auto) if that trip started before it; else it is ignored.
+  - The unit's `TRIP_START` / `TRIP_END` act only on its own bus's trip of the event's IST day or the day before,
+    at the event's time (start: a `scheduled` trip; end: the `started` one, not before it started); anything else
+    is stored as `ignored`. The server decides; the unit's event is a hint.
+  - A trip started or ended in the app (or auto) makes ingest queue `TRIP_START` / `TRIP_END` for the bus's unit,
+    once per trip, valid 10 min (the retained config carries the running trip for a unit that missed it).
+  - The worker (00:30 IST) completes trips of earlier days left running (`ended_by auto`) at the bus's last moving
+    fix on the trip (≥ 5 km/h), or at their start without one.
 - Late start: not started 10 min after `planned_start` → `late_start` alert. Delay: ETA at the next stop later than
   plan by ≥ `delay_alert_minutes` → `delay` alert + parent push for the remaining stops (once per trip per stop).
 
@@ -71,7 +87,11 @@ Parent access is always through `student_guardians`; any id outside the guardian
   event, no boarding — a second tap when getting off must not put the child back on the bus); an open board → `alight`;
   else `board` again. Unit's `r` is a hint only, and so is its trip id: the tap's trip is the one running on the bus
   at the tap's time (started by then, not ended before; that day or the day before); the unit's id only breaks a tie
-  between such trips. No trip → the tap is stored as an event only (`no_trip`; M4.2 re-checks such taps). The card is
+  between such trips. No trip → the tap is stored as an event only (`no_trip`). When a trip of the bus starts (any source), its
+  `no_trip` taps of the trip's IST day (or the day before) are decided again on that trip, oldest first, through
+  the same rule — boarding and parent notices (late) — if they fall in the trip's window: from 30 min before the
+  route's planned start (or the start, if earlier) to the trip's end, and after the bus's previous trip ended (human
+  decision 2026-12-08: covers a driver who starts late). Taps before the window stay `no_trip`. The card is
   the one issued to the student at the tap's time (a replay may come after a revoke).
 - Each boarding stores trip, student, kind, time, nearest stop within its radius (else null = "off-stop", shown in
   amber), photo, unit, `source_key` = `<uid>:<seq>` (idempotent replays).
