@@ -81,6 +81,45 @@ func (q *Queries) ConfigRosterCards(ctx context.Context) ([]ConfigRosterCardsRow
 	return items, nil
 }
 
+const configRouteTrips = `-- name: ConfigRouteTrips :many
+SELECT DISTINCT ON (r.id) r.id AS route_id, t.id
+FROM bus_units u
+JOIN routes r ON r.tenant_id = u.tenant_id AND r.vehicle_id = u.vehicle_id AND r.is_active
+JOIN trips t ON t.tenant_id = r.tenant_id AND t.route_id = r.id AND t.vehicle_id = u.vehicle_id
+            AND ((t.status = 'started' AND t.service_date + 1 >= $1::date)
+                 OR (t.status = 'scheduled' AND t.service_date = $1::date))
+WHERE u.status = 'installed'
+ORDER BY r.id, (t.status = 'started') DESC, t.service_date DESC, t.id DESC
+`
+
+type ConfigRouteTripsRow struct {
+	RouteID int64
+	ID      int64
+}
+
+// Ingest → config publisher: routes[].trip (M4.2b), the trip each installed unit may start itself on each active
+// route of its bus: the one running on the route (dated yesterday or today IST), else today's scheduled one.
+// Cancelled and completed trips never count.
+func (q *Queries) ConfigRouteTrips(ctx context.Context, today pgtype.Date) ([]ConfigRouteTripsRow, error) {
+	rows, err := q.db.Query(ctx, configRouteTrips, today)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ConfigRouteTripsRow{}
+	for rows.Next() {
+		var i ConfigRouteTripsRow
+		if err := rows.Scan(&i.RouteID, &i.ID); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const configRoutes = `-- name: ConfigRoutes :many
 SELECT u.id AS unit_id, r.id, r.code, r.direction, r.planned_start
 FROM bus_units u

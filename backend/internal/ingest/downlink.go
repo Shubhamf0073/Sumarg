@@ -22,7 +22,8 @@ const downlinkEvery = 10 * time.Second
 // DownlinkStore is the database side of the downlink (DBDownlink in production).
 type DownlinkStore interface {
 	// LoadConfigs returns every allocated/installed unit with the data its config is built from.
-	LoadConfigs(ctx context.Context) ([]UnitConfigInput, error)
+	// now picks each route's trip of the IST day (routes[].trip).
+	LoadConfigs(ctx context.Context, now time.Time) ([]UnitConfigInput, error)
 	// SetConfigVersion stores hash as the unit's config and returns its cfgVer: the next one when the hash changed,
 	// else the stored one.
 	SetConfigVersion(ctx context.Context, in UnitConfigInput, hash []byte) (int32, error)
@@ -123,7 +124,7 @@ func (d *downlink) subscribed(unitID int64, topic string, session []string) {
 func (d *downlink) tick(ctx context.Context) {
 	d.tickMu.Lock()
 	defer d.tickMu.Unlock()
-	ins, err := d.store.LoadConfigs(ctx)
+	ins, err := d.store.LoadConfigs(ctx, d.clock.Now())
 	if err != nil {
 		d.log.Error("ingest: load unit configs", slog.Any("error", err))
 		return

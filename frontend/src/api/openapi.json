@@ -2062,7 +2062,7 @@
             "$ref": "#/components/schemas/Bus"
           },
           "eta_my_stop": {
-            "description": "null until M4.2",
+            "description": "expected arrival at my child's stop on this route (the earliest, for several children); null = behind the bus",
             "format": "date-time",
             "type": [
               "string",
@@ -2071,7 +2071,7 @@
           },
           "next_stop": {
             "$ref": "#/components/schemas/StopRef",
-            "description": "null until M4.2"
+            "description": "the stop the bus is at or heading to; null = every stop is behind it"
           },
           "online": {
             "description": "the bus's unit is connected",
@@ -3860,7 +3860,7 @@
           },
           "next_stop": {
             "$ref": "#/components/schemas/StopRef",
-            "description": "null until M4.2"
+            "description": "the stop the bus is at or heading to; null = every stop is behind it"
           },
           "online": {
             "description": "the bus's unit is connected",

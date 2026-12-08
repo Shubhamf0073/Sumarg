@@ -62,7 +62,7 @@ func TestDownlinkTwoSchools(t *testing.T) {
 	store := ingest.DBDownlink{DB: inPlat}
 	load := func() map[int64]ingest.UnitConfigInput {
 		t.Helper()
-		ins, err := store.LoadConfigs(ctx)
+		ins, err := store.LoadConfigs(ctx, time.Now())
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -78,7 +78,7 @@ func TestDownlinkTwoSchools(t *testing.T) {
 	ca, cb, cs := m[A.unit], m[B.unit], m[spare]
 	if ca.TenantCode != a.code || cb.TenantCode != b.code || len(ca.Cards) != 0 || len(ca.Routes) != 1 ||
 		ca.Routes[0].ID != A.route || len(ca.Routes[0].Stops) != 1 || ca.Routes[0].Start == "" ||
-		ca.SpeedKmh != 40 || !ca.PhotoOnTap || ca.Trip != nil {
+		ca.SpeedKmh != 40 || !ca.PhotoOnTap || ca.Trip != nil || ca.Routes[0].Trip != 0 {
 		t.Fatalf("A config input: %+v", ca)
 	}
 	if cs.UnitID != spare || cs.VehicleID != nil || len(cs.Routes) != 0 || len(cs.Cards) != 0 {
@@ -116,6 +116,22 @@ func TestDownlinkTwoSchools(t *testing.T) {
 		t.Fatalf("new hash: %d", v)
 	}
 
+	// routes[].trip (M4.2b): today's scheduled trip; tomorrow's and a cancelled one never count, a running one wins.
+	var tripB, tomorrowB int64
+	e.q(t, `INSERT INTO trips (tenant_id, route_id, service_date, vehicle_id, status)
+		VALUES ($1, $2, (now() AT TIME ZONE 'Asia/Kolkata')::date, $3, 'scheduled') RETURNING id`, &tripB, b.id, B.route, B.bus)
+	e.q(t, `INSERT INTO trips (tenant_id, route_id, service_date, vehicle_id, status)
+		VALUES ($1, $2, (now() AT TIME ZONE 'Asia/Kolkata')::date + 1, $3, 'scheduled') RETURNING id`,
+		&tomorrowB, b.id, B.route, B.bus)
+	var cancelledA int64
+	e.q(t, `INSERT INTO trips (tenant_id, route_id, service_date, vehicle_id, status, cancel_reason)
+		VALUES ($1, $2, (now() AT TIME ZONE 'Asia/Kolkata')::date - 1, $3, 'cancelled', 'x') RETURNING id`,
+		&cancelledA, a.id, A.route, A.bus)
+	m = load()
+	if m[B.unit].Routes[0].Trip != tripB || m[A.unit].Routes[0].Trip != 0 {
+		t.Fatalf("route trips: A %+v B %+v", m[A.unit].Routes, m[B.unit].Routes)
+	}
+
 	// A trip started on A's bus: in A's config only. A revoked card leaves A's roster.
 	var trip int64
 	e.q(t, `INSERT INTO trips (tenant_id, route_id, service_date, vehicle_id, status, started_at, started_by)
@@ -124,7 +140,8 @@ func TestDownlinkTwoSchools(t *testing.T) {
 	wantCode(t, "revoke A", e.do(t, revoke(oa, A.student, "lost")), http.StatusNoContent, "")
 	m = load()
 	if m[A.unit].Trip == nil || m[A.unit].Trip.ID != trip || m[A.unit].Trip.Route != A.route || m[B.unit].Trip != nil ||
-		len(m[A.unit].Cards) != 0 || len(m[B.unit].Cards) != 1 {
+		len(m[A.unit].Cards) != 0 || len(m[B.unit].Cards) != 1 || m[A.unit].Routes[0].Trip != trip ||
+		m[B.unit].Routes[0].Trip != tripB {
 		t.Fatalf("after trip + revoke: A %+v B %+v", m[A.unit], m[B.unit])
 	}
 

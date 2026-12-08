@@ -1681,10 +1681,10 @@ export interface components {
             bus: components["schemas"]["Bus"];
             /**
              * Format: date-time
-             * @description null until M4.2
+             * @description expected arrival at my child's stop on this route (the earliest, for several children); null = behind the bus
              */
             eta_my_stop: string | null;
-            /** @description null until M4.2 */
+            /** @description the stop the bus is at or heading to; null = every stop is behind it */
             next_stop: components["schemas"]["StopRef"];
             /** @description the bus's unit is connected */
             online: boolean;
@@ -2302,7 +2302,7 @@ export interface components {
         };
         TripLive: {
             bus: components["schemas"]["Bus"];
-            /** @description null until M4.2 */
+            /** @description the stop the bus is at or heading to; null = every stop is behind it */
             next_stop: components["schemas"]["StopRef"];
             /** @description the bus's unit is connected */
             online: boolean;

@@ -204,3 +204,66 @@ func (q *Queries) ParentLiveRoute(ctx context.Context, routeID int64, guardianID
 	)
 	return i, err
 }
+
+const tripEtaStops = `-- name: TripEtaStops :many
+SELECT st.id, st.name, COALESCE(st.learned_offset_s, st.planned_offset_s)::integer AS offset_s,
+       ts.arrived_at, ts.departed_at, COALESCE(ts.skipped, false)::boolean AS skipped,
+       ($1::bigint IS NOT NULL AND EXISTS (
+           SELECT 1
+           FROM student_guardians sg
+           JOIN students s ON s.tenant_id = sg.tenant_id AND s.id = sg.student_id
+           WHERE sg.tenant_id = t.tenant_id AND sg.guardian_id = $1::bigint AND sg.is_active
+             AND s.status = 'active'
+             AND ((s.to_route_id = t.route_id AND s.to_stop_id = st.id)
+                  OR (s.from_route_id = t.route_id AND s.from_stop_id = st.id))))::boolean AS mine,
+       now()::timestamptz AS now
+FROM trips t
+JOIN stops st ON st.tenant_id = t.tenant_id AND st.route_id = t.route_id AND st.is_active
+LEFT JOIN trip_stops ts ON ts.tenant_id = t.tenant_id AND ts.trip_id = t.id AND ts.stop_id = st.id
+WHERE t.id = $2::bigint
+ORDER BY st.seq
+`
+
+type TripEtaStopsRow struct {
+	ID         int64
+	Name       string
+	OffsetS    int32
+	ArrivedAt  *time.Time
+	DepartedAt *time.Time
+	Skipped    bool
+	Mine       bool
+	Now        time.Time
+}
+
+// Parent app → Tracking, driver app → Trip live (M4.2b, docs/05 §5): the running trip's active stops in route order
+// with their offset (learned, else planned) and what trip_stops recorded, for next_stop and ETAs; mine = one of
+// @guardian_id's active children gets on or off at this stop on this route (NULL guardian = crew: never mine). now =
+// the transaction's time, so the ETA and the request agree.
+func (q *Queries) TripEtaStops(ctx context.Context, guardianID *int64, tripID int64) ([]TripEtaStopsRow, error) {
+	rows, err := q.db.Query(ctx, tripEtaStops, guardianID, tripID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []TripEtaStopsRow{}
+	for rows.Next() {
+		var i TripEtaStopsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Name,
+			&i.OffsetS,
+			&i.ArrivedAt,
+			&i.DepartedAt,
+			&i.Skipped,
+			&i.Mine,
+			&i.Now,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}

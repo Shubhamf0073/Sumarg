@@ -195,11 +195,14 @@ type ConfigSchool struct {
 
 // ConfigRoute is one of Config.Routes. Geo holds the stops in order as [la, lo, radius m].
 type ConfigRoute struct {
-	ID    int64        `json:"id"`
-	Code  string       `json:"code,omitempty"`
-	Dir   string       `json:"dir,omitempty"`
-	Start string       `json:"start,omitempty"`
-	Geo   [][3]float64 `json:"geo,omitempty"`
+	ID    int64  `json:"id"`
+	Code  string `json:"code,omitempty"`
+	Dir   string `json:"dir,omitempty"`
+	Start string `json:"start,omitempty"`
+	// Trip is the route's trip the unit may start itself (button/geofence): running on the route, else today's
+	// scheduled one; 0 = none (M4.2b, additive).
+	Trip int64        `json:"trip,omitempty"`
+	Geo  [][3]float64 `json:"geo,omitempty"`
 }
 
 // MaxRosterCards is config.roster.cards' maxItems (the unit's MAX_ROSTER, docs/14 §5).

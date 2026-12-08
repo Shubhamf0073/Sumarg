@@ -51,7 +51,9 @@ disk driver; keep an eye on the shared disk (docs/06 §7, docs/10 §6).
   that the PUBACK is withheld and they stay in the unit's journal. Also, until M3.4, valid batches holding
   TAP/SOS/TRIP_* events (reason `pending_events`, ≤ 200 per unit per hour, replayed by M3.4). Purged with the unit's school's
   positions (held tap photos: its photos), and when the unit leaves that school (M3.7).
-- `stops.learned_offset_s`: recomputed nightly from `trip_stops` (median of last 10).
+- `stops.learned_offset_s`: recomputed nightly from `trip_stops` (median of last 10 arrivals, NULL until 3; docs/05 §5).
+- `trip_stops`: written by ingest from the running trip's fixes (arrival/departure, first wins) and marked `skipped`
+  after the trip completes; read by the parent/crew live views for `next_stop` / `eta_my_stop` (M4.2b).
 - `trips.path`: simplified polyline written at trip end (Douglas-Peucker, 10 m), kept after positions expire.
 - `trips`: at most one `started` trip per bus (`trips_one_running`); `started_by`/`ended_by` say who
   (`driver_app`/`unit`/`auto`/`admin`); `inspection_ok` follows the driver's latest inspection and

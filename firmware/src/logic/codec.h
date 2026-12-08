@@ -1,5 +1,6 @@
 // Protocol v1 codec for the Sumarg additions (docs/13 §3, §6): writes the TAP / SOS / SOS_CLEAR / TRIP_* telemetry
-// events and reads the roster, tap settings, school and running trip from the retained config. Keys exactly as
+// events and reads the roster, tap settings, school, routes (stop geofences, start, today's trip) and running trip
+// from the retained config. Keys exactly as
 // backend/platform/protocol/schemas; the host tests check the output against testdata/examples.
 // Pure C++17, no heap: events are written with snprintf into the caller's buffer, the config is parsed by
 // ArduinoJson into a caller-owned Arena (fixed capacity, docs/14 §10).
@@ -71,6 +72,26 @@ struct TapSettings {
     Frame frame = Frame::VGA;
 };
 
+constexpr std::size_t kMaxRoutes = 16;       // config.routes maxItems
+constexpr std::size_t kMaxRouteStops = 64;   // config.routes[].geo maxItems
+constexpr std::uint32_t kMaxId = 0x7fffffffU;   // every trip/route id the unit holds (docs/13 §6)
+
+// One stop geofence of config.routes[].geo. float keeps ~1 m at Indian latitudes (radius ≥ 10 m).
+struct RouteStop {
+    float la = 0;
+    float lo = 0;
+    std::uint16_t radius_m = 0;
+};
+
+// One config.routes[] entry: what the trip state machine needs (docs/14 §4). code/dir are not kept.
+struct RouteGeo {
+    std::uint32_t id = 0;
+    std::uint32_t trip = 0;        // routes[].trip: the trip the unit may start itself; 0 = none
+    std::int16_t start_min = -1;   // start as minutes after school-local midnight; -1 = absent
+    std::uint8_t stop_count = 0;
+    std::array<RouteStop, kMaxRouteStops> stops{};
+};
+
 // What the unit takes from config.v1 for taps and trips. Absent blocks keep these defaults; has_roster says whether
 // the config carried a roster (absent = keep the one the unit has).
 template <std::size_t N>
@@ -84,19 +105,22 @@ struct UnitConfig {
     std::int32_t speed_kmh = -1;   // school.speedKmh; -1 = absent
     std::uint32_t trip_id = 0;     // config.trip; 0 = no trip running
     std::uint32_t trip_route = 0;
+    std::array<RouteGeo, kMaxRoutes> routes{};   // absent = none (the server leaves routes out when the bus has none)
+    std::size_t route_count = 0;
 };
 
 enum class ConfigError : std::uint8_t {
     Ok,
     Json,          // not JSON, or the arena is too small
     Missing,       // v / cfgVer absent or not v1
-    BadValue,      // a value outside the schema (uid, ranges, frame, trip)
+    BadValue,      // a value outside the schema (uid, ranges, frame, trip, routes)
     TooManyCards,  // more cards than this unit holds
 };
 
-// Parses json into out (only the keys above; everything else is skipped by a filter, so routes and Previa Fleet
-// blocks don't use arena). On error out is left partly written: decode into a scratch copy and swap on Ok. Duplicate
-// uids are caught by Roster::load, which the caller runs on out.cards.
+// Parses json into out (only the keys above; everything else is skipped by a filter, so Previa Fleet blocks and
+// routes[].code/dir don't use arena). On error out is left partly written: decode into a scratch copy and swap on Ok.
+// A UnitConfig is ~16 KB with its routes: keep it and its scratch copy static or in PSRAM, never on a task's stack.
+// Duplicate uids are caught by Roster::load, which the caller runs on out.cards.
 template <std::size_t N>
 ConfigError decode_config(const char* json, std::size_t len, Arena& arena, UnitConfig<N>& out);
 

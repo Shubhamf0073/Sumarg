@@ -32,7 +32,7 @@ Auth errors: 401 `bad_credentials` (one body for unknown school, unknown mobile,
 |---|---|---|
 | GET | `/parent/home` | children, today's trips per child (status, boarded/alighted times), unread announcements — one call |
 | GET | `/parent/children/{id}` | child card: routes, stops, guardians (names only), recent boardings (14 days) |
-| GET | `/parent/live/{route_id}` | `{trip_id, bus{id, label, reg_no}, online, position{at, lat, lon, speed_kmh?, heading?}?, next_stop?, eta_my_stop?}` — the route must carry one of my children (current link, active student; else 404); only while the route's trip runs (`started`, dated yesterday or today IST), else 409 `no_trip`; `position` null until the bus has a fix taken since the trip started; `next_stop` / `eta_my_stop` null until M4.2 |
+| GET | `/parent/live/{route_id}` | `{trip_id, bus{id, label, reg_no}, online, position{at, lat, lon, speed_kmh?, heading?}?, next_stop?, eta_my_stop?}` — the route must carry one of my children (current link, active student; else 404); only while the route's trip runs (`started`, dated yesterday or today IST), else 409 `no_trip`; `position` null until the bus has a fix taken since the trip started; `next_stop{id, name}` = the stop the bus is at or heading to (null = all behind it), `eta_my_stop` = the earliest ETA at a stop ahead where one of my children gets on/off on this route (null = none ahead; docs/05 §5) |
 | GET | `/parent/trips/{id}` | trip timeline (stops passed, my child's board/alight, photo thumbnail link for own child) |
 | GET | `/parent/boardings/{id}/photo` | own child only; X-Accel; expires with retention |
 | POST | `/parent/absences` · DELETE `/parent/absences/{id}` | `{student_id, date, direction, reason}` |
@@ -50,7 +50,7 @@ Auth errors: 401 `bad_credentials` (one body for unknown school, unknown mobile,
 | POST | `/crew/trips/{id}/boardings` | manual mark `{student_id, kind, reason, qr?}` (Idempotency-Key) |
 | POST | `/crew/sos` | `{trip_id?, lat, lon}` → critical alert |
 | POST | `/crew/incidents` | multipart: fields + up to 4 photos |
-| GET | `/crew/trips/{id}/live` | `{trip_id, bus, online, position?, next_stop?}` as the parent's — a trip where I am driver or attendant (else 404), only while it is `started` (else 409 `no_trip`); `next_stop` null until M4.2 |
+| GET | `/crew/trips/{id}/live` | `{trip_id, bus, online, position?, next_stop?}` as the parent's — a trip where I am driver or attendant (else 404), only while it is `started` (else 409 `no_trip`); `next_stop` as the parent's |
 
 ## School portal (`/school`)
 Dashboard (`GET /school/dashboard` — counts, open alerts, trips today, units online), live board

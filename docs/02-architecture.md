@@ -96,8 +96,8 @@ status from the pipeline); ≤ 64 KB per packet, per-unit publish limit → tena
 from the topic's `{tk}`. The pipeline (`ingest.Sink`) runs before the PUBACK, so an unstored message stays in the
 unit's journal (`internal/ingest`, M3.1).
 
-**Tap → push:** see §1. One transaction: boarding + trip_stops (if at a stop) + notifications + alert (unknown card)
-+ audit. Pushes go out within ~2 s of the publish when the bus has signal; with no signal the journal replays later
+**Tap → push:** see §1. One transaction: boarding + notifications + alert (unknown card) + audit. Stop
+arrivals/departures (`trip_stops`) come from the fixes, in the positions' transaction (M4.2b, docs/05 §5). Pushes go out within ~2 s of the publish when the bus has signal; with no signal the journal replays later
 and the notification is marked late (older than 10 min → "Aarav boarded at 7:42 (delayed update)").
 
 ## 4. Budgets

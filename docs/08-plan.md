@@ -190,7 +190,7 @@ and its host tests, Expo app config.
   the examples. Ingest parks school-event batches (migration 00017 `pending_events`).)
   - [x] M3.5: build `config.v1` from `protocol.Config` (validate before publishing; names cut to 15 chars, ≤ 128 cards)
   - [x] M3.6: the simulator sends exactly what `testdata/examples/telemetry.v1.tap.json` / `.sos.json` show
-  - [ ] M4.2b: firmware reads `routes[].geo` (the codec's filter skips it today)
+  - [x] M4.2b: firmware reads `routes[].geo` (codec decodes `routes[]` id/trip/start/geo into fixed arrays)
 - [x] M3.4 TAP handling: server-side direction, boarding + photo file + notifications in one tx; unknown card alert **[opus] [review]**
   (`internal/ingest/events*.go`, `queries/platform/taps.sql`, migration 00018: `unit_events` (every event once per
   `<uid>:<seq>`, school SELECT only), `files.source_key`, `alerts.photo_file_id`, `rfid_cards_uid`. One tx per
@@ -294,7 +294,8 @@ and its host tests, Expo app config.
   `worker.TripPlanner.EndStale`, `queries/{tenant/crew_trips,platform/trip_events}.sql`, migration 00021
   (`trips.ended_by`, `inspection_override_*`, `trips_one_running`, `trips_ended`, unit_events results, `unit_events_no_trip`,
   `unit_commands_trip`); simulator `unit_start` + scenario `unit-trip`.)
-  - [ ] **M4.2b decide first (human, `/device-protocol`):** the unit's own `TRIP_START` (button, `geo`) must carry
+  - [x] **M4.2b decide first (human, `/device-protocol`):** (decided 2026-12-08: additive `routes[].trip`, set by the
+    config publisher; the simulator's `unit_start` takes it from the config) the unit's own `TRIP_START` (button, `geo`) must carry
     the trip id, but the config holds only the *running* trip — a unit can't know today's scheduled trip id. Additive
     v1 option: `routes[].trip` = the route's trip today (scheduled/started), set by the config publisher; or let the
     server take a TRIP_START with the route id instead. The simulator's `unit_start` takes the id from its seed.
@@ -306,7 +307,27 @@ and its host tests, Expo app config.
     ingest both create the day ahead — pre-existing). Review: no test races two starts on one bus (the advisory lock
     serialises them) nor replays a stale unit TRIP_START after the bus's newer trip (handled: ignored); a unit's
     own start that ends the bus's previous trip still gets that trip's TRIP_END (the unit ignores it, docs/13 §5)
-- [ ] M4.2b trip_stops arrival/departure, learned offsets, ETA (`next_stop`, `eta_my_stop`), firmware reads `routes[].geo` **[review]**
+- [x] M4.2b trip_stops arrival/departure, learned offsets, ETA (`next_stop`, `eta_my_stop`), firmware reads `routes[].geo` **[review]**
+  (human decisions 2026-12-08: additive `config.routes[].trip` — the route's trip running, else today's scheduled
+  (`ConfigRouteTrips`; the simulator's `unit_start` takes it); "approaching" push → M4.4 and `delay` alert → M4.3.
+  `internal/ingest/stops.go` (per-bus detector on the running trip's fixes: segment interpolation, exit margin
+  +30 m, route order with a 3-stop look-ahead; kept only once the batch is stored; `UpsertTripStops` in the
+  positions' tx), a unit TRIP_START/END refreshes the bus's cached trip, trip follow-up `MarkSkippedStops` (trips
+  completed since its last round), worker `LearnOffsets` nightly (median of the last 10 arrivals, 60 days, NULL
+  until 3), `internal/shared/eta` + `TripEtaStops` for `/parent/live` and `/crew/trips/{id}/live`;
+  `queries/platform/trip_stops.sql`, no migration. Firmware codec `routes[]` + `CONFIG_ARENA_BYTES`; simulator
+  checks `trip_stops` per school.)
+  - [ ] Follow-ups: **measure the config arena on the board** — the largest config (16 routes × 64 stops + 128 cards)
+    takes ~116 KB of ArduinoJson arena on the 64-bit host test and the decoded `UnitConfig` is ~16 KB (twice with the
+    scratch copy): put both in PSRAM, or cap stops per route lower (Phase 1 routes have ≤ 25), before the config task
+    runs on hardware. `vehicle_live.next_stop_id` / `eta_next_at` are still unwritten (the API computes ETA per
+    request; M4.3's delay alert may write them). Stops edited during a trip reach detection with the next trip.
+    The batch carrying a unit's TRIP_START stores its own fixes without the trip (the next batch has it). Learned
+    offsets are measured from `started_at`, so an app start at the depot shifts every stop (fine while consistent).
+    The config changes (cfgVer) at midnight IST and at every trip start/end now (routes[].trip). Review limits
+    accepted for Phase 1 (docs/05 §5): late out-of-order journal fixes aren't examined for stops (such a stop ends
+    up skipped); a restart mid-dwell records the departure at the arrival time. No DB-backed test of a detector
+    rebuilt after an ingest restart (host test covers the rebuild).
 - [ ] M4.3 Alerts engine: overspeed, deviation, late start, delay, offline, power cut, tamper, not dropped **[review]**
 - [ ] M4.4 Worker: FCM HTTP v1 sender (service account), dedupe, backoff, token cleanup, language templates en/gu/hi **[review]** — **decide first (human):** iOS rows in `push_tokens` hold the raw **APNs** device token (`expo-notifications` `getDevicePushTokenAsync`), which FCM can't deliver to — either add the Firebase iOS messaging SDK to the app so iOS registers an FCM token (new dependency → `/add-dependency`, ADR A10 note), or send iOS via APNs HTTP/2 directly with the `.p8` key (second sender path, changes A10). Push only to tokens whose session is live (M1.3a). Also sends the `trip_cancelled` rows queued since M2.6a (en/gu/hi from `data`; SMS fallback / skip for guardians without the app).
 - [ ] M4.5 SOS end to end (unit + app) with siren on the portal and repeat until ack **[review]**

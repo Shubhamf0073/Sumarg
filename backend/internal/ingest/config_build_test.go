@@ -33,7 +33,7 @@ func busInput() UnitConfigInput {
 	v := int64(4)
 	return UnitConfigInput{UnitID: 1, UID: "SB-1A2B3C", TenantID: 7, TenantCode: "acme", VehicleID: &v,
 		Status: "installed", SpeedKmh: 40, PhotoOnTap: true, RosterVer: 17,
-		Routes: []ConfigRouteInput{{ID: 9, Code: "R-03", Dir: "to_school", Start: "06:50",
+		Routes: []ConfigRouteInput{{ID: 9, Code: "R-03", Dir: "to_school", Start: "06:50", Trip: 123,
 			Stops: [][3]float64{{23.04021, 72.51033, 150}, {23.05110, 72.52240, 120}}}},
 		Cards: []RosterCard{{UID: "04A1B2C3D4E5F6", Name: "Aarav Shah"}, {UID: "0A1B2C3D", Name: "Diya Patel"}},
 		Trip:  &protocol.ConfigTrip{ID: 123, Route: 9}}
@@ -182,6 +182,16 @@ func TestBuildConfig(t *testing.T) {
 		b, _ := buildConfig(in)
 		if _, err := encodeConfig(b.cfg, 1); err == nil || strings.Contains(err.Error(), "2147483648") {
 			t.Errorf("err = %v (must fail and not quote the value)", err)
+		}
+		// A route id or routes[].trip over the unit's int32: the route (or its trip) is left out, the rest published.
+		in = busInput()
+		in.Trip = nil
+		in.Routes[0].Trip = 1 << 31
+		in.Routes = append(in.Routes, ConfigRouteInput{ID: 1 << 31, Trip: 5})
+		b, _ = buildConfig(in)
+		if _, err := encodeConfig(b.cfg, 1); err != nil || len(b.cfg.Routes) != 1 || b.cfg.Routes[0].Trip != 0 ||
+			b.skipped != 2 {
+			t.Errorf("over int32: err %v, routes %+v, skipped %d", err, b.cfg.Routes, b.skipped)
 		}
 		if _, err := encodeConfig(base.cfg, 0); err == nil {
 			t.Error("cfgVer 0 accepted")

@@ -38,7 +38,7 @@ func NextTripRun(t time.Time) time.Time {
 
 // TripPlanner creates each school day's trips (docs/05 §1): once when the worker starts (a run missed while it
 // was down is made up; a second run adds nothing) and then at 00:30 IST every day. Before that it ends the trips of
-// earlier days left running (EndStale).
+// earlier days left running (EndStale); after it, it learns each stop's offset from the trips run so far (ETA).
 type TripPlanner struct {
 	DB    InPlatform
 	Log   *slog.Logger
@@ -56,6 +56,10 @@ func (w TripPlanner) Run(ctx context.Context) error {
 		}
 		if err := w.PlanDay(ctx, ServiceDate(now)); err != nil && ctx.Err() == nil {
 			w.Log.ErrorContext(ctx, "trip planning failed", slog.Any("error", err))
+			wait = min(wait, time.Minute)
+		}
+		if _, err := w.LearnOffsets(ctx, now); err != nil && ctx.Err() == nil {
+			w.Log.ErrorContext(ctx, "learning stop offsets failed", slog.Any("error", err))
 			wait = min(wait, time.Minute)
 		}
 		t := time.NewTimer(wait)
@@ -92,6 +96,29 @@ func (w TripPlanner) EndStale(ctx context.Context, now time.Time) (int, error) {
 		w.Log.InfoContext(ctx, "trips left running ended", slog.Int("trips", n))
 	}
 	return n, nil
+}
+
+// learnDays: stop offsets are learnt from completed trips of this many days back (docs/05 §5: the last 10).
+const learnDays = 60
+
+// LearnOffsets sets every stop's learned_offset_s (docs/05 §5): the median time from trip start to arrival over its
+// last 10 arrivals on completed trips, or NULL (the planned offset applies) until 3 exist. One statement for every
+// school; returns how many stops changed.
+func (w TripPlanner) LearnOffsets(ctx context.Context, now time.Time) (int, error) {
+	var n int64
+	err := w.DB(ctx, func(tx pgx.Tx) error {
+		var err error
+		n, err = platformq.New(tx).LearnStopOffsets(ctx,
+			pgtype.Date{Time: ServiceDate(now).AddDate(0, 0, -learnDays), Valid: true})
+		return err
+	})
+	if err != nil {
+		return 0, fmt.Errorf("trips: learn offsets: %w", err)
+	}
+	if n > 0 {
+		w.Log.InfoContext(ctx, "stop offsets learnt", slog.Int64("stops", n))
+	}
+	return int(n), nil
 }
 
 // PlanDay creates the trips of date for every school, one transaction per school, so one school's failure

@@ -54,3 +54,25 @@ WHERE t.id = @id::bigint
   AND EXISTS (SELECT 1 FROM crew c
               WHERE c.tenant_id = t.tenant_id AND c.user_id = @user_id::bigint
                 AND c.id IN (t.driver_crew_id, t.attendant_crew_id));
+
+-- name: TripEtaStops :many
+-- Parent app → Tracking, driver app → Trip live (M4.2b, docs/05 §5): the running trip's active stops in route order
+-- with their offset (learned, else planned) and what trip_stops recorded, for next_stop and ETAs; mine = one of
+-- @guardian_id's active children gets on or off at this stop on this route (NULL guardian = crew: never mine). now =
+-- the transaction's time, so the ETA and the request agree.
+SELECT st.id, st.name, COALESCE(st.learned_offset_s, st.planned_offset_s)::integer AS offset_s,
+       ts.arrived_at, ts.departed_at, COALESCE(ts.skipped, false)::boolean AS skipped,
+       (sqlc.narg(guardian_id)::bigint IS NOT NULL AND EXISTS (
+           SELECT 1
+           FROM student_guardians sg
+           JOIN students s ON s.tenant_id = sg.tenant_id AND s.id = sg.student_id
+           WHERE sg.tenant_id = t.tenant_id AND sg.guardian_id = sqlc.narg(guardian_id)::bigint AND sg.is_active
+             AND s.status = 'active'
+             AND ((s.to_route_id = t.route_id AND s.to_stop_id = st.id)
+                  OR (s.from_route_id = t.route_id AND s.from_stop_id = st.id))))::boolean AS mine,
+       now()::timestamptz AS now
+FROM trips t
+JOIN stops st ON st.tenant_id = t.tenant_id AND st.route_id = t.route_id AND st.is_active
+LEFT JOIN trip_stops ts ON ts.tenant_id = t.tenant_id AND ts.trip_id = t.id AND ts.stop_id = st.id
+WHERE t.id = @trip_id::bigint
+ORDER BY st.seq;

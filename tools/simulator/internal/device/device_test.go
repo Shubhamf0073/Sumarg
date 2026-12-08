@@ -313,3 +313,23 @@ func shape(t *testing.T, e protocol.Event) string {
 	}
 	return strings.Join(keys, ",") + " d:" + strings.Join(slices.Sorted(maps.Keys(d)), ",")
 }
+
+// The unit reads routes[].trip (M4.2b) from the documented config: the trip it may start itself on each route.
+func TestConfigFromRouteTrips(t *testing.T) {
+	b, err := os.ReadFile(examples + "config.v1.bus.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var pc protocol.Config
+	if err := json.Unmarshal(b, &pc); err != nil {
+		t.Fatal(err)
+	}
+	c := ConfigFrom(pc)
+	if c.RouteTrips[9] != 123 || len(c.RouteTrips) != 1 || c.Trip != 123 || c.Route != 9 {
+		t.Fatalf("config: %+v", c)
+	}
+	pc.Routes[0].Trip = 0
+	if c = ConfigFrom(pc); c.RouteTrips != nil {
+		t.Fatalf("route without trip: %+v", c.RouteTrips)
+	}
+}

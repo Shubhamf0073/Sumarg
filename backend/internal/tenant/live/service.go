@@ -8,6 +8,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
+	"github.com/Shubhamf0073/previa-school-fleet/backend/internal/shared/eta"
 	"github.com/Shubhamf0073/previa-school-fleet/backend/internal/shared/live"
 	"github.com/Shubhamf0073/previa-school-fleet/backend/internal/store/tenantq"
 	"github.com/Shubhamf0073/previa-school-fleet/backend/internal/tenant/auth"
@@ -146,6 +147,10 @@ func ForParent(ctx context.Context, routeID int64) (*ParentLive, error) {
 	out := &ParentLive{TripLive: TripLive{TripID: *r.TripID,
 		Bus: Bus{ID: *r.VehicleID, Label: deref(r.VehicleLabel), RegNo: deref(r.RegNo)}}}
 	out.Online, out.Position = position(m, p.TenantID, *r.VehicleID, r.StartedAt)
+	out.NextStop, out.EtaMyStop, err = progress(ctx, q, *r.TripID, r.StartedAt, &p.GuardianID)
+	if err != nil {
+		return nil, err
+	}
 	return out, nil
 }
 
@@ -167,7 +172,42 @@ func ForCrew(ctx context.Context, tripID int64) (*TripLive, error) {
 	}
 	out := &TripLive{TripID: r.ID, Bus: Bus{ID: r.VehicleID, Label: r.VehicleLabel, RegNo: r.RegNo}}
 	out.Online, out.Position = position(m, p.TenantID, r.VehicleID, r.StartedAt)
+	out.NextStop, _, err = progress(ctx, q, r.ID, r.StartedAt, nil)
+	if err != nil {
+		return nil, err
+	}
 	return out, nil
+}
+
+// progress is the running trip's next stop and, for a guardian, the earliest ETA at a stop where one of their
+// children gets on or off that is still ahead of the bus (docs/05 §5; nil = none ahead).
+func progress(ctx context.Context, q *tenantq.Queries, tripID int64, started *time.Time,
+	guardian *int64) (*StopRef, *time.Time, error) {
+	if started == nil {
+		return nil, nil, nil
+	}
+	rows, err := q.TripEtaStops(ctx, guardian, tripID)
+	if err != nil || len(rows) == 0 {
+		return nil, nil, err
+	}
+	stops := make([]eta.Stop, len(rows))
+	for i, r := range rows {
+		stops[i] = eta.Stop{ID: r.ID, OffsetS: int(r.OffsetS), Arrived: r.ArrivedAt, Departed: r.DepartedAt,
+			Skipped: r.Skipped}
+	}
+	plan := eta.Compute(stops, *started, rows[0].Now)
+	var next *StopRef
+	if plan.Next >= 0 {
+		next = &StopRef{ID: rows[plan.Next].ID, Name: rows[plan.Next].Name}
+	}
+	var mine *time.Time
+	for i, r := range rows {
+		if e := plan.ETA[i]; r.Mine && e != nil && (mine == nil || e.Before(*mine)) {
+			v := e.UTC()
+			mine = &v
+		}
+	}
+	return next, mine, nil
 }
 
 func deref(s *string) string {

@@ -1,7 +1,8 @@
 // Package live serves the live endpoints (docs/04): the portal's live board, the parent app's tracking screen and
 // the crew app's trip live view. Positions come from the api's in-memory map (internal/shared/live), fed by NOTIFY
 // sf_live; each request runs one scoping query in its tenant transaction (plus, once per school after the api's
-// LISTEN (re)started, the school's vehicle_live rows to warm the map). next_stop / eta_my_stop arrive with M4.2.
+// LISTEN (re)started, the school's vehicle_live rows to warm the map); the parent and crew views add one query for the
+// trip's stops (next_stop, eta_my_stop: internal/shared/eta, M4.2b).
 package live
 
 import (
@@ -101,13 +102,13 @@ type TripLive struct {
 	Bus      Bus       `json:"bus"`
 	Online   bool      `json:"online" doc:"the bus's unit is connected"`
 	Position *Position `json:"position" doc:"latest fix since the trip started; null = none yet"`
-	NextStop *StopRef  `json:"next_stop" doc:"null until M4.2"`
+	NextStop *StopRef  `json:"next_stop" doc:"the stop the bus is at or heading to; null = every stop is behind it"`
 }
 
 // ParentLive is the tracking screen.
 type ParentLive struct {
 	TripLive
-	EtaMyStop *time.Time `json:"eta_my_stop" doc:"null until M4.2"`
+	EtaMyStop *time.Time `json:"eta_my_stop" doc:"expected arrival at my child's stop on this route (the earliest, for several children); null = behind the bus"`
 }
 
 // ── operations ──

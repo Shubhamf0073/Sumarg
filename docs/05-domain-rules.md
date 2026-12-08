@@ -118,6 +118,28 @@ ETA(next stops) = now + (learned_offset(stop) − learned_offset(last passed sto
 time since trip start, clamped 0.8–2.0). No external API. "Approaching" push when ETA ≤ `approach_minutes` or the bus
 is within 1.5 km of the stop, once per trip per student.
 
+As built (M4.2b):
+- **Arrival/departure** (`trip_stops`, ingest, in the positions' transaction): from the running trip's fixes after its
+  start. A stop is reached when a fix — or the line between two fixes ≤ 2 min and ≤ 3 km apart — comes within its
+  radius (times interpolated along that line, so a bus passing between two fixes still counts); it is left once a
+  fix is more than radius + 30 m away (departure = the last time it was within the radius). Stops are reached in
+  route order: only the first stop not yet reached after the last one reached, or one of the next 3 (a loop route's
+  last stop beside its first, or a later stop on the same road, isn't taken early). The first arrival and departure
+  count; a second visit changes nothing. Only the trip's own route's active stops, within the trip's time. Limits
+  (Phase 1): fixes not newer than the last one seen for the trip (a late, out-of-order journal batch) aren't looked
+  at for stops; after an ingest restart a bus already at a stop departs at its recorded arrival time.
+- **Skipped**: once a trip is completed (by the app, the unit or auto), its active stops never reached are marked
+  `skipped` (ingest trip follow-up).
+- **Learned offset** (worker, nightly after the trip run): median of arrival − trip start over the stop's last 10
+  arrivals on completed trips of the last 60 days; NULL (planned offset applies) until 3 exist.
+- **ETA** (`internal/shared/eta`): the reference is the last stop reached in route order (else the trip start, offset
+  0): ETA(s) = arrival(ref) + (offset(s) − offset(ref)) × factor, factor = (arrival(ref) − start) / offset(ref)
+  clamped 0.8–2.0 (1 without one), never earlier than now (so before the first stop a late-started trip shows "now"
+  for stops whose offset has already passed). Unreached stops before the reference are behind the bus.
+  `next_stop` = the stop the bus is at (reached, not left) or the first one ahead; `eta_my_stop` = the earliest ETA
+  among the stops ahead where one of the guardian's children gets on/off on this route (null when all are behind).
+- The "approaching" push and the `delay` alert (§1) use this ETA from M4.4 / M4.3.
+
 ## 6. Notifications to parents
 | Event | When | Text (en) |
 |---|---|---|

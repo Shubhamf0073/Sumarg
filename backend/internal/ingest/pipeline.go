@@ -100,9 +100,13 @@ type PipelineStore interface {
 	// StoreFixes inserts the fixes (a resent one is a no-op) under the unit's school and bus as bus_units has them
 	// now. The notice is sent only if the unit is still in u's school on u's bus. A fix with no partition is skipped
 	// if it is older than mustStoreAfter; a newer one fails the whole call with ErrNoPartition (nothing stored).
+	// visits (stop arrivals/departures of tripID, M4.2b) are written in the same transaction, only if the unit is
+	// still on u's bus.
 	StoreFixes(ctx context.Context, u Unit, tripID *int64, fixes []Fix, mustStoreAfter time.Time,
-		notice *live.Notice) (FixResult, error)
+		notice *live.Notice, visits []StopVisit) (FixResult, error)
 	StartedTrip(ctx context.Context, tenantID, vehicleID int64, since time.Time) (*int64, error)
+	// TripStops is the started trip's start and its route's active stops with what is recorded (stop detection).
+	TripStops(ctx context.Context, tenantID, vehicleID, tripID int64) (TripStopsState, error)
 	// SaveStatus stores the unit's status document; false = the unit is no longer allocated/installed there.
 	SaveStatus(ctx context.Context, u Unit, at time.Time, status []byte, fw *string, notice *live.Notice) (bool, error)
 	MarkOffline(ctx context.Context, u Unit, notice *live.Notice) (bool, error)
@@ -147,8 +151,9 @@ type Pipeline struct {
 	nextEnsure time.Time            // when tick next runs ensure_position_partitions; zero = now
 	units      map[int64]*unitState // by bus_units.id
 	trips      map[vehicleKey]cachedTrip
-	seen       map[int64]UnitSeen // heard since the last flush
-	replayed   bool               // unit_rejects replayed since start (retried each tick until it is)
+	stops      map[vehicleKey]*stopTracker // the running trip's stop detection, per bus (M4.2b)
+	seen       map[int64]UnitSeen          // heard since the last flush
+	replayed   bool                        // unit_rejects replayed since start (retried each tick until it is)
 }
 
 // unitState serialises one unit's messages and its disconnect, so a late offline can't overwrite a newer connection's
@@ -200,7 +205,8 @@ func NewPipeline(store PipelineStore, clk clock.Clock, log *slog.Logger) *Pipeli
 	return &Pipeline{store: store, clock: clk, log: log, rejects: ratelimit.New(clk, rejectsPerHour, time.Hour),
 		photos: ratelimit.New(clk, photosPerHour, time.Hour),
 		live:   liveMap{m: map[vehicleKey]live.Notice{}, dirty: map[vehicleKey]struct{}{}},
-		units:  map[int64]*unitState{}, trips: map[vehicleKey]cachedTrip{}, seen: map[int64]UnitSeen{}}
+		units:  map[int64]*unitState{}, trips: map[vehicleKey]cachedTrip{}, stops: map[vehicleKey]*stopTracker{},
+		seen: map[int64]UnitSeen{}}
 }
 
 // Handle is ingest.Sink.
@@ -351,6 +357,13 @@ func (p *Pipeline) storeBatch(ctx context.Context, m Message, fixes []Fix, evs [
 		if res.Moved {
 			p.stats.eventsMoved.Add(int64(len(evs)))
 		}
+		if (res.TripsStarted > 0 || res.TripsEnded > 0) && m.Unit.VehicleID != nil {
+			// The unit started/ended its bus's trip: the next batch looks the trip up again, so its fixes (and
+			// stop arrivals, M4.2b) take the new trip at once rather than after tripCacheFor.
+			p.mu.Lock()
+			delete(p.trips, vehicleKey{m.Unit.TenantID, *m.Unit.VehicleID})
+			p.mu.Unlock()
+		}
 		keepRaw = res.KeepRaw
 	}
 	p.heardLocked(st, m.Unit, m.Received)
@@ -365,15 +378,26 @@ func (p *Pipeline) storeFixes(ctx context.Context, m Message, fixes []Fix, repla
 	}
 	var trip *int64
 	var notice *live.Notice
+	var tracker *stopTracker // the bus's stop detection after this batch, kept once it is stored
+	var visits []StopVisit
+	var k vehicleKey
 	if m.Unit.VehicleID != nil && !replay {
-		k := vehicleKey{m.Unit.TenantID, *m.Unit.VehicleID}
+		k = vehicleKey{m.Unit.TenantID, *m.Unit.VehicleID}
 		var err error
 		if trip, err = p.trip(ctx, k, m.Received); err != nil {
 			return err
 		}
 		notice = p.live.next(k, m.Unit.ID, trip, newest(fixes))
+		if trip != nil {
+			t, err := p.stopTracker(ctx, k, *trip)
+			if err != nil {
+				return err
+			}
+			tracker = t.clone()
+			visits = tracker.observe(fixes)
+		}
 	}
-	res, err := p.store.StoreFixes(ctx, m.Unit, trip, fixes, mustStoreAfter, notice)
+	res, err := p.store.StoreFixes(ctx, m.Unit, trip, fixes, mustStoreAfter, notice, visits)
 	if errors.Is(err, ErrNoPartition) {
 		p.stats.noPartitionHeld.Add(1)
 		p.ensureSoon()
@@ -386,10 +410,40 @@ func (p *Pipeline) storeFixes(ctx context.Context, m Message, fixes []Fix, repla
 	if res.Moved {
 		// The session predates a reallocation; the unit's next CONNECT picks up its new bus (docs/08 M3.5).
 		p.stats.unitMoved.Add(1)
-	} else if res.Notified {
+		return nil
+	}
+	if res.Notified {
 		p.live.set(*notice)
 	}
+	if tracker != nil && tracker.found {
+		p.mu.Lock()
+		p.stops[k] = tracker
+		p.mu.Unlock()
+	}
 	return nil
+}
+
+// stopTracker is the bus's stop detection for trip, loaded from the database when the bus's trip changes (or after
+// a restart). Stops edited during a trip are taken by its next trip.
+func (p *Pipeline) stopTracker(ctx context.Context, k vehicleKey, trip int64) (*stopTracker, error) {
+	p.mu.Lock()
+	t, ok := p.stops[k]
+	p.mu.Unlock()
+	if ok && t.trip == trip {
+		return t, nil
+	}
+	s, err := p.store.TripStops(ctx, k.tenant, k.vehicle, trip)
+	if err != nil {
+		return nil, err
+	}
+	if !s.Found { // ended (or not visible yet) since the trip cache looked: nothing now, look again next batch
+		return newStopTracker(trip, TripStopsState{}), nil
+	}
+	t = newStopTracker(trip, s)
+	p.mu.Lock()
+	p.stops[k] = t // as recorded; storeFixes replaces it with the advanced copy once a batch is stored
+	p.mu.Unlock()
+	return t, nil
 }
 
 // events turns the batch's events into Events. A time more than maxFutureSkew ahead is a clock fault: the event

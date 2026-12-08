@@ -31,7 +31,7 @@ type fakeDownStore struct {
 	failLoad bool
 }
 
-func (f *fakeDownStore) LoadConfigs(context.Context) ([]UnitConfigInput, error) {
+func (f *fakeDownStore) LoadConfigs(context.Context, time.Time) ([]UnitConfigInput, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if f.failLoad {

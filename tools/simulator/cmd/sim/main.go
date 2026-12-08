@@ -264,8 +264,10 @@ func (u *unitConn) connect(ctx context.Context) error {
 	return nil
 }
 
-// waitConfig waits for a retained config that carries the roster and trip (0 = none running).
-func (u *unitConn) waitConfig(ctx context.Context, wait time.Duration, cards int, trip int64) (protocol.Config, error) {
+// waitConfig waits for a retained config that carries the roster and trip (0 = none running), and, when routeTrip is
+// set, routes[].trip = routeTrip on route (the scheduled trip the unit starts itself, M4.2b).
+func (u *unitConn) waitConfig(ctx context.Context, wait time.Duration, cards int, trip, route, routeTrip int64,
+) (protocol.Config, error) {
 	ctx, cancel := context.WithTimeout(ctx, wait)
 	defer cancel()
 	for {
@@ -288,12 +290,13 @@ func (u *unitConn) waitConfig(ctx context.Context, wait time.Duration, cards int
 			if cfg.Trip != nil {
 				gotTrip = cfg.Trip.ID
 			}
-			if gotTrip == trip && cfg.Roster != nil && len(cfg.Roster.Cards) == cards {
+			if gotTrip == trip && cfg.Roster != nil && len(cfg.Roster.Cards) == cards &&
+				(routeTrip == 0 || device.ConfigFrom(cfg).RouteTrips[route] == routeTrip) {
 				return cfg, nil
 			}
 		case <-ctx.Done():
-			return protocol.Config{}, fmt.Errorf("%s: no config with trip %d and %d cards within %v (is make run up?)",
-				u.s.Unit.UID, trip, cards, wait)
+			return protocol.Config{}, fmt.Errorf("%s: no config with trip %d, route trip %d and %d cards within %v "+
+				"(is make run up?)", u.s.Unit.UID, trip, routeTrip, cards, wait)
 		}
 	}
 }
@@ -306,17 +309,18 @@ func drive(ctx context.Context, o opts, tlsCfg *tls.Config, sc *scenario.Scenari
 		return device.Result{}, err
 	}
 	defer func() { u.c.Disconnect() }() // the connection open at the end (after reconnects too)
-	wantTrip := s.Trip
+	wantTrip, routeTrip := s.Trip, int64(0)
 	if sc.UnitStart != nil {
-		wantTrip = 0 // scheduled: the unit starts it during the run
+		// Scheduled: the unit starts it during the run, with the id the config gives the route (routes[].trip).
+		wantTrip, routeTrip = 0, s.Trip
 	}
-	pc, err := u.waitConfig(ctx, o.configWait, len(sc.Students), wantTrip)
+	pc, err := u.waitConfig(ctx, o.configWait, len(sc.Students), wantTrip, s.Route, routeTrip)
 	if err != nil {
 		return device.Result{}, err
 	}
 	cfg := device.ConfigFrom(pc)
 	if sc.UnitStart != nil {
-		cfg.StartTrip, cfg.Route = s.Trip, s.Route
+		cfg.StartTrip, cfg.Route = cfg.RouteTrips[s.Route], s.Route
 	}
 	// The unit takes config.tk for its next connections (docs/13 §2) and subscribes under it now.
 	if cfg.TK != "" && cfg.TK != u.tk {

@@ -15,7 +15,7 @@ using namespace sf;
 #error "PROTOCOL_EXAMPLES must point at backend/platform/protocol/testdata/examples (platformio.ini)"
 #endif
 
-alignas(std::max_align_t) static unsigned char g_arena[48 * 1024];
+alignas(std::max_align_t) static unsigned char g_arena[CONFIG_ARENA_BYTES];
 static Arena arena(g_arena, sizeof g_arena);
 
 static std::string read_example(const char* name) {
@@ -140,6 +140,17 @@ static void test_decode_bus_config() {
     TEST_ASSERT_EQUAL_INT32(40, g_cfg.speed_kmh);
     TEST_ASSERT_EQUAL_UINT32(123, g_cfg.trip_id);
     TEST_ASSERT_EQUAL_UINT32(9, g_cfg.trip_route);
+    TEST_ASSERT_EQUAL_UINT(1, g_cfg.route_count);   // routes[] (M4.2b)
+    const RouteGeo& r = g_cfg.routes[0];
+    TEST_ASSERT_EQUAL_UINT32(9, r.id);
+    TEST_ASSERT_EQUAL_UINT32(123, r.trip);
+    TEST_ASSERT_EQUAL_INT16(6 * 60 + 50, r.start_min);
+    TEST_ASSERT_EQUAL_UINT8(2, r.stop_count);
+    TEST_ASSERT_FLOAT_WITHIN(1e-5f, 23.04021f, r.stops[0].la);
+    TEST_ASSERT_FLOAT_WITHIN(1e-5f, 72.51033f, r.stops[0].lo);
+    TEST_ASSERT_EQUAL_UINT16(150, r.stops[0].radius_m);
+    TEST_ASSERT_FLOAT_WITHIN(1e-5f, 72.52240f, r.stops[1].lo);
+    TEST_ASSERT_EQUAL_UINT16(120, r.stops[1].radius_m);
     // The cards load into the roster the ledger uses.
     static Roster<MAX_ROSTER> roster;
     TEST_ASSERT_TRUE(roster.load(g_cfg.cards.data(), g_cfg.card_count));
@@ -154,6 +165,7 @@ static void test_decode_fleet_config_keeps_defaults() {
     TEST_ASSERT_EQUAL_UINT32(13, g_cfg.cfg_ver);
     TEST_ASSERT_FALSE(g_cfg.has_roster);   // keep the unit's roster
     TEST_ASSERT_EQUAL_UINT32(0, g_cfg.trip_id);
+    TEST_ASSERT_EQUAL_UINT(0, g_cfg.route_count);
     TEST_ASSERT_EQUAL_UINT32(LedgerConfig{}.dedupe_s, g_cfg.tap.ledger.dedupe_s);
     TEST_ASSERT_EQUAL_INT32(-1, g_cfg.speed_kmh);
 }
@@ -177,6 +189,53 @@ static void test_decode_full_roster_fits() {
                           static_cast<int>(decode(with_roster(cards + ",[\"0A1B2C3D\",\"X\"]"))));
 }
 
+// The largest config the server may send (16 routes × 64 stops, 128 cards) decodes within the arena.
+static void test_decode_max_routes_fit() {
+    std::string json = "{\"v\":1,\"cfgVer\":2,\"routes\":[";
+    for (std::size_t r = 0; r < kMaxRoutes; ++r) {
+        char head[120];
+        std::snprintf(head, sizeof head, "%s{\"id\":%u,\"code\":\"R-%02u\",\"dir\":\"to_school\",\"start\":\"23:59\","
+                      "\"trip\":2147483647,\"geo\":[", r ? "," : "", static_cast<unsigned>(r + 1),
+                      static_cast<unsigned>(r));
+        json += head;
+        for (std::size_t i = 0; i < kMaxRouteStops; ++i) {
+            char st[48];
+            std::snprintf(st, sizeof st, "%s[-23.123456,-172.654321,2000]", i ? "," : "");
+            json += st;
+        }
+        json += "]}";
+    }
+    json += "],\"roster\":{\"ver\":3,\"cards\":[";
+    for (int i = 0; i < MAX_ROSTER; ++i) {
+        char c[48];
+        std::snprintf(c, sizeof c, "%s[\"%020X\",\"Abcdefghijklmno\"]", i ? "," : "", i + 1);
+        json += c;
+    }
+    json += "]}}";
+    TEST_ASSERT_EQUAL_INT(static_cast<int>(ConfigError::Ok), static_cast<int>(decode(json)));
+    TEST_ASSERT_TRUE(arena.used() < sizeof g_arena);
+    TEST_ASSERT_EQUAL_UINT(kMaxRoutes, g_cfg.route_count);
+    TEST_ASSERT_EQUAL_UINT(MAX_ROSTER, g_cfg.card_count);
+    const RouteGeo& last = g_cfg.routes[kMaxRoutes - 1];
+    TEST_ASSERT_EQUAL_UINT32(kMaxRoutes, last.id);
+    TEST_ASSERT_EQUAL_UINT32(kMaxId, last.trip);
+    TEST_ASSERT_EQUAL_INT16(23 * 60 + 59, last.start_min);
+    TEST_ASSERT_EQUAL_UINT8(kMaxRouteStops, last.stop_count);
+    TEST_ASSERT_FLOAT_WITHIN(1e-4f, -172.654321f, last.stops[kMaxRouteStops - 1].lo);
+    // A route without trip/start/geo is fine; one more stop or route is not.
+    TEST_ASSERT_EQUAL_INT(static_cast<int>(ConfigError::Ok),
+                          static_cast<int>(decode("{\"v\":1,\"cfgVer\":1,\"routes\":[{\"id\":4}]}")));
+    TEST_ASSERT_EQUAL_UINT32(0, g_cfg.routes[0].trip);
+    TEST_ASSERT_EQUAL_INT16(-1, g_cfg.routes[0].start_min);
+    TEST_ASSERT_EQUAL_UINT8(0, g_cfg.routes[0].stop_count);
+    std::string more_stops = json;
+    more_stops.replace(more_stops.find("]}"), 2, ",[1,1,10]]}");
+    TEST_ASSERT_EQUAL_INT(static_cast<int>(ConfigError::BadValue), static_cast<int>(decode(more_stops)));
+    std::string more_routes = json;
+    more_routes.replace(more_routes.find("],\"roster\""), 1, ",{\"id\":99}]");
+    TEST_ASSERT_EQUAL_INT(static_cast<int>(ConfigError::BadValue), static_cast<int>(decode(more_routes)));
+}
+
 static void test_decode_refuses() {
     struct Case {
         const char* json;
@@ -195,6 +254,16 @@ static void test_decode_refuses() {
         {"{\"v\":1,\"cfgVer\":1,\"trip\":{\"id\":5}}", ConfigError::BadValue},
         {"{\"v\":1,\"cfgVer\":1,\"trip\":{\"id\":0,\"route\":1}}", ConfigError::BadValue},
         {"{\"v\":1,\"cfgVer\":1,\"school\":{\"speedKmh\":500}}", ConfigError::BadValue},
+        {"{\"v\":1,\"cfgVer\":1,\"routes\":[{\"code\":\"R-1\"}]}", ConfigError::BadValue},
+        {"{\"v\":1,\"cfgVer\":1,\"routes\":[{\"id\":0}]}", ConfigError::BadValue},
+        {"{\"v\":1,\"cfgVer\":1,\"routes\":[{\"id\":1,\"trip\":2147483648}]}", ConfigError::BadValue},
+        {"{\"v\":1,\"cfgVer\":1,\"routes\":[{\"id\":1,\"start\":\"24:00\"}]}", ConfigError::BadValue},
+        {"{\"v\":1,\"cfgVer\":1,\"routes\":[{\"id\":1,\"start\":\"6:50\"}]}", ConfigError::BadValue},
+        {"{\"v\":1,\"cfgVer\":1,\"routes\":[{\"id\":1,\"geo\":[[23,72]]}]}", ConfigError::BadValue},
+        {"{\"v\":1,\"cfgVer\":1,\"routes\":[{\"id\":1,\"geo\":[[91,72,50]]}]}", ConfigError::BadValue},
+        {"{\"v\":1,\"cfgVer\":1,\"routes\":[{\"id\":1,\"geo\":[[23,72,5]]}]}", ConfigError::BadValue},
+        {"{\"v\":1,\"cfgVer\":1,\"routes\":[{\"id\":1,\"geo\":[[23,72,50.5]]}]}", ConfigError::BadValue},
+        {"{\"v\":1,\"cfgVer\":1,\"routes\":[{\"id\":1,\"geo\":[[\"23\",72,50]]}]}", ConfigError::BadValue},
     };
     for (const Case& c : cases) {
         TEST_ASSERT_EQUAL_INT_MESSAGE(static_cast<int>(c.want), static_cast<int>(decode(c.json)), c.json);
@@ -249,6 +318,7 @@ int main() {
     RUN_TEST(test_decode_bus_config);
     RUN_TEST(test_decode_fleet_config_keeps_defaults);
     RUN_TEST(test_decode_full_roster_fits);
+    RUN_TEST(test_decode_max_routes_fit);
     RUN_TEST(test_decode_refuses);
     RUN_TEST(test_duplicate_cards_refused_by_roster);
     RUN_TEST(test_names_cut_on_utf8_boundary);

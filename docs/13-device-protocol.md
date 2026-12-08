@@ -103,7 +103,7 @@ Previa Fleet `config.v1` (`cfgVer`, report policy, broker, APN, OTA channel…) 
 { "v": 1, "cfgVer": 18, "tk": "acme",
   "report": { "movingS": 10, "movingM": 150, "headingDeg": 30, "idleS": 120, "offS": 1800, "batch": 6, "maxBatchS": 60 },
   "school": { "tz": "Asia/Kolkata", "speedKmh": 40 },
-  "routes": [ { "id": 9, "code": "R-03", "dir": "to_school", "start": "06:50",
+  "routes": [ { "id": 9, "code": "R-03", "dir": "to_school", "start": "06:50", "trip": 123,
                 "geo": [ [23.04021, 72.51033, 150], [23.05110, 72.52240, 120] ] } ],
   "roster": { "ver": 17, "cards": [ ["04A1B2C3D4E5F6", "Aarav"], ["0A1B2C3D", "Diya"] ] },
   "tap":    { "dedupeS": 5, "minRideS": 90, "photo": true, "jpegQ": 12, "frame": "VGA" },
@@ -112,15 +112,24 @@ Previa Fleet `config.v1` (`cfgVer`, report policy, broker, APN, OTA channel…) 
 (full example `config.v1.bus.json`.) `roster.cards` holds card uid (as in `TAP.d.uid`) + **first name only**, 1–15
 characters (shown on the unit's display; the unit keeps at most 15 bytes, cut on a UTF-8 boundary). Max 128 cards per
 unit, `ver` required. `routes` ≤ 16, each `geo` = stops in order as `[la, lo, radius m]` (10–2000 m, ≤ 64 stops);
-`start` is school-local `HH:MM`. `tap`: `dedupeS` 1–60, `minRideS` 0–3600, `jpegQ` 4–63, `frame` `QVGA`/`VGA`.
-`trip` (`id` + `route`, both required, ≤ 2³¹−1 like every trip/route id the unit holds) is the trip running now and is absent otherwise: the command starts a trip
-at once, the retained config lets a unit that rebooted or was offline at the start pick it up.
+`start` is school-local `HH:MM`. `routes[].id` and `routes[].trip` are ≤ 2³¹−1 like every trip/route id the unit
+holds (the publisher leaves out a route whose id is larger, and a larger `routes[].trip`; the unit refuses a config
+holding either).
+
+`routes[].trip` (optional, M4.2b) is the route's trip the unit may start itself (button, `geo`): the one running on
+the route, else today's (IST) scheduled one; absent when the route has neither (cancelled, completed, no trip
+today). The unit's own `TRIP_START` carries this id; the server still decides (docs/05 §1).
+
+`tap`: `dedupeS` 1–60, `minRideS` 0–3600, `jpegQ` 4–63, `frame` `QVGA`/`VGA`.
+
+Top-level `trip` (`id` + `route`, both required, ≤ 2³¹−1) is the trip running now and is absent otherwise: the
+command starts a trip at once, the retained config lets a unit that rebooted or was offline at the start pick it up.
 
 Publisher (M3.5, `internal/ingest/downlink.go`): ingest rebuilds every allocated/installed unit's config from the
 database every 10 s and at start. Data: `tk` = school code; `school.speedKmh` = `tenant_settings.speed_limit_kmph`,
 `tz` Asia/Kolkata; `tap.photo` = `photo_on_tap`, `minRideS` = the server's (90), `dedupeS` 5, `jpegQ` 12, `VGA`;
 `report` as the example. Installed units only: `routes` = the bus's active routes with their active stops (cut to
-16 / 64), `roster` = `vehicle_rosters.ver` + current cards of active transport students on those routes (first word of
+16 / 64) and `trip` as above (the IST day moves it, so a config changes at midnight), `roster` = `vehicle_rosters.ver` + current cards of active transport students on those routes (first word of
 the name, ≤ 15 characters; uids of other lengths left out), `trip` = the bus's started trip. `cfgVer` is
 `bus_units.cfg_ver`: it moves only when the config (without cfgVer) changes, so a restart republishes the same one.
 The config is validated before publishing; one that fails, or a roster over 128 cards, is not published (the unit

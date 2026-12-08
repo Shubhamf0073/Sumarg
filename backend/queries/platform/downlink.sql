@@ -53,6 +53,19 @@ JOIN trips t ON t.tenant_id = u.tenant_id AND t.vehicle_id = u.vehicle_id
 WHERE u.status = 'installed' AND t.status = 'started'
 ORDER BY u.id, t.started_at DESC NULLS LAST, t.id DESC;
 
+-- name: ConfigRouteTrips :many
+-- Ingest → config publisher: routes[].trip (M4.2b), the trip each installed unit may start itself on each active
+-- route of its bus: the one running on the route (dated yesterday or today IST), else today's scheduled one.
+-- Cancelled and completed trips never count.
+SELECT DISTINCT ON (r.id) r.id AS route_id, t.id
+FROM bus_units u
+JOIN routes r ON r.tenant_id = u.tenant_id AND r.vehicle_id = u.vehicle_id AND r.is_active
+JOIN trips t ON t.tenant_id = r.tenant_id AND t.route_id = r.id AND t.vehicle_id = u.vehicle_id
+            AND ((t.status = 'started' AND t.service_date + 1 >= @today::date)
+                 OR (t.status = 'scheduled' AND t.service_date = @today::date))
+WHERE u.status = 'installed'
+ORDER BY r.id, (t.status = 'started') DESC, t.service_date DESC, t.id DESC;
+
 -- name: SetUnitConfig :one
 -- Ingest → config publisher: a new config for the unit (its hash changed) takes the next cfgVer. No row = the hash is
 -- already stored (another ingest got there first: keep its ver).

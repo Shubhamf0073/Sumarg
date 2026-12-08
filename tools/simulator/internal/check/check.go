@@ -128,6 +128,12 @@ func Run(ctx context.Context, pool *pgxpool.Pool, sc *scenario.Scenario, s seed.
 				gotNotices, dupes, wantNotices)
 		}
 
+		// Stop arrivals (trip_stops, M4.2b): every stop the bus reaches once the trip runs is arrived at, on this
+		// school's trip only, in route order, departures after arrivals.
+		if err := tripStops(ctx, tx, sc, s, fail); err != nil {
+			return err
+		}
+
 		// TAP results.
 		gotTaps, err := tapResults(ctx, tx, s)
 		if err != nil {
@@ -250,6 +256,67 @@ func Live(ctx context.Context, pool *pgxpool.Pool, s seed.School, last time.Time
 		case <-time.After(2 * time.Second):
 		}
 	}
+}
+
+// tripStops checks the school's trip_stops against the route (see Run).
+func tripStops(ctx context.Context, tx pgx.Tx, sc *scenario.Scenario, s seed.School, fail func(string, ...any)) error {
+	var others int
+	if err := tx.QueryRow(ctx, `SELECT count(*) FROM trip_stops WHERE tenant_id = $1 AND trip_id <> $2`,
+		s.TenantID, s.Trip).Scan(&others); err != nil {
+		return fmt.Errorf("trip_stops: %w", err)
+	}
+	if others != 0 {
+		fail("trip_stops: %d rows on trips other than the run's", others)
+	}
+	type row struct {
+		arrived, departed *time.Time
+		skipped           bool
+	}
+	got := map[int64]row{}
+	rows, err := tx.Query(ctx, `SELECT stop_id, arrived_at, departed_at, skipped FROM trip_stops
+		WHERE tenant_id = $1 AND trip_id = $2`, s.TenantID, s.Trip)
+	if err != nil {
+		return fmt.Errorf("trip_stops: %w", err)
+	}
+	for rows.Next() {
+		var id int64
+		var r row
+		if err := rows.Scan(&id, &r.arrived, &r.departed, &r.skipped); err != nil {
+			return fmt.Errorf("trip_stops: %w", err)
+		}
+		got[id] = r
+	}
+	if err := rows.Err(); err != nil {
+		return fmt.Errorf("trip_stops: %w", err)
+	}
+	// The stops reached while the trip runs: all of them, or from the unit's own start stop on.
+	running := sc.UnitStart == nil
+	var last *time.Time
+	for _, w := range sc.Route.Path {
+		if w.Stop == "" {
+			continue
+		}
+		if !running && w.Stop == sc.UnitStart.Stop {
+			running = true
+		}
+		if !running {
+			continue
+		}
+		r, ok := got[s.Stops[w.Stop]]
+		switch {
+		case !ok || r.arrived == nil:
+			fail("trip_stops: no arrival at %s", w.Stop)
+			continue
+		case r.skipped:
+			fail("trip_stops: %s arrived and skipped", w.Stop)
+		case r.departed != nil && r.departed.Before(*r.arrived):
+			fail("trip_stops: %s departed %v before it arrived %v", w.Stop, r.departed, r.arrived)
+		case last != nil && r.arrived.Before(*last):
+			fail("trip_stops: %s arrived %v before the stop before it (%v)", w.Stop, r.arrived, last)
+		}
+		last = r.arrived
+	}
+	return nil
 }
 
 func deref(p *int64) any {

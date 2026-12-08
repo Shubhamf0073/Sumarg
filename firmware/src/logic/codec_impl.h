@@ -16,6 +16,49 @@ bool opt_int(ArduinoJson::JsonVariantConst v, long lo, long hi, T& out) {
     return true;
 }
 
+// "HH:MM" (00:00–23:59) as minutes after midnight, or -1.
+inline int hhmm_minutes(const char* s) {
+    if (s == nullptr || std::strlen(s) != 5 || s[2] != ':') return -1;
+    for (int i : {0, 1, 3, 4})
+        if (s[i] < '0' || s[i] > '9') return -1;
+    int h = (s[0] - '0') * 10 + (s[1] - '0');
+    int m = (s[3] - '0') * 10 + (s[4] - '0');
+    if (h > 23 || m > 59) return -1;
+    return h * 60 + m;
+}
+
+// One config.routes[] entry into r (docs/13 §6). false = outside the schema.
+inline bool decode_route(ArduinoJson::JsonObjectConst o, RouteGeo& r) {
+    using namespace ArduinoJson;
+    if (o.isNull() || o["id"].isNull() || !opt_int(o["id"], 1, kMaxId, r.id)) return false;
+    r.trip = 0;
+    if (!opt_int(o["trip"], 1, kMaxId, r.trip)) return false;
+    r.start_min = -1;
+    JsonVariantConst start = o["start"];
+    if (!start.isNull()) {
+        int m = hhmm_minutes(start.as<const char*>());
+        if (m < 0) return false;
+        r.start_min = static_cast<std::int16_t>(m);
+    }
+    r.stop_count = 0;
+    JsonVariantConst geo = o["geo"];
+    if (geo.isNull()) return true;
+    JsonArrayConst stops = geo;
+    if (stops.isNull() || stops.size() > kMaxRouteStops) return false;
+    for (JsonVariantConst g : stops) {
+        JsonArrayConst p = g;
+        if (p.isNull() || p.size() < 3 || !p[0].is<double>() || !p[1].is<double>()) return false;
+        double la = p[0].as<double>(), lo = p[1].as<double>();
+        if (!(la >= -90 && la <= 90) || !(lo >= -180 && lo <= 180)) return false;
+        RouteStop& st = r.stops[r.stop_count];
+        if (p[2].isNull() || !opt_int(p[2], 10, 2000, st.radius_m)) return false;
+        st.la = static_cast<float>(la);
+        st.lo = static_cast<float>(lo);
+        ++r.stop_count;
+    }
+    return true;
+}
+
 }  // namespace detail
 
 template <std::size_t N>
@@ -29,6 +72,10 @@ ConfigError decode_config(const char* json, std::size_t len, Arena& arena, UnitC
     filter["tap"] = true;
     filter["trip"] = true;
     filter["school"]["speedKmh"] = true;
+    filter["routes"][0]["id"] = true;
+    filter["routes"][0]["trip"] = true;
+    filter["routes"][0]["start"] = true;
+    filter["routes"][0]["geo"] = true;
     if (filter.overflowed()) return ConfigError::Json;
 
     JsonDocument doc(&arena);
@@ -46,6 +93,7 @@ ConfigError decode_config(const char* json, std::size_t len, Arena& arena, UnitC
     out.speed_kmh = -1;
     out.trip_id = 0;
     out.trip_route = 0;
+    out.route_count = 0;
     out.cfg_ver = static_cast<std::uint32_t>(root["cfgVer"].as<long>());
 
     JsonVariantConst roster = root["roster"];
@@ -91,9 +139,18 @@ ConfigError decode_config(const char* json, std::size_t len, Arena& arena, UnitC
 
     if (!detail::opt_int(root["school"]["speedKmh"], 0, 200, out.speed_kmh)) return ConfigError::BadValue;
 
+    JsonVariantConst routes = root["routes"];
+    if (!routes.isNull()) {
+        JsonArrayConst list = routes;
+        if (list.isNull() || list.size() > kMaxRoutes) return ConfigError::BadValue;
+        for (JsonVariantConst r : list) {
+            if (!detail::decode_route(r.as<JsonObjectConst>(), out.routes[out.route_count])) return ConfigError::BadValue;
+            ++out.route_count;
+        }
+    }
+
     JsonVariantConst trip = root["trip"];
     if (!trip.isNull()) {
-        constexpr long kMaxId = 0x7fffffffL;
         if (trip["id"].isNull() || trip["route"].isNull() ||
             !detail::opt_int(trip["id"], 1, kMaxId, out.trip_id) ||
             !detail::opt_int(trip["route"], 1, kMaxId, out.trip_route))

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"regexp"
 	"strings"
 	"unicode/utf8"
@@ -57,6 +58,7 @@ type ConfigRouteInput struct {
 	Code  string
 	Dir   string
 	Start string // HH:MM
+	Trip  int64  // routes[].trip: the route's trip the unit may start itself; 0 = none
 	Stops [][3]float64
 }
 
@@ -86,10 +88,18 @@ func buildConfig(in UnitConfigInput) (builtConfig, error) {
 			Frame: tapFrame}}
 	b := builtConfig{}
 	if in.VehicleID != nil {
-		for i, r := range in.Routes {
-			if i == maxConfigRoute {
-				b.skipped += len(in.Routes) - i
-				break
+		for _, r := range in.Routes {
+			if len(cfg.Routes) == maxConfigRoute {
+				b.skipped++
+				continue
+			}
+			if r.ID > math.MaxInt32 { // the unit holds ids as int32 and would refuse the whole config (docs/13 §6)
+				b.skipped++
+				continue
+			}
+			if r.Trip > math.MaxInt32 {
+				b.skipped++
+				r.Trip = 0
 			}
 			geo := r.Stops
 			if len(geo) > maxRouteStops {
@@ -97,7 +107,7 @@ func buildConfig(in UnitConfigInput) (builtConfig, error) {
 				geo = geo[:maxRouteStops]
 			}
 			cfg.Routes = append(cfg.Routes, protocol.ConfigRoute{ID: r.ID, Code: r.Code, Dir: r.Dir, Start: r.Start,
-				Geo: geo})
+				Trip: r.Trip, Geo: geo})
 		}
 		roster := &protocol.ConfigRoster{Ver: in.RosterVer, Cards: [][2]string{}}
 		seen := map[string]bool{}

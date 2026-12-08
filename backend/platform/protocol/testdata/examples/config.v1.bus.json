@@ -3,7 +3,7 @@
   "speed": { "buzzerKmh": 40 },
   "fw": { "channel": "stable" },
   "school": { "tz": "Asia/Kolkata", "speedKmh": 40 },
-  "routes": [ { "id": 9, "code": "R-03", "dir": "to_school", "start": "06:50",
+  "routes": [ { "id": 9, "code": "R-03", "dir": "to_school", "start": "06:50", "trip": 123,
                 "geo": [ [23.04021, 72.51033, 150], [23.05110, 72.52240, 120] ] } ],
   "roster": { "ver": 17, "cards": [ ["04A1B2C3D4E5F6", "Aarav"], ["0A1B2C3D", "Diya"] ] },
   "tap": { "dedupeS": 5, "minRideS": 90, "photo": true, "jpegQ": 12, "frame": "VGA" },

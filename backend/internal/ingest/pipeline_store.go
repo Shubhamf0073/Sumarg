@@ -30,7 +30,7 @@ type DBPipeline struct {
 const pgNoPartition = "23514"
 
 func (s DBPipeline) StoreFixes(ctx context.Context, u Unit, tripID *int64, fixes []Fix, mustStoreAfter time.Time,
-	notice *live.Notice) (FixResult, error) {
+	notice *live.Notice, visits []StopVisit) (FixResult, error) {
 	var res FixResult
 	err := s.DB(ctx, func(tx pgx.Tx) error {
 		res = FixResult{}
@@ -67,6 +67,15 @@ func (s DBPipeline) StoreFixes(ctx context.Context, u Unit, tripID *int64, fixes
 		if !row.Found || !sameTrip(row.VehicleID, u.VehicleID) {
 			res.Moved = true
 			return nil
+		}
+		if len(visits) > 0 && tripID != nil && u.VehicleID != nil {
+			b, err := json.Marshal(visits)
+			if err != nil {
+				return err
+			}
+			if _, err := platformq.New(tx).UpsertTripStops(ctx, b, u.TenantID, *tripID, *u.VehicleID); err != nil {
+				return fmt.Errorf("trip stops: %w", err)
+			}
 		}
 		if notice != nil && (row.InstalledAt == nil || notice.At < row.InstalledAt.Unix()) {
 			return nil // the newest fix predates the unit's install on this bus: stored without bus, not live
@@ -117,6 +126,38 @@ func notify(ctx context.Context, tx pgx.Tx, n *live.Notice) error {
 		return err
 	}
 	return platformq.New(tx).NotifyLive(ctx, string(b))
+}
+
+func (s DBPipeline) TripStops(ctx context.Context, tenantID, vehicleID, tripID int64) (TripStopsState, error) {
+	var out TripStopsState
+	err := s.DB(ctx, func(tx pgx.Tx) error {
+		rows, err := platformq.New(tx).TripStopsForDetect(ctx, tenantID, tripID, vehicleID)
+		if err != nil {
+			return err
+		}
+		out = TripStopsState{}
+		for _, r := range rows {
+			if r.StartedAt == nil {
+				continue
+			}
+			out.Found, out.StartedAt = true, *r.StartedAt
+			out.Stops = append(out.Stops, StopGeo{ID: r.ID, Lat: r.Lat, Lon: r.Lon, RadiusM: float64(r.RadiusM)})
+			out.Arrived = append(out.Arrived, timeOrZero(r.ArrivedAt))
+			out.Departed = append(out.Departed, timeOrZero(r.DepartedAt))
+		}
+		return nil
+	})
+	if err != nil {
+		return TripStopsState{}, fmt.Errorf("trip stops: %w", err)
+	}
+	return out, nil
+}
+
+func timeOrZero(t *time.Time) time.Time {
+	if t == nil {
+		return time.Time{}
+	}
+	return *t
 }
 
 func (s DBPipeline) StartedTrip(ctx context.Context, tenantID, vehicleID int64, since time.Time) (*int64, error) {

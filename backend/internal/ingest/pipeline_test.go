@@ -35,6 +35,9 @@ type fakePipeStore struct {
 	seen        [][]UnitSeen
 	tripLookups int
 	trip        *int64
+	tripStops   *TripStopsState // TripStops answer (nil = no trip found)
+	stopLoads   int
+	visits      []StopVisit // StoreFixes visits, every call
 	noPartition int
 	failStore   bool
 	failFlush   bool
@@ -43,6 +46,7 @@ type fakePipeStore struct {
 	failPhoto   bool
 	failMark    bool
 	keepRaw     bool // StoreEvents: a TAP/SOS from before the allocation
+	tripsBy     int  // StoreEvents: trips the unit started (TripsStarted)
 	events      []eventCall
 	photos      []photoCall
 	replay      []ReplayRow
@@ -66,7 +70,7 @@ func (f *fakePipeStore) note(n *live.Notice) {
 }
 
 func (f *fakePipeStore) StoreFixes(_ context.Context, u Unit, trip *int64, fixes []Fix, mustStoreAfter time.Time,
-	n *live.Notice) (FixResult, error) {
+	n *live.Notice, visits []StopVisit) (FixResult, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.mustStoreAfter = mustStoreAfter
@@ -77,11 +81,22 @@ func (f *fakePipeStore) StoreFixes(_ context.Context, u Unit, trip *int64, fixes
 		return FixResult{}, ErrNoPartition
 	}
 	f.fixes = append(f.fixes, fixCall{u, trip, fixes, n})
+	f.visits = append(f.visits, visits...)
 	if f.moved {
 		return FixResult{NoPartition: f.noPartition, Moved: true}, nil
 	}
 	f.note(n)
 	return FixResult{NoPartition: f.noPartition, Notified: n != nil}, nil
+}
+
+func (f *fakePipeStore) TripStops(_ context.Context, _, _, trip int64) (TripStopsState, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.stopLoads++
+	if f.tripStops == nil {
+		return TripStopsState{}, nil
+	}
+	return *f.tripStops, nil
 }
 
 func (f *fakePipeStore) StartedTrip(context.Context, int64, int64, time.Time) (*int64, error) {
@@ -143,7 +158,7 @@ func (f *fakePipeStore) StoreEvents(_ context.Context, u Unit, evs []Event, rece
 		return EventResult{}, errors.New("db down")
 	}
 	f.events = append(f.events, eventCall{u, evs, received})
-	return EventResult{Stored: len(evs), KeepRaw: f.keepRaw}, nil
+	return EventResult{Stored: len(evs), KeepRaw: f.keepRaw, TripsStarted: f.tripsBy}, nil
 }
 
 func (f *fakePipeStore) StorePhoto(_ context.Context, u Unit, seq uint64, _ []byte, received time.Time) (PhotoResult,
@@ -948,5 +963,104 @@ func TestPipelineAck(t *testing.T) {
 	}
 	if len(st.rejects) != 1 || st.rejects[0].Channel != ChanAck {
 		t.Errorf("rejects %+v", st.rejects)
+	}
+}
+
+// Stop detection (M4.2b): the running trip's stops are loaded once, a stop's arrival/departure go with the fixes in
+// one StoreFixes call, and a batch that fails to store doesn't move the detector on (its resend finds the arrival
+// again).
+func TestStopVisitsGoWithTheFixes(t *testing.T) {
+	p, st, clk := newPipe(t)
+	ctx := context.Background()
+	st.trip = ptr(55)
+	st.tripStops = &TripStopsState{Found: true, StartedAt: t0.Add(-time.Hour),
+		Stops: []StopGeo{{ID: 70, Lat: 23.04, Lon: 72.51, RadiusM: 60}}}
+	at := clk.Now()
+	b := telemetryJSON(busUnit.UID, []rec{{s: 1, at: at, la: 23.04}}, "")
+	st.failStore = true
+	if err := p.Handle(ctx, tele(busUnit, b, at)); err == nil {
+		t.Fatal("store failure acknowledged")
+	}
+	st.failStore = false
+	if err := p.Handle(ctx, tele(busUnit, b, at)); err != nil {
+		t.Fatal(err)
+	}
+	if len(st.visits) != 1 || st.visits[0].StopID != 70 || st.visits[0].ArrivedAt == nil ||
+		!st.visits[0].ArrivedAt.Equal(at) || st.visits[0].DepartedAt != nil {
+		t.Fatalf("visits after resend %+v", st.visits)
+	}
+	clk.Advance(10 * time.Second)
+	b = telemetryJSON(busUnit.UID, []rec{{s: 2, at: clk.Now(), la: 23.042}}, "") // ~220 m north: gone
+	if err := p.Handle(ctx, tele(busUnit, b, clk.Now())); err != nil {
+		t.Fatal(err)
+	}
+	if len(st.visits) != 2 || st.visits[1].DepartedAt == nil || st.visits[1].ArrivedAt != nil {
+		t.Fatalf("visits %+v", st.visits)
+	}
+	if st.stopLoads != 1 {
+		t.Fatalf("stop loads %d", st.stopLoads)
+	}
+	// A unit with no running trip detects nothing.
+	st.trip = nil
+	clk.Advance(tripCacheFor)
+	b = telemetryJSON(busUnit.UID, []rec{{s: 3, at: clk.Now(), la: 23.04}}, "")
+	if err := p.Handle(ctx, tele(busUnit, b, clk.Now())); err != nil {
+		t.Fatal(err)
+	}
+	if len(st.visits) != 2 || st.stopLoads != 1 {
+		t.Fatalf("no trip: visits %+v loads %d", st.visits, st.stopLoads)
+	}
+}
+
+// A batch whose TRIP_START the server took drops the bus's cached trip: the next batch's fixes take the trip at once.
+func TestUnitTripStartRefreshesTheTrip(t *testing.T) {
+	p, st, clk := newPipe(t)
+	ctx := context.Background()
+	b := telemetryJSON(busUnit.UID, []rec{{s: 1, at: clk.Now(), la: 23.1}}, "")
+	if err := p.Handle(ctx, tele(busUnit, b, clk.Now())); err != nil {
+		t.Fatal(err)
+	}
+	st.trip, st.tripsBy = ptr(88), 1
+	clk.Advance(time.Second)
+	ev := fmt.Sprintf(`,"evs":[{"s":3,"t":%d,"k":"TRIP_START","d":{"trip":88,"by":"btn"}}]`, clk.Now().Unix())
+	b = telemetryJSON(busUnit.UID, []rec{{s: 2, at: clk.Now(), la: 23.1}}, ev)
+	if err := p.Handle(ctx, tele(busUnit, b, clk.Now())); err != nil {
+		t.Fatal(err)
+	}
+	st.tripsBy = 0
+	clk.Advance(time.Second) // well within tripCacheFor
+	b = telemetryJSON(busUnit.UID, []rec{{s: 4, at: clk.Now(), la: 23.1}}, "")
+	if err := p.Handle(ctx, tele(busUnit, b, clk.Now())); err != nil {
+		t.Fatal(err)
+	}
+	if st.tripLookups != 2 || st.fixes[2].trip == nil || *st.fixes[2].trip != 88 {
+		t.Fatalf("lookups %d, last call trip %v", st.tripLookups, st.fixes[2].trip)
+	}
+}
+
+// A running trip whose stops aren't found (not visible yet, or ended) isn't cached as stop-less: the next batch looks
+// again.
+func TestStopsLookedUpAgainWhenMissing(t *testing.T) {
+	p, st, clk := newPipe(t)
+	ctx := context.Background()
+	st.trip = ptr(56)
+	for i := 0; i < 2; i++ {
+		b := telemetryJSON(busUnit.UID, []rec{{s: int64(i + 1), at: clk.Now(), la: 23.04}}, "")
+		if err := p.Handle(ctx, tele(busUnit, b, clk.Now())); err != nil {
+			t.Fatal(err)
+		}
+		clk.Advance(10 * time.Second)
+	}
+	if st.stopLoads != 2 || len(st.visits) != 0 {
+		t.Fatalf("loads %d visits %+v", st.stopLoads, st.visits)
+	}
+	st.tripStops = &TripStopsState{Found: true, StartedAt: t0.Add(-time.Hour),
+		Stops: []StopGeo{{ID: 70, Lat: 23.04, Lon: 72.51, RadiusM: 60}}}
+	b := telemetryJSON(busUnit.UID, []rec{{s: 3, at: clk.Now(), la: 23.04}}, "")
+	if err := p.Handle(ctx, tele(busUnit, b, clk.Now())); err != nil {
+		t.Fatal(err)
+	}
+	if st.stopLoads != 3 || len(st.visits) != 1 || st.visits[0].StopID != 70 {
+		t.Fatalf("loads %d visits %+v", st.stopLoads, st.visits)
 	}
 }

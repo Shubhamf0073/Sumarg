@@ -49,11 +49,13 @@ type Config struct {
 	Trip      int64 // 0 = no trip running
 	StartTrip int64 // the trip the unit starts itself at the scenario's unit_start (Trip is 0 until then)
 	Route     int64
-	Roster    map[string]string // card uid → first name
-	RosterVer int64
-	DedupeS   int
-	MinRideS  int
-	Photo     bool
+	// RouteTrips is config.routes[].trip by route id: the trip the unit may start itself on each route (M4.2b).
+	RouteTrips map[int64]int64
+	Roster     map[string]string // card uid → first name
+	RosterVer  int64
+	DedupeS    int
+	MinRideS   int
+	Photo      bool
 }
 
 // Defaults the firmware uses when config.tap leaves a value out (docs/14 §5).
@@ -68,6 +70,14 @@ func ConfigFrom(c protocol.Config) Config {
 		MinRideS: defaultMinRideS, Photo: true}
 	if c.Trip != nil {
 		out.Trip, out.Route = c.Trip.ID, c.Trip.Route
+	}
+	for _, r := range c.Routes {
+		if r.Trip != 0 {
+			if out.RouteTrips == nil {
+				out.RouteTrips = map[int64]int64{}
+			}
+			out.RouteTrips[r.ID] = r.Trip
+		}
 	}
 	if c.Roster != nil {
 		out.RosterVer = c.Roster.Ver

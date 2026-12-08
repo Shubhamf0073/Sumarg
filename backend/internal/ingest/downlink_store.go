@@ -18,7 +18,7 @@ import (
 // per-unit queries), one write per changed config.
 type DBDownlink struct{ DB InPlatform }
 
-func (s DBDownlink) LoadConfigs(ctx context.Context) ([]UnitConfigInput, error) {
+func (s DBDownlink) LoadConfigs(ctx context.Context, now time.Time) ([]UnitConfigInput, error) {
 	var out []UnitConfigInput
 	err := s.DB(ctx, func(tx pgx.Tx) error {
 		q := platformq.New(tx)
@@ -42,6 +42,14 @@ func (s DBDownlink) LoadConfigs(ctx context.Context) ([]UnitConfigInput, error) 
 		if err != nil {
 			return err
 		}
+		routeTrips, err := q.ConfigRouteTrips(ctx, pgtype.Date{Time: serviceDate(now), Valid: true})
+		if err != nil {
+			return err
+		}
+		routeTrip := make(map[int64]int64, len(routeTrips))
+		for _, t := range routeTrips {
+			routeTrip[t.RouteID] = t.ID
+		}
 		geo := map[int64][][3]float64{}
 		for _, st := range stops {
 			geo[st.RouteID] = append(geo[st.RouteID], [3]float64{st.Lat, st.Lon, float64(st.RadiusM)})
@@ -49,7 +57,7 @@ func (s DBDownlink) LoadConfigs(ctx context.Context) ([]UnitConfigInput, error) 
 		byUnitRoutes := map[int64][]ConfigRouteInput{}
 		for _, r := range routes {
 			byUnitRoutes[r.UnitID] = append(byUnitRoutes[r.UnitID], ConfigRouteInput{ID: r.ID, Code: r.Code,
-				Dir: r.Direction, Start: hhmm(r.PlannedStart), Stops: geo[r.ID]})
+				Dir: r.Direction, Start: hhmm(r.PlannedStart), Trip: routeTrip[r.ID], Stops: geo[r.ID]})
 		}
 		byUnitCards := map[int64][]RosterCard{}
 		for _, c := range cards {
