@@ -162,6 +162,17 @@ func TestDriverTripActions(t *testing.T) {
 	wantCode(t, "second override", e.do(t, schoolCall(oa, http.MethodPost, overridePath,
 		map[string]any{"version": ver + 1, "reason": "again"})), http.StatusConflict, "inspection_not_failed")
 
+	// A new failing inspection after the override ends it and reopens the alert: the school decides again.
+	wantCode(t, "fails again after the override",
+		e.do(t, crewPost(tok, install, crewTripPath(ca.t1, "inspection"), inspectionBody("lights"))), http.StatusOK, "")
+	wantCode(t, "start after a new failure", start(ca.t1, nil), http.StatusConflict, "inspection_failed")
+	if n := e.count(t, alerts+` AND status = 'open' AND details->'failed' = '["lights"]'`, a.id, ca.t1); n != 1 {
+		t.Fatalf("reopened inspection_failed alerts = %d, want 1", n)
+	}
+	e.q(t, `SELECT version FROM trips WHERE id = $1`, &ver, ca.t1)
+	wantCode(t, "override again", e.do(t, schoolCall(oa, http.MethodPost, overridePath,
+		map[string]any{"version": ver, "reason": "spare lamp fitted"})), http.StatusOK, "")
+
 	// Start, twice (a retry answers the same); tomorrow's trip can't start.
 	r = start(ca.t1, nil)
 	wantCode(t, "start", r, http.StatusOK, "")

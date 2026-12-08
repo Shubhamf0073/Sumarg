@@ -166,10 +166,17 @@ SELECT t.tenant_id, 'inspection_failed', 'high', t.vehicle_id, t.id, now(), $1::
        'inspection:' || t.id
 FROM trips t
 WHERE t.id = $2::bigint
-ON CONFLICT (tenant_id, source_key) DO NOTHING
+ON CONFLICT (tenant_id, source_key) DO UPDATE
+SET details = EXCLUDED.details,
+    at = CASE WHEN alerts.status = 'resolved' THEN EXCLUDED.at ELSE alerts.at END,
+    status = CASE WHEN alerts.status = 'resolved' THEN 'open' ELSE alerts.status END,
+    acknowledged_by = CASE WHEN alerts.status = 'resolved' THEN NULL ELSE alerts.acknowledged_by END,
+    acknowledged_at = CASE WHEN alerts.status = 'resolved' THEN NULL ELSE alerts.acknowledged_at END,
+    resolved_by = NULL, resolved_at = NULL, resolution = NULL
 `
 
-// Inspection failed: one inspection_failed alert per trip (source_key "inspection:<trip id>"), for the staff.
+// Inspection failed: the trip's inspection_failed alert (source_key "inspection:<trip id>"), for the staff. Still
+// open → only its failed checks follow the latest; resolved (a passing re-check or an override) → open again.
 func (q *Queries) RaiseInspectionAlert(ctx context.Context, details []byte, tripID int64) error {
 	_, err := q.db.Exec(ctx, raiseInspectionAlert, details, tripID)
 	return err
@@ -233,11 +240,13 @@ func (q *Queries) SaveInspection(ctx context.Context, items []byte, passed bool,
 }
 
 const setTripInspection = `-- name: SetTripInspection :exec
-UPDATE trips SET inspection_ok = $1::boolean, version = version + 1
+UPDATE trips SET inspection_ok = $1::boolean, inspection_override_by = NULL, inspection_override_at = NULL,
+                 inspection_override_reason = NULL, version = version + 1
 WHERE id = $2::bigint AND status = 'scheduled'
 `
 
-// Inspection: the trip's gate follows the latest checklist.
+// Inspection: the trip's gate follows the latest checklist, and any new checklist ends the school's override (it
+// allowed the failure it saw; a new failure needs a new decision — the audit log keeps the old one).
 func (q *Queries) SetTripInspection(ctx context.Context, passed bool, iD int64) error {
 	_, err := q.db.Exec(ctx, setTripInspection, passed, iD)
 	return err

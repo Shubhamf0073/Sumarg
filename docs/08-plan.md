@@ -304,8 +304,7 @@ and its host tests, Expo app config.
     simulator cover it); a re-checked tap is decided only against boardings before it (as M3.4's replay); `/crew/today`
     (the driver's trip list) is still M5.2; startup logs a harmless `ensure position partitions` race (worker and
     ingest both create the day ahead — pre-existing). Review: no test races two starts on one bus (the advisory lock
-    serialises them) nor replays a stale unit TRIP_START after the bus's newer trip (handled: ignored); after the
-    school's override a later failing re-inspection raises no new alert (one `inspection_failed` per trip); a unit's
+    serialises them) nor replays a stale unit TRIP_START after the bus's newer trip (handled: ignored); a unit's
     own start that ends the bus's previous trip still gets that trip's TRIP_END (the unit ignores it, docs/13 §5)
 - [ ] M4.2b trip_stops arrival/departure, learned offsets, ETA (`next_stop`, `eta_my_stop`), firmware reads `routes[].geo` **[review]**
 - [ ] M4.3 Alerts engine: overspeed, deviation, late start, delay, offline, power cut, tamper, not dropped **[review]**

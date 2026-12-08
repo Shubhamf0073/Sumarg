@@ -23,9 +23,10 @@
   unit (`geo` rule, docs/14 §4). End: driver app, unit, or auto (docs/14 §4). Times are stored in UTC, shown in IST.
   Rules (M4.2a, human decisions 2026-12-08):
   - Only the trip's **driver** inspects, starts and ends it in the app (the attendant can't). Inspection: seven
-    checks ok/fail on today's scheduled trip; the latest counts; a failure raises one `inspection_failed` alert per
-    trip (a passing re-check resolves it). The app start needs a passed inspection or the school's override
-    (`transport`, with a reason; resolves the alert). The **unit's** `TRIP_START` is never gated: the bus is
+    checks ok/fail on today's scheduled trip; the latest counts; a failure raises the trip's `inspection_failed`
+    alert (a passing re-check resolves it). The app start needs a passed inspection or the school's override
+    (`transport`, with a reason; resolves the alert). Any new inspection ends the override, and a new failure
+    reopens the alert: the school decides again (human decision 2026-12-08, after the security review). The **unit's** `TRIP_START` is never gated: the bus is
     already moving with children on it.
   - A bus runs **one trip at a time** (`trips_one_running`). An app start while another trip runs on the bus asks
     the driver first (409 `trip_running`); once confirmed, the running trip is completed (`ended_by auto`). A unit

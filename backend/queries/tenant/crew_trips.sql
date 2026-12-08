@@ -66,18 +66,27 @@ SET crew_id = EXCLUDED.crew_id, items = EXCLUDED.items, passed = EXCLUDED.passed
     at = EXCLUDED.at;
 
 -- name: SetTripInspection :exec
--- Inspection: the trip's gate follows the latest checklist.
-UPDATE trips SET inspection_ok = @passed::boolean, version = version + 1
+-- Inspection: the trip's gate follows the latest checklist, and any new checklist ends the school's override (it
+-- allowed the failure it saw; a new failure needs a new decision — the audit log keeps the old one).
+UPDATE trips SET inspection_ok = @passed::boolean, inspection_override_by = NULL, inspection_override_at = NULL,
+                 inspection_override_reason = NULL, version = version + 1
 WHERE id = @id::bigint AND status = 'scheduled';
 
 -- name: RaiseInspectionAlert :exec
--- Inspection failed: one inspection_failed alert per trip (source_key "inspection:<trip id>"), for the staff.
+-- Inspection failed: the trip's inspection_failed alert (source_key "inspection:<trip id>"), for the staff. Still
+-- open → only its failed checks follow the latest; resolved (a passing re-check or an override) → open again.
 INSERT INTO alerts (tenant_id, kind, severity, vehicle_id, trip_id, at, details, source, source_key)
 SELECT t.tenant_id, 'inspection_failed', 'high', t.vehicle_id, t.id, now(), @details::jsonb, 'driver_app',
        'inspection:' || t.id
 FROM trips t
 WHERE t.id = @trip_id::bigint
-ON CONFLICT (tenant_id, source_key) DO NOTHING;
+ON CONFLICT (tenant_id, source_key) DO UPDATE
+SET details = EXCLUDED.details,
+    at = CASE WHEN alerts.status = 'resolved' THEN EXCLUDED.at ELSE alerts.at END,
+    status = CASE WHEN alerts.status = 'resolved' THEN 'open' ELSE alerts.status END,
+    acknowledged_by = CASE WHEN alerts.status = 'resolved' THEN NULL ELSE alerts.acknowledged_by END,
+    acknowledged_at = CASE WHEN alerts.status = 'resolved' THEN NULL ELSE alerts.acknowledged_at END,
+    resolved_by = NULL, resolved_at = NULL, resolution = NULL;
 
 -- name: ResolveInspectionAlert :execrows
 -- A passing re-check or the staff override: the trip's inspection_failed alert is resolved.
