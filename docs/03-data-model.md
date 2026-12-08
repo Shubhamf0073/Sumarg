@@ -43,8 +43,9 @@ At 30 schools: positions ≈ 1.35 M rows/day (~40 M kept), photos ≈ 3 GB/day (
 disk driver; keep an eye on the shared disk (docs/06 §7, docs/10 §6).
 
 ## 4. Derived values
-- `vehicle_live`: written by ingest ≤ every 30 s; the API serves live data from memory (fed by `NOTIFY sf_live`,
-  payload `internal/shared/live.Notice`).
+- `vehicle_live`: written by ingest ≤ every 30 s; the API serves live data from memory (`internal/shared/live.Map`,
+  fed by `NOTIFY sf_live`, payload `live.Notice`), each school warmed from `vehicle_live` by its first live request
+  after the api's LISTEN (re)starts (sf_app, RLS).
 - `unit_rejects` (platform-only): unit messages ingest refused (schema, wrong `did`, oversized status), kept raw so a
   fixed parser can replay them — a refused batch may hold taps or SOS (invariant 5). ≤ 60 per unit per hour; beyond
   that the PUBACK is withheld and they stay in the unit's journal. Also, until M3.4, valid batches holding

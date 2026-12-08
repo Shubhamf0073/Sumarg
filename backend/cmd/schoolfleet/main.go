@@ -21,6 +21,7 @@ import (
 	"github.com/Shubhamf0073/previa-school-fleet/backend/internal/admin/adminauth"
 	"github.com/Shubhamf0073/previa-school-fleet/backend/internal/config"
 	"github.com/Shubhamf0073/previa-school-fleet/backend/internal/ingest"
+	"github.com/Shubhamf0073/previa-school-fleet/backend/internal/shared/live"
 	"github.com/Shubhamf0073/previa-school-fleet/backend/internal/shared/otp"
 	"github.com/Shubhamf0073/previa-school-fleet/backend/internal/tenant/auth"
 	"github.com/Shubhamf0073/previa-school-fleet/backend/internal/tenant/routes"
@@ -128,9 +129,15 @@ func setup(ctx context.Context, cfg config.Config, log *slog.Logger) (*app.Runti
 		rt.Router = c // never a typed nil in the interface
 	}
 	// The ingest pipeline (M3.2): built here, used only in ingest/all mode (api and worker never call it).
+	// The api's live map (M4.1): fed by NOTIFY sf_live on one sf_app connection (LISTEN reads no table), each school
+	// warmed from vehicle_live by its first live request under RLS (internal/shared/live).
+	liveMap := live.NewMap()
 	pipeline := ingest.NewPipeline(ingest.DBPipeline{DB: inPlatform, FilesDir: cfg.FilesDir}, clock.System{}, log)
 	return &app.Runtime{
-		Routes: func(r chi.Router) { mountAPI(r, deps, admin, rt) },
+		Routes: func(r chi.Router) { mountAPI(r, deps, admin, rt, liveMap) },
+		API: []func(context.Context) error{
+			func(ctx context.Context) error { return listenLive(ctx, deps.DB, liveMap, log) },
+		},
 		Workers: []func(context.Context) error{
 			worker.OTPSender{DB: inPlatform, Keys: keys, SMS: sms, Log: log}.Run,
 			worker.TripPlanner{DB: inPlatform, Log: log, Clock: clock.System{}}.Run,
@@ -194,4 +201,22 @@ func runBroker(ctx context.Context, cfg config.Config, units ingest.UnitStore, s
 		return err
 	}
 	return b.Run(ctx)
+}
+
+// listenLive keeps the api's live map from NOTIFY sf_live until ctx ends. A (re)established LISTEN makes every
+// school warm itself again (notices may have been missed); an unreadable payload is logged and skipped.
+func listenLive(ctx context.Context, tenants db.Tenants, m *live.Map, log *slog.Logger) error {
+	return tenants.Listen(ctx, db.Listener{
+		Channel:  live.Channel,
+		OnListen: m.Reset,
+		OnNotify: func(payload string) {
+			n, err := live.Decode(payload)
+			if err != nil {
+				log.WarnContext(ctx, "live: bad notice skipped", slog.Any("error", err))
+				return
+			}
+			m.Apply(n)
+		},
+		Log: log,
+	})
 }

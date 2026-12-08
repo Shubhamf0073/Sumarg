@@ -74,3 +74,6 @@ func samePositions(stored []maps.Point, sent []maps.Point) bool {
 	}
 	return true
 }
+
+// BrowserKey is the referrer-restricted Maps browser key for pages that draw a map (empty = not configured).
+func BrowserKey(ctx context.Context) string { return depsFrom(ctx).BrowserKey }

@@ -1,0 +1,178 @@
+package live
+
+import (
+	"context"
+	"errors"
+	"net/http"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+
+	"github.com/Shubhamf0073/previa-school-fleet/backend/internal/shared/live"
+	"github.com/Shubhamf0073/previa-school-fleet/backend/internal/store/tenantq"
+	"github.com/Shubhamf0073/previa-school-fleet/backend/internal/tenant/auth"
+	"github.com/Shubhamf0073/previa-school-fleet/backend/internal/tenant/perms"
+	"github.com/Shubhamf0073/previa-school-fleet/backend/internal/tenant/routes"
+	"github.com/Shubhamf0073/previa-school-fleet/backend/platform/db"
+	"github.com/Shubhamf0073/previa-school-fleet/backend/platform/httpx"
+)
+
+var (
+	errRouteNotFound = httpx.NewError(http.StatusNotFound, "not_found", "No such route.")
+	errTripNotFound  = httpx.NewError(http.StatusNotFound, "not_found", "No such trip.")
+	errNoTrip        = httpx.NewError(http.StatusConflict, "no_trip", "The bus isn't on this trip right now.")
+	errNoTx          = errors.New("live: no request transaction")
+)
+
+type mapKey struct{}
+
+// Provide makes the api's live map available to the live services (mounted next to auth.Provide). Not mounted (or
+// nil) = an empty map: every bus shows no position.
+func Provide(m *live.Map) func(http.Handler) http.Handler {
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), mapKey{}, m)))
+		})
+	}
+}
+
+func mapFrom(ctx context.Context) *live.Map {
+	m, _ := ctx.Value(mapKey{}).(*live.Map)
+	return m
+}
+
+// start checks the permission, takes the request transaction and makes sure the school is warm in the map.
+func start(ctx context.Context, perm string) (*auth.Principal, *tenantq.Queries, *live.Map, error) {
+	p, err := auth.Require(ctx, perm)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	tx, ok := db.TxFrom(ctx)
+	if !ok {
+		return nil, nil, nil, errNoTx
+	}
+	q := tenantq.New(tx)
+	m := mapFrom(ctx)
+	if err := warm(ctx, q, m, p.TenantID); err != nil {
+		return nil, nil, nil, err
+	}
+	return p, q, m, nil
+}
+
+// warm loads the school's vehicle_live rows into m once per LISTEN connection (live.Map explains the order).
+func warm(ctx context.Context, q *tenantq.Queries, m *live.Map, tenant int64) error {
+	done, gen := m.Warmed(tenant)
+	if done {
+		return nil
+	}
+	rows, err := q.LiveRows(ctx)
+	if err != nil {
+		return err
+	}
+	ns := make([]live.Notice, 0, len(rows))
+	for _, r := range rows {
+		n := live.Notice{TenantID: tenant, VehicleID: r.VehicleID, TripID: r.TripID, At: r.At.Unix(),
+			Lat: r.Lat, Lon: r.Lon, Online: r.Online}
+		if r.UnitID != nil {
+			n.UnitID = *r.UnitID
+		}
+		if r.SpeedKmh != nil {
+			s := float64(*r.SpeedKmh)
+			n.SpeedKmh = &s
+		}
+		if r.Heading != nil {
+			h := int(*r.Heading)
+			n.Heading = &h
+		}
+		ns = append(ns, n)
+	}
+	m.Warm(tenant, gen, ns)
+	return nil
+}
+
+// position is the bus's latest fix, if any at or after since (a trip's start: nothing from before it is shown).
+func position(m *live.Map, tenant, vehicle int64, since *time.Time) (online bool, pos *Position) {
+	n, ok := m.Get(tenant, vehicle)
+	if !ok {
+		return false, nil
+	}
+	if since != nil && n.At < since.Unix() {
+		return n.Online, nil
+	}
+	return n.Online, &Position{At: time.Unix(n.At, 0).UTC(), Lat: n.Lat, Lon: n.Lon, SpeedKmh: n.SpeedKmh,
+		Heading: n.Heading}
+}
+
+// GetBoard is the live board: every bus in the user's campus scope.
+func GetBoard(ctx context.Context) (*Board, error) {
+	p, q, m, err := start(ctx, perms.Live)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := q.LiveBoard(ctx, p.Scope())
+	if err != nil {
+		return nil, err
+	}
+	out := &Board{Items: make([]BoardBus, 0, len(rows)), MapsKey: routes.BrowserKey(ctx)}
+	for _, r := range rows {
+		b := BoardBus{Bus: Bus{ID: r.ID, Label: r.Label, RegNo: r.RegNo}, CampusID: r.CampusID, Status: r.Status}
+		if r.TripID != nil && r.RouteID != nil {
+			b.Trip = &BoardTrip{ID: *r.TripID, StartedAt: r.StartedAt, Route: BoardRoute{ID: *r.RouteID,
+				Code: deref(r.RouteCode), Name: deref(r.RouteName), Direction: deref(r.Direction)}}
+		}
+		b.Online, b.Position = position(m, p.TenantID, r.ID, nil)
+		out.Items = append(out.Items, b)
+	}
+	return out, nil
+}
+
+// ForParent is the tracking screen for a route carrying one of the guardian's children (else 404), only while the
+// route's trip runs (else 409 no_trip; docs/07 S2).
+func ForParent(ctx context.Context, routeID int64) (*ParentLive, error) {
+	p, q, m, err := start(ctx, perms.Children)
+	if err != nil {
+		return nil, err
+	}
+	r, err := q.ParentLiveRoute(ctx, routeID, p.GuardianID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, errRouteNotFound
+	}
+	if err != nil {
+		return nil, err
+	}
+	if r.TripID == nil || r.VehicleID == nil {
+		return nil, errNoTrip
+	}
+	out := &ParentLive{TripLive: TripLive{TripID: *r.TripID,
+		Bus: Bus{ID: *r.VehicleID, Label: deref(r.VehicleLabel), RegNo: deref(r.RegNo)}}}
+	out.Online, out.Position = position(m, p.TenantID, *r.VehicleID, r.StartedAt)
+	return out, nil
+}
+
+// ForCrew is the caller's own trip's bus (else 404) while the trip runs (else 409 no_trip).
+func ForCrew(ctx context.Context, tripID int64) (*TripLive, error) {
+	p, q, m, err := start(ctx, perms.CrewTrips)
+	if err != nil {
+		return nil, err
+	}
+	r, err := q.CrewLiveTrip(ctx, tripID, p.UserID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, errTripNotFound
+	}
+	if err != nil {
+		return nil, err
+	}
+	if r.Status != "started" {
+		return nil, errNoTrip
+	}
+	out := &TripLive{TripID: r.ID, Bus: Bus{ID: r.VehicleID, Label: r.VehicleLabel, RegNo: r.RegNo}}
+	out.Online, out.Position = position(m, p.TenantID, r.VehicleID, r.StartedAt)
+	return out, nil
+}
+
+func deref(s *string) string {
+	if s == nil {
+		return ""
+	}
+	return *s
+}

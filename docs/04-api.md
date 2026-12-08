@@ -32,7 +32,7 @@ Auth errors: 401 `bad_credentials` (one body for unknown school, unknown mobile,
 |---|---|---|
 | GET | `/parent/home` | children, today's trips per child (status, boarded/alighted times), unread announcements — one call |
 | GET | `/parent/children/{id}` | child card: routes, stops, guardians (names only), recent boardings (14 days) |
-| GET | `/parent/live/{route_id}` | `{bus, at, lat, lon, heading, speed, next_stop, eta_my_stop, online}` — only while that child's trip runs, else 409 `no_trip` |
+| GET | `/parent/live/{route_id}` | `{trip_id, bus{id, label, reg_no}, online, position{at, lat, lon, speed_kmh?, heading?}?, next_stop?, eta_my_stop?}` — the route must carry one of my children (current link, active student; else 404); only while the route's trip runs (`started`, dated yesterday or today IST), else 409 `no_trip`; `position` null until the bus has a fix taken since the trip started; `next_stop` / `eta_my_stop` null until M4.2 |
 | GET | `/parent/trips/{id}` | trip timeline (stops passed, my child's board/alight, photo thumbnail link for own child) |
 | GET | `/parent/boardings/{id}/photo` | own child only; X-Accel; expires with retention |
 | POST | `/parent/absences` · DELETE `/parent/absences/{id}` | `{student_id, date, direction, reason}` |
@@ -49,7 +49,7 @@ Auth errors: 401 `bad_credentials` (one body for unknown school, unknown mobile,
 | POST | `/crew/trips/{id}/boardings` | manual mark `{student_id, kind, reason, qr?}` (Idempotency-Key) |
 | POST | `/crew/sos` | `{trip_id?, lat, lon}` → critical alert |
 | POST | `/crew/incidents` | multipart: fields + up to 4 photos |
-| GET | `/crew/trips/{id}/live` | own bus position + next stop (unit data) |
+| GET | `/crew/trips/{id}/live` | `{trip_id, bus, online, position?, next_stop?}` as the parent's — a trip where I am driver or attendant (else 404), only while it is `started` (else 409 `no_trip`); `next_stop` null until M4.2 |
 
 ## School portal (`/school`)
 Dashboard (`GET /school/dashboard` — counts, open alerts, trips today, units online), live board
@@ -104,6 +104,7 @@ follow the paging rule; all writes are audited. Permissions and campus scope: do
 | `DELETE /school/holidays/{id}` | `settings`, all-campus user | removed (`deleted_at`, row kept); unknown or already removed → 404; trips it cancelled stay cancelled; audited `holiday.removed`; 204 |
 | `GET /school/trips` | `transport` or `live` | `?date=YYYY-MM-DD` (IST; default today) `&status?` paged by id: `{id, service_date, status, route{id, code, name, direction, shift, planned_start}, vehicle{id, label, reg_no}, unit_uid?, driver?, attendant? (crew id + name), started_at?, started_by?, ended_at?, cancel_reason?, inspection_ok?, distance_m?, version, created_at}`; a campus user gets only their campus's routes' trips |
 | `GET /school/trips/{id}` | `transport` or `live` | same shape (boardings/timeline come with M3/M4); out of scope → 404 |
+| `GET /school/live` | `live` | the live board: `{items[{bus{id, label, reg_no}, campus_id, status, trip{id, started_at, route{id, code, name, direction}}?, online, position?}], maps_key}` — every bus in scope that isn't retired (by label, at most 500, not paged), with its running trip; a campus user gets only their campus's buses |
 | `POST /school/trips` | `transport` | add by hand (half day, activity, or a regular route on a day the job skipped — docs/05 §1): `{route_id, service_date}` today … +30 days (IST) else 422 `date_invalid`; route out of scope → 404; switched off → 409 `route_inactive`; no vehicle → 409 `route_no_vehicle`; inactive campus → 409 `campus_inactive`; the route moved campus mid-request → 409 `route_changed` (retry); takes the route's current vehicle, crew and installed unit. The route already has a trip that day: cancelled → it is brought back (`scheduled`, current vehicle/crew/unit, reason cleared; audited `trip.restored`, 200 `{trip, restored: true}`); otherwise → 409 `trip_exists`. New → audited `trip.added`, 201 `{trip, restored: false}` |
 | `POST /school/trips/{id}/cancel` | `transport` | `{version, reason (1–200), replaced?}`; only a `scheduled` trip (else 409 `trip_not_scheduled`); stale version → 409 `trip_changed`; out of scope → 404; queues `trip_cancelled` for the riders' guardians in the same tx unless `replaced` (another bus takes them; docs/05 §6); audited `trip.cancelled` → the trip |
 

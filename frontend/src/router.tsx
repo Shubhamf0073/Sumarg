@@ -26,6 +26,7 @@ const BUILT = new Set([
   "/students",
   "/guardians",
   "/trips",
+  "/live",
 ]);
 
 /** School portal at `/`, Previa superadmin at `/admin` (lazy chunk, own shell). */
@@ -64,6 +65,14 @@ export const router = createBrowserRouter([
       { path: "settings/users", element: <UsersPage /> },
       { path: "settings/calendar", element: <CalendarPage /> },
       { path: "trips", element: <TripsPage /> },
+      {
+        // The live map (and Google Maps with it) is a lazy chunk.
+        path: "live",
+        lazy: async () => {
+          const m = await import("./pages/live");
+          return { Component: m.LivePage };
+        },
+      },
       { path: "account", element: <AccountPage /> },
       ...NAV.filter((n) => !BUILT.has(n.to)).map((n) => ({
         path: n.to.slice(1),

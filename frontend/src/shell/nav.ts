@@ -4,7 +4,7 @@ export type NavItem = { to: string; label: string; perms?: string[] };
 /** School nav; screens not yet built show a placeholder. */
 export const NAV: NavItem[] = [
   { to: "/dashboard", label: "Dashboard" },
-  { to: "/live", label: "Live" },
+  { to: "/live", label: "Live", perms: ["live"] },
   { to: "/trips", label: "Trips", perms: ["transport", "live"] },
   { to: "/routes", label: "Routes", perms: ["transport"] },
   { to: "/students", label: "Students" },

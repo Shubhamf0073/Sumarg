@@ -380,6 +380,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/crew/trips/{id}/live": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Own trip's bus position while it runs (else 409 no_trip); polled every 10 s */
+        get: operations["live-crew"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/me": {
         parameters: {
             query?: never;
@@ -408,6 +425,23 @@ export interface paths {
         put?: never;
         /** Portal staff: change own password (current + new); other sessions end */
         post: operations["auth-me-password"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/parent/live/{route_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Tracking: the bus of a route carrying one of my children, only while its trip runs (else 409 no_trip); polled every 10 s */
+        get: operations["live-parent"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -601,6 +635,23 @@ export interface paths {
         post?: never;
         /** Remove a holiday (all-campus owner/admin); trips it cancelled stay cancelled */
         delete: operations["holidays-remove"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/school/live": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Live board (live): every bus in the user's scope that isn't retired, with its running trip and latest position; polled every 10 s */
+        get: operations["live-board"];
+        put?: never;
+        post?: never;
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -914,6 +965,46 @@ export interface components {
             name: string;
             /** @enum {string} */
             role: "superadmin" | "support" | "billing" | "installer";
+        };
+        Board: {
+            /** @description by label; at most 500 */
+            items: components["schemas"]["BoardBus"][] | null;
+            /** @description referrer-restricted browser key; empty = no map here */
+            maps_key: string;
+        };
+        BoardBus: {
+            bus: components["schemas"]["Bus"];
+            /** Format: int64 */
+            campus_id: number;
+            /** @description the bus's unit is connected */
+            online: boolean;
+            /** @description null = no fix yet */
+            position: components["schemas"]["Position"];
+            /** @enum {string} */
+            status: "active" | "off_road";
+            /** @description the running trip; null = none */
+            trip: components["schemas"]["BoardTrip"];
+        };
+        BoardRoute: {
+            code: string;
+            /** @enum {string} */
+            direction: "to_school" | "from_school";
+            /** Format: int64 */
+            id: number;
+            name: string;
+        };
+        BoardTrip: {
+            /** Format: int64 */
+            id: number;
+            route: components["schemas"]["BoardRoute"];
+            /** Format: date-time */
+            started_at: string | null;
+        };
+        Bus: {
+            /** Format: int64 */
+            id: number;
+            label: string;
+            reg_no: string;
         };
         Calendar: {
             /** @description from today (IST) on, by date */
@@ -1485,6 +1576,22 @@ export interface components {
              */
             version: number;
         };
+        ParentLive: {
+            bus: components["schemas"]["Bus"];
+            /**
+             * Format: date-time
+             * @description null until M4.2
+             */
+            eta_my_stop: string | null;
+            /** @description null until M4.2 */
+            next_stop: components["schemas"]["StopRef"];
+            /** @description the bus's unit is connected */
+            online: boolean;
+            /** @description latest fix since the trip started; null = none yet */
+            position: components["schemas"]["Position"];
+            /** Format: int64 */
+            trip_id: number;
+        };
         PinLoginInBody: {
             /** @description random id the app made at install; send it as X-Install-Id on every request */
             install_id: string;
@@ -1515,6 +1622,24 @@ export interface components {
             mobile: string;
             password: string;
             school_code: string;
+        };
+        Position: {
+            /**
+             * Format: date-time
+             * @description time of the fix
+             */
+            at: string;
+            /**
+             * Format: int64
+             * @description degrees, 0 = north
+             */
+            heading: number | null;
+            /** Format: double */
+            lat: number;
+            /** Format: double */
+            lon: number;
+            /** Format: double */
+            speed_kmh: number | null;
         };
         PushTokenInBody: {
             app_version: string;
@@ -1814,6 +1939,11 @@ export interface components {
              */
             radius_m: number;
         };
+        StopRef: {
+            /** Format: int64 */
+            id: number;
+            name: string;
+        };
         StopsBody: {
             /** @description the route ends here to_school and starts here from_school */
             campus: components["schemas"]["LatLon"];
@@ -2055,6 +2185,17 @@ export interface components {
             replaced?: boolean;
             /** Format: int32 */
             version: number;
+        };
+        TripLive: {
+            bus: components["schemas"]["Bus"];
+            /** @description null until M4.2 */
+            next_stop: components["schemas"]["StopRef"];
+            /** @description the bus's unit is connected */
+            online: boolean;
+            /** @description latest fix since the trip started; null = none yet */
+            position: components["schemas"]["Position"];
+            /** Format: int64 */
+            trip_id: number;
         };
         TripRoute: {
             code: string;
@@ -3871,6 +4012,83 @@ export interface operations {
             };
         };
     };
+    "live-crew": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    "Cache-Control"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TripLive"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+        };
+    };
     "auth-me": {
         parameters: {
             query?: never;
@@ -3967,6 +4185,83 @@ export interface operations {
             };
             /** @description Locked */
             423: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+        };
+    };
+    "live-parent": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                route_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    "Cache-Control"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ParentLive"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -5117,6 +5412,54 @@ export interface operations {
             };
             /** @description Locked */
             423: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+        };
+    };
+    "live-board": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    "Cache-Control"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Board"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };

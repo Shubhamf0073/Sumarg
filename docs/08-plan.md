@@ -182,7 +182,7 @@ and its host tests, Expo app config.
     doesn't. Disconnect the unit when its allocation changes
   - [x] M3.7 offline detector: the ingest live map starts empty, so after a restart a unit that disconnects before
     its first fix leaves `vehicle_live.online` true until the detector runs
-  - [ ] M4.1: the api's `LISTEN sf_live` map (warm start from `vehicle_live`); ingest only sends
+  - [x] M4.1: the api's `LISTEN sf_live` map (warm start from `vehicle_live`); ingest only sends the notices
 - [x] M3.3 Protocol additions (TAP, SOS, TRIP_*, photo topic, roster/trip config) via `/device-protocol` **[review]**
   (v1 additive: event kinds TAP/SOS/SOS_CLEAR/TRIP_START/TRIP_END with per-kind `d`; config `school`, `routes`,
   `roster`, `tap`, retained `trip`; commands TRIP_START/TRIP_END/SOS_CLEAR; status `rdr`, `cam`, `roster`, `trip`.
@@ -274,7 +274,17 @@ and its host tests, Expo app config.
     `unit_events` purge uses the unit's `at` (device clock), like positions
 
 ### M4 — Live, ETA, alerts, notifications (2 d)
-- [ ] M4.1 Live board (portal) + `/parent/live` + `/crew/trips/{id}/live` from memory
+- [x] M4.1 Live board (portal) + `/parent/live` + `/crew/trips/{id}/live` from memory
+  (`internal/shared/live.Map` fed by `db.Tenants.Listen` on one sf_app connection, `app.Runtime.API`; each school
+  warmed from `vehicle_live` by its first live request in its own RLS tx; `internal/tenant/live`, `queries/tenant/live.sql`;
+  portal `/live` (map + list, 10 s); parents see only fixes taken since the trip started; depguard RLS rule now also
+  covers `internal/parent` and `internal/driver`)
+  - [ ] Follow-ups: **decide (human):** `tenant_settings.parent_sees_live_only_on_trip` is read by nothing now (the
+    unused `LiveForRoute` query went) — honour it (parents see the route's bus between trips when off) or drop the
+    column; the API always applies docs/07 S2. Nullable object fields (`position`, `trip`, `next_stop`, also
+    `Trip.driver`) aren't marked nullable in the generated TS (huma); no query-budget harness exists yet (each live
+    endpoint is one scope query + one warm query per school per LISTEN). The listener holds one sf_app connection
+    out of `DB_MAX_CONNS`
 - [ ] M4.2 Trip start/end rules (app, unit, geofence), trip_stops arrival/departure, learned offsets, ETA **[review]**
 - [ ] M4.3 Alerts engine: overspeed, deviation, late start, delay, offline, power cut, tamper, not dropped **[review]**
 - [ ] M4.4 Worker: FCM HTTP v1 sender (service account), dedupe, backoff, token cleanup, language templates en/gu/hi **[review]** — **decide first (human):** iOS rows in `push_tokens` hold the raw **APNs** device token (`expo-notifications` `getDevicePushTokenAsync`), which FCM can't deliver to — either add the Firebase iOS messaging SDK to the app so iOS registers an FCM token (new dependency → `/add-dependency`, ADR A10 note), or send iOS via APNs HTTP/2 directly with the `.p8` key (second sender path, changes A10). Push only to tokens whose session is live (M1.3a). Also sends the `trip_cancelled` rows queued since M2.6a (en/gu/hi from `data`; SMS fallback / skip for guardians without the app).

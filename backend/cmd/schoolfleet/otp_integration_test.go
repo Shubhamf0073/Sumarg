@@ -381,7 +381,7 @@ func TestOTPPerIPLimit(t *testing.T) {
 	t.Cleanup(app.Close)
 	r := chi.NewRouter()
 	fake := clock.NewFake(time.Date(2026, 11, 20, 8, 0, 0, 0, time.UTC))
-	mountAPI(r, auth.Deps{DB: db.Bind(app), OTP: e.keys, Limits: auth.NewLimits(fake), TrustedProxies: testProxy}, adminauth.Deps{}, routes.Deps{})
+	mountAPI(r, auth.Deps{DB: db.Bind(app), OTP: e.keys, Limits: auth.NewLimits(fake), TrustedProxies: testProxy}, adminauth.Deps{}, routes.Deps{}, nil)
 	ip := func(addr string) map[string]string { return map[string]string{"X-Forwarded-For": addr} }
 	body := map[string]string{"school_code": a.code, "mobile": "9855555555"}
 	for i := range 30 {
@@ -461,7 +461,7 @@ func TestPushTokenLimit(t *testing.T) {
 	t.Cleanup(app.Close)
 	r := chi.NewRouter()
 	fake := clock.NewFake(time.Date(2026, 11, 20, 8, 0, 0, 0, time.UTC))
-	mountAPI(r, auth.Deps{DB: db.Bind(app), OTP: e.keys, Limits: auth.NewLimits(fake), TrustedProxies: testProxy}, adminauth.Deps{}, routes.Deps{})
+	mountAPI(r, auth.Deps{DB: db.Bind(app), OTP: e.keys, Limits: auth.NewLimits(fake), TrustedProxies: testProxy}, adminauth.Deps{}, routes.Deps{}, nil)
 	tokA := e.parentToken(t, a, e.guardian(t, a, parentMobile, true), installOne)
 	tokB := e.parentToken(t, b, e.guardian(t, b, parentMobile, true), installOne)
 	push := func(tok string, i int) int {

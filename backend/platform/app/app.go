@@ -73,6 +73,9 @@ type Runtime struct {
 	Routes func(r chi.Router)
 	// Ready are extra readiness checks: /readyz answers 503 while any of them fails (e.g. the database ping).
 	Ready []httpx.Check
+	// API are background loops the public listener needs (e.g. an in-memory cache fed by LISTEN), run in api mode
+	// (and all), with the same contract as Workers.
+	API []func(ctx context.Context) error
 	// Workers are background loops run in worker mode (and all). Each runs until ctx is cancelled and then returns
 	// nil; an error stops the whole service, like a failed listener.
 	Workers []func(ctx context.Context) error
@@ -255,6 +258,11 @@ func serve[C Configured](ctx context.Context, s Service[C], args []string, stdou
 		g.Go(func() error { return httpx.Serve(gctx, srv, ln, ShutdownGrace) })
 	}
 
+	if runAPI {
+		for _, w := range rt.API {
+			g.Go(func() error { return w(gctx) })
+		}
+	}
 	if runWorkers {
 		for _, w := range rt.Workers {
 			g.Go(func() error { return w(gctx) })

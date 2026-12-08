@@ -20,6 +20,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/Shubhamf0073/previa-school-fleet/backend/internal/admin/adminauth"
+	"github.com/Shubhamf0073/previa-school-fleet/backend/internal/shared/live"
 	"github.com/Shubhamf0073/previa-school-fleet/backend/internal/shared/otp"
 	"github.com/Shubhamf0073/previa-school-fleet/backend/internal/tenant/auth"
 	"github.com/Shubhamf0073/previa-school-fleet/backend/internal/tenant/routes"
@@ -53,6 +54,9 @@ type authEnv struct {
 	q     func(t *testing.T, sql string, dst any, args ...any)
 	// router stands in for the Google Routes API (routes_integration_test.go counts its calls).
 	router *fakeRouter
+	// live is the api's live map (live_integration_test.go feeds it); appDB is the sf_app pool behind h.
+	live  *live.Map
+	appDB db.Tenants
 }
 
 type school struct {
@@ -124,9 +128,10 @@ func newAuthEnv(t *testing.T) (*authEnv, school, school) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	lm := live.NewMap()
 	mountAPI(r, auth.Deps{DB: db.Bind(app), Origins: []string{testOrigin}, OTP: keys, Device: device,
-		Limits: auth.NewLimits(fake)}, admin, routes.Deps{Router: router, BrowserKey: testMapsKey})
-	env := &authEnv{h: r, clock: fake, keys: keys, plat: inPlat, router: router}
+		Limits: auth.NewLimits(fake)}, admin, routes.Deps{Router: router, BrowserKey: testMapsKey}, lm)
+	env := &authEnv{h: r, clock: fake, keys: keys, plat: inPlat, router: router, live: lm, appDB: db.Bind(app)}
 	env.exec = func(t *testing.T, sql string, args ...any) {
 		t.Helper()
 		if _, err := plat.Exec(t.Context(), sql, args...); err != nil {
@@ -167,6 +172,7 @@ type resp struct {
 	body    map[string]any
 	raw     string
 	cookies []*http.Cookie
+	header  http.Header
 }
 
 func (e *authEnv) do(t *testing.T, c call) resp {
@@ -193,7 +199,7 @@ func (e *authEnv) do(t *testing.T, c call) resp {
 	}
 	rec := httptest.NewRecorder()
 	e.h.ServeHTTP(rec, req)
-	out := resp{code: rec.Code, raw: rec.Body.String(), cookies: rec.Result().Cookies()}
+	out := resp{code: rec.Code, raw: rec.Body.String(), cookies: rec.Result().Cookies(), header: rec.Header()}
 	_ = json.Unmarshal(rec.Body.Bytes(), &out.body)
 	return out
 }

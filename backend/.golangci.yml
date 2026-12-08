@@ -33,7 +33,7 @@ linters:
             - pkg: database/sql
               desc: "pgx only, through platform/db"
         tenant-code-never-bypasses-rls:
-          files: ["**/internal/tenant/**", "**/internal/shared/**"]
+          files: ["**/internal/tenant/**", "**/internal/parent/**", "**/internal/driver/**", "**/internal/shared/**"]
           deny:
             - pkg: github.com/Shubhamf0073/previa-school-fleet/backend/platform/db/platformdb
               desc: "tenant code runs as sf_app under RLS (CLAUDE.md invariant 3)"

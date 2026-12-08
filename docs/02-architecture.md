@@ -19,8 +19,9 @@
 
 Live path: unit publishes a fix every 10 s while moving → ingest validates, stores the raw row (daily partition),
 updates its in-memory live map, `NOTIFY sf_live` (same transaction) → api keeps the same map in memory → parent app polls
-`/api/parent/live/{route}` every 10 s while the tracking screen is open (one map lookup, no SQL). `vehicle_live`
-is written at most every 30 s so a restart starts warm.
+`/api/parent/live/{route}` every 10 s while the tracking screen is open (one scope query under RLS + a map lookup).
+`vehicle_live` is written at most every 30 s; after an api start or a lost LISTEN connection each school warms the
+api's map from it on its first live request, in that request's tenant transaction (the api never reads across schools).
 
 Tap path: card tap → unit decides board/alight locally (instant beep + first name on the display) → journal →
 `TAP` event + photo → ingest re-checks against the trip and roster → `boardings` row + `notifications` rows in one

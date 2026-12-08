@@ -67,6 +67,145 @@
         ],
         "type": "object"
       },
+      "Board": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "description": "by label; at most 500",
+            "items": {
+              "$ref": "#/components/schemas/BoardBus"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "maps_key": {
+            "description": "referrer-restricted browser key; empty = no map here",
+            "type": "string"
+          }
+        },
+        "required": [
+          "items",
+          "maps_key"
+        ],
+        "type": "object"
+      },
+      "BoardBus": {
+        "additionalProperties": false,
+        "properties": {
+          "bus": {
+            "$ref": "#/components/schemas/Bus"
+          },
+          "campus_id": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "online": {
+            "description": "the bus's unit is connected",
+            "type": "boolean"
+          },
+          "position": {
+            "$ref": "#/components/schemas/Position",
+            "description": "null = no fix yet"
+          },
+          "status": {
+            "enum": [
+              "active",
+              "off_road"
+            ],
+            "type": "string"
+          },
+          "trip": {
+            "$ref": "#/components/schemas/BoardTrip",
+            "description": "the running trip; null = none"
+          }
+        },
+        "required": [
+          "bus",
+          "campus_id",
+          "status",
+          "trip",
+          "online",
+          "position"
+        ],
+        "type": "object"
+      },
+      "BoardRoute": {
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "direction": {
+            "enum": [
+              "to_school",
+              "from_school"
+            ],
+            "type": "string"
+          },
+          "id": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "code",
+          "name",
+          "direction"
+        ],
+        "type": "object"
+      },
+      "BoardTrip": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "route": {
+            "$ref": "#/components/schemas/BoardRoute"
+          },
+          "started_at": {
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "started_at",
+          "route"
+        ],
+        "type": "object"
+      },
+      "Bus": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "label": {
+            "type": "string"
+          },
+          "reg_no": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "label",
+          "reg_no"
+        ],
+        "type": "object"
+      },
       "Calendar": {
         "additionalProperties": false,
         "properties": {
@@ -1811,6 +1950,47 @@
         ],
         "type": "object"
       },
+      "ParentLive": {
+        "additionalProperties": false,
+        "properties": {
+          "bus": {
+            "$ref": "#/components/schemas/Bus"
+          },
+          "eta_my_stop": {
+            "description": "null until M4.2",
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "next_stop": {
+            "$ref": "#/components/schemas/StopRef",
+            "description": "null until M4.2"
+          },
+          "online": {
+            "description": "the bus's unit is connected",
+            "type": "boolean"
+          },
+          "position": {
+            "$ref": "#/components/schemas/Position",
+            "description": "latest fix since the trip started; null = none yet"
+          },
+          "trip_id": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "eta_my_stop",
+          "trip_id",
+          "bus",
+          "online",
+          "position",
+          "next_stop"
+        ],
+        "type": "object"
+      },
       "PinLoginInBody": {
         "additionalProperties": false,
         "properties": {
@@ -1924,6 +2104,47 @@
           "school_code",
           "mobile",
           "password"
+        ],
+        "type": "object"
+      },
+      "Position": {
+        "additionalProperties": false,
+        "properties": {
+          "at": {
+            "description": "time of the fix",
+            "format": "date-time",
+            "type": "string"
+          },
+          "heading": {
+            "description": "degrees, 0 = north",
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "lat": {
+            "format": "double",
+            "type": "number"
+          },
+          "lon": {
+            "format": "double",
+            "type": "number"
+          },
+          "speed_kmh": {
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "at",
+          "lat",
+          "lon",
+          "speed_kmh",
+          "heading"
         ],
         "type": "object"
       },
@@ -2830,6 +3051,23 @@
         ],
         "type": "object"
       },
+      "StopRef": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name"
+        ],
+        "type": "object"
+      },
       "StopsBody": {
         "additionalProperties": false,
         "properties": {
@@ -3466,6 +3704,38 @@
         "required": [
           "version",
           "reason"
+        ],
+        "type": "object"
+      },
+      "TripLive": {
+        "additionalProperties": false,
+        "properties": {
+          "bus": {
+            "$ref": "#/components/schemas/Bus"
+          },
+          "next_stop": {
+            "$ref": "#/components/schemas/StopRef",
+            "description": "null until M4.2"
+          },
+          "online": {
+            "description": "the bus's unit is connected",
+            "type": "boolean"
+          },
+          "position": {
+            "$ref": "#/components/schemas/Position",
+            "description": "latest fix since the trip started; null = none yet"
+          },
+          "trip_id": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "trip_id",
+          "bus",
+          "online",
+          "position",
+          "next_stop"
         ],
         "type": "object"
       },
@@ -6099,6 +6369,106 @@
         ]
       }
     },
+    "/api/crew/trips/{id}/live": {
+      "get": {
+        "operationId": "live-crew",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TripLive"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Own trip's bus position while it runs (else 409 no_trip); polled every 10 s",
+        "tags": [
+          "crew"
+        ]
+      }
+    },
     "/api/me": {
       "get": {
         "operationId": "auth-me",
@@ -6221,6 +6591,106 @@
         "summary": "Portal staff: change own password (current + new); other sessions end",
         "tags": [
           "auth"
+        ]
+      }
+    },
+    "/api/parent/live/{route_id}": {
+      "get": {
+        "operationId": "live-parent",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "route_id",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ParentLive"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Tracking: the bus of a route carrying one of my children, only while its trip runs (else 409 no_trip); polled every 10 s",
+        "tags": [
+          "parent"
         ]
       }
     },
@@ -7653,6 +8123,64 @@
           }
         },
         "summary": "Remove a holiday (all-campus owner/admin); trips it cancelled stay cancelled",
+        "tags": [
+          "school"
+        ]
+      }
+    },
+    "/api/school/live": {
+      "get": {
+        "operationId": "live-board",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Board"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Live board (live): every bus in the user's scope that isn't retired, with its running trip and latest position; polled every 10 s",
         "tags": [
           "school"
         ]

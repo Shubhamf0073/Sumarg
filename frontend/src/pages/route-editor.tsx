@@ -1,8 +1,8 @@
-import { importLibrary, setOptions } from "@googlemaps/js-api-loader";
 import { useEffect, useRef, useState } from "react";
 import { Link, useParams } from "react-router";
 import { useMe } from "../api/auth";
 import { type StopIn, type StopsBody, useRouteStops, useSaveStops } from "../api/routes";
+import { loadMaps } from "../lib/maps";
 import { can } from "../lib/perms";
 import { DIRECTION } from "./routes";
 
@@ -335,17 +335,6 @@ export function RouteEditorPage() {
       )}
     </>
   );
-}
-
-let mapsKeySet = false;
-
-/** Loads Maps JavaScript once per page with the server-provided browser key (setOptions may only run once). */
-function loadMaps(key: string) {
-  if (!mapsKeySet) {
-    setOptions({ key, v: "weekly" });
-    mapsKeySet = true;
-  }
-  return Promise.all([importLibrary("maps"), importLibrary("marker"), importLibrary("geometry")]);
 }
 
 function StopsMap(props: {
