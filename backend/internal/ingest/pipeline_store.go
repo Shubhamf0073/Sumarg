@@ -240,3 +240,38 @@ func (s DBPipeline) Flush(ctx context.Context, rows []live.Notice, seen []UnitSe
 func (s DBPipeline) EnsurePartitions(ctx context.Context) error {
 	return s.DB(ctx, func(tx pgx.Tx) error { return platformq.New(tx).EnsurePositionPartitions(ctx) })
 }
+
+func (s DBPipeline) SweepOffline(ctx context.Context, connected []int64) ([]live.Notice, error) {
+	var out []live.Notice
+	err := s.DB(ctx, func(tx pgx.Tx) error {
+		out = out[:0]
+		rows, err := platformq.New(tx).SweepOfflineVehicles(ctx, connected)
+		if err != nil {
+			return err
+		}
+		for _, r := range rows {
+			n := live.Notice{TenantID: r.TenantID, VehicleID: r.VehicleID, TripID: r.TripID, At: r.At.Unix(),
+				Lat: r.Lat, Lon: r.Lon, Online: false}
+			if r.UnitID != nil {
+				n.UnitID = *r.UnitID
+			}
+			if r.SpeedKmh != nil {
+				sp := float64(*r.SpeedKmh)
+				n.SpeedKmh = &sp
+			}
+			if r.Heading != nil {
+				hd := int(*r.Heading)
+				n.Heading = &hd
+			}
+			if err := notify(ctx, tx, &n); err != nil {
+				return err
+			}
+			out = append(out, n)
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, fmt.Errorf("sweep offline: %w", err)
+	}
+	return out, nil
+}

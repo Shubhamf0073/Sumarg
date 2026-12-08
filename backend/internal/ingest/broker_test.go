@@ -68,7 +68,21 @@ type recordSink struct {
 	mu      sync.Mutex
 	msgs    []Message
 	offline []Unit
+	sweeps  [][]int64 // connected units of each SweepOffline call
 	fail    atomic.Bool
+}
+
+func (s *recordSink) SweepOffline(_ context.Context, connected []int64) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.sweeps = append(s.sweeps, slices.Sorted(slices.Values(connected)))
+	return nil
+}
+
+func (s *recordSink) sweepCalls() [][]int64 {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return append([][]int64(nil), s.sweeps...)
 }
 
 func (s *recordSink) Offline(_ context.Context, u Unit, _ time.Time) error {
@@ -809,5 +823,34 @@ func TestClosedConnectionIsSwept(t *testing.T) {
 	e.b.tick()
 	if n := len(e.b.hook.conns); n != 1 {
 		t.Fatalf("%d connections kept after a tick, want only the open one", n)
+	}
+}
+
+// The offline sweep waits offlineGrace after start (units reconnect after a restart), then passes the units with an
+// open connection, never one closed without OnDisconnect.
+func TestOfflineSweepPassesConnectedUnits(t *testing.T) {
+	e := newEnv(t, nil)
+	started := e.clock.Now()
+	e.connect(t, uidA, secretA)
+	server, client := net.Pipe()
+	defer client.Close()
+	cl := e.b.srv.NewClient(server, "t", uidB, false) // authenticated, then closed without OnDisconnect
+	pk := packets.Packet{ProtocolVersion: 4, Connect: packets.ConnectParams{ClientIdentifier: uidB,
+		UsernameFlag: true, Username: []byte(uidB), PasswordFlag: true, Password: []byte(secretB), Keepalive: 120}}
+	if !e.b.hook.OnConnectAuthenticate(cl, pk) {
+		t.Fatal("refused")
+	}
+	cl.Stop(errors.New("connack write failed"))
+
+	e.clock.Advance(offlineGrace - time.Second)
+	e.b.sweepOffline(t.Context(), started)
+	if n := len(e.sink.sweepCalls()); n != 0 {
+		t.Fatalf("swept %d times within the grace after start", n)
+	}
+	e.clock.Advance(time.Second)
+	e.b.sweepOffline(t.Context(), started)
+	got := e.sink.sweepCalls()
+	if len(got) != 1 || !slices.Equal(got[0], []int64{1}) {
+		t.Fatalf("sweeps = %v, want one with unit [1]", got)
 	}
 }

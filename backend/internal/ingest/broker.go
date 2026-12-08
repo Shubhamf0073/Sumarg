@@ -28,8 +28,10 @@ const (
 	handshakeTimeout   = 10 * time.Second
 	publishesPerMin    = 300
 	sessionExpiry      = 7 * 24 * 60 * 60 // seconds a disconnected unit's session (subscriptions, queue) is kept
-	tickEvery          = time.Minute      // certificate check and refusal summary
-	certWarnBefore     = 14 * 24 * time.Hour
+	tickEvery          = time.Minute      // certificate check, refusal summary, offline sweep
+	// offlineGrace: no offline sweep this soon after start, while units reconnect (keep-alive 120 s, docs/13 §1).
+	offlineGrace   = 3 * time.Minute
+	certWarnBefore = 14 * 24 * time.Hour
 )
 
 // Config is the broker's part of internal/config.
@@ -177,6 +179,7 @@ func (b *Broker) Run(ctx context.Context) error {
 	if b.certs != nil {
 		b.log.Info("mqtt certificate loaded", slog.Time("not_after", b.certs.notAfter()))
 	}
+	started := b.clock.Now()
 	t := time.NewTicker(tickEvery)
 	defer t.Stop()
 	var downC <-chan time.Time
@@ -193,6 +196,7 @@ func (b *Broker) Run(ctx context.Context) error {
 			return nil
 		case <-t.C:
 			b.tick()
+			b.sweepOffline(ctx, started)
 		case <-downC:
 			b.down.tick(ctx)
 		}
@@ -226,6 +230,21 @@ func (b *Broker) tick() {
 	if attrs := b.hook.stats.drain(); len(attrs) > 0 {
 		b.log.Warn("mqtt refused or dropped traffic in the last minute",
 			append(attrs, slog.Int("units_connected", b.hook.connected()))...)
+	}
+}
+
+// sweepOffline asks the Sink to turn off the buses whose unit is not connected, once offlineGrace has passed since
+// started (tests call it directly).
+func (b *Broker) sweepOffline(ctx context.Context, started time.Time) {
+	sw, ok := b.hook.sink.(OfflineSweeper)
+	if !ok || b.clock.Now().Sub(started) < offlineGrace {
+		return
+	}
+	b.hook.sweep() // closed connections must not count as connected
+	sctx, cancel := context.WithTimeout(ctx, sinkTimeout)
+	defer cancel()
+	if err := sw.SweepOffline(sctx, b.hook.connectedUnits()); err != nil && ctx.Err() == nil {
+		b.log.Error("ingest: offline sweep", slog.Any("error", err))
 	}
 }
 

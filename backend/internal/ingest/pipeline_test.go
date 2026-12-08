@@ -55,6 +55,8 @@ type fakePipeStore struct {
 	missingPartition bool // StoreFixes: a recent fix has no partition
 	ensures          int
 	failEnsure       bool
+	swept            [][]int64     // SweepOffline calls (connected units)
+	sweepOff         []live.Notice // what SweepOffline turns off
 }
 
 func (f *fakePipeStore) note(n *live.Notice) {
@@ -197,6 +199,16 @@ func (f *fakePipeStore) EnsurePartitions(context.Context) error {
 		return errors.New("db down")
 	}
 	return nil
+}
+
+func (f *fakePipeStore) SweepOffline(_ context.Context, connected []int64) ([]live.Notice, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.failFlush {
+		return nil, errors.New("db down")
+	}
+	f.swept = append(f.swept, connected)
+	return f.sweepOff, nil
 }
 
 func deref(s *string) string {
@@ -551,6 +563,54 @@ func TestStatusAndPresence(t *testing.T) {
 	}
 	if len(st.offline) != 2 {
 		t.Fatalf("offline = %d", len(st.offline))
+	}
+}
+
+// The offline sweep turns off what the database turned off: the live map follows for the same unit and fix (so the
+// unit's next fix or status turns the bus on again), never for a newer fix not flushed yet.
+func TestSweepOfflineFollowsTheDatabase(t *testing.T) {
+	p, st, clk := newPipe(t)
+	ctx := context.Background()
+	for _, u := range []Unit{busUnit, otherUnit} {
+		if err := p.Handle(ctx, tele(u, telemetryJSON(u.UID, []rec{{s: 1, at: t0, la: 23.1}}, ""), t0)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := p.flush(ctx); err != nil {
+		t.Fatal(err)
+	}
+	a, _ := p.live.get(vehicleKey{101, 7})
+	b, _ := p.live.get(vehicleKey{202, 9})
+	a.Online, b.Online = false, false
+	b.At-- // the database's row for B's bus is older than the map's
+	st.sweepOff = []live.Notice{a, b}
+	if err := p.SweepOffline(ctx, []int64{42}); err != nil {
+		t.Fatal(err)
+	}
+	if len(st.swept) != 1 || len(st.swept[0]) != 1 || st.swept[0][0] != 42 {
+		t.Fatalf("swept = %v", st.swept)
+	}
+	if got, _ := p.live.get(vehicleKey{101, 7}); got.Online {
+		t.Fatal("live map still online after the sweep")
+	}
+	if got, _ := p.live.get(vehicleKey{202, 9}); !got.Online {
+		t.Fatal("a newer fix in the map was turned off")
+	}
+	if rows := p.live.takeDirty(); len(rows) != 0 {
+		t.Fatalf("swept rows marked dirty: %+v", rows) // already written by the sweep
+	}
+	// The unit's next fix turns its bus back on.
+	clk.Advance(time.Minute)
+	if err := p.Handle(ctx, tele(busUnit, telemetryJSON(busUnit.UID, []rec{{s: 2, at: clk.Now(), la: 23.2}}, ""),
+		clk.Now())); err != nil {
+		t.Fatal(err)
+	}
+	if n := st.notices[len(st.notices)-1]; !n.Online || n.VehicleID != 7 {
+		t.Fatalf("notice after the next fix = %+v", n)
+	}
+	st.failFlush = true
+	if err := p.SweepOffline(ctx, nil); err == nil {
+		t.Fatal("store error not returned")
 	}
 }
 

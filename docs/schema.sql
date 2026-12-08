@@ -743,7 +743,8 @@ CREATE TABLE absences (                            -- parent says "not travellin
 );
 CREATE UNIQUE INDEX absences_one ON absences (tenant_id, student_id, on_date, direction) WHERE cancelled_at IS NULL;
 
--- Raw positions: daily partitions, dropped after position_retention_days (worker → drop_old_position_partitions).
+-- Raw positions: daily partitions, dropped after the longest school's position_retention_days (worker →
+-- drop_old_position_partitions); a school with a shorter one has its older rows deleted by the worker (M3.7).
 CREATE TABLE positions (
     tenant_id     bigint   NOT NULL,
     unit_id       bigint   NOT NULL,

@@ -134,6 +134,7 @@ func setup(ctx context.Context, cfg config.Config, log *slog.Logger) (*app.Runti
 		Workers: []func(context.Context) error{
 			worker.OTPSender{DB: inPlatform, Keys: keys, SMS: sms, Log: log}.Run,
 			worker.TripPlanner{DB: inPlatform, Log: log, Clock: clock.System{}}.Run,
+			worker.Retention{DB: inPlatform, FilesDir: cfg.FilesDir, Log: log, Clock: clock.System{}}.Run,
 		},
 		Ingest: []func(context.Context) error{
 			func(ctx context.Context) error {

@@ -16,7 +16,8 @@ const ensurePositionPartitions = `-- name: EnsurePositionPartitions :exec
 SELECT ensure_position_partitions(7)
 `
 
-// Ingest start: today's and the next 7 days' position partitions exist (idempotent; the daily job is M3.7).
+// Ingest start and hourly, worker retention round: yesterday's, today's and the next 7 days' position partitions
+// exist (idempotent).
 func (q *Queries) EnsurePositionPartitions(ctx context.Context) error {
 	_, err := q.db.Exec(ctx, ensurePositionPartitions)
 	return err
@@ -190,6 +191,61 @@ func (q *Queries) StartedTripForVehicle(ctx context.Context, tenantID int64, veh
 	var id int64
 	err := row.Scan(&id)
 	return id, err
+}
+
+const sweepOfflineVehicles = `-- name: SweepOfflineVehicles :many
+UPDATE vehicle_live l
+SET online = false
+WHERE l.online
+  AND NOT EXISTS (SELECT 1 FROM bus_units u
+                  WHERE u.id = l.unit_id AND u.tenant_id = l.tenant_id AND u.vehicle_id = l.vehicle_id
+                    AND u.status = 'installed' AND u.id = ANY($1::bigint[]))
+RETURNING l.tenant_id, l.vehicle_id, l.unit_id, l.trip_id, l.at, l.lat, l.lon, l.speed_kmh, l.heading
+`
+
+type SweepOfflineVehiclesRow struct {
+	TenantID  int64
+	VehicleID int64
+	UnitID    *int64
+	TripID    *int64
+	At        time.Time
+	Lat       float64
+	Lon       float64
+	SpeedKmh  *float32
+	Heading   *int16
+}
+
+// Ingest → every minute: buses shown online whose unit has no open connection here (a unit that disconnected
+// before ingest knew it, e.g. after a restart, or a connection closed without OnDisconnect) go offline. The unit
+// must still be the bus's installed unit to count. Cross-tenant by design; the rows name their school.
+func (q *Queries) SweepOfflineVehicles(ctx context.Context, connected []int64) ([]SweepOfflineVehiclesRow, error) {
+	rows, err := q.db.Query(ctx, sweepOfflineVehicles, connected)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []SweepOfflineVehiclesRow{}
+	for rows.Next() {
+		var i SweepOfflineVehiclesRow
+		if err := rows.Scan(
+			&i.TenantID,
+			&i.VehicleID,
+			&i.UnitID,
+			&i.TripID,
+			&i.At,
+			&i.Lat,
+			&i.Lon,
+			&i.SpeedKmh,
+			&i.Heading,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const touchUnitsSeen = `-- name: TouchUnitsSeen :execrows

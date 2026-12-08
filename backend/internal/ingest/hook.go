@@ -69,6 +69,12 @@ type Presence interface {
 	Offline(ctx context.Context, u Unit, at time.Time) error
 }
 
+// OfflineSweeper is implemented by a Sink that keeps the buses' online flag. The broker calls SweepOffline every
+// minute, from offlineGrace after it started (units reconnect after a restart), with the units connected now.
+type OfflineSweeper interface {
+	SweepOffline(ctx context.Context, connected []int64) error
+}
+
 const (
 	secretLen          = 32 // devicesecret.Generate: 24 random bytes, base64url
 	minKeepalive       = 10 // seconds; firmware uses 120 (docs/13 §1). 0 would turn the read deadline off.
@@ -393,6 +399,22 @@ func (h *hook) connected() int {
 		}
 	}
 	return n
+}
+
+// connectedUnits is the ids of the units with an open authenticated connection.
+func (h *hook) connectedUnits() []int64 {
+	h.mu.RLock()
+	defer h.mu.RUnlock()
+	ids := make([]int64, 0, len(h.conns))
+	seen := make(map[int64]struct{}, len(h.conns))
+	for cl, u := range h.conns {
+		if _, dup := seen[u.ID]; dup || cl.Closed() {
+			continue
+		}
+		seen[u.ID] = struct{}{}
+		ids = append(ids, u.ID)
+	}
+	return ids
 }
 
 // sweep forgets closed connections that OnDisconnect never saw: mochi returns without calling it when the CONNACK or

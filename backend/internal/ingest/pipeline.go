@@ -121,6 +121,9 @@ type PipelineStore interface {
 	AckCommand(ctx context.Context, u Unit, id int64, ok bool, result []byte, at time.Time) (bool, error)
 	Flush(ctx context.Context, rows []live.Notice, seen []UnitSeen) error
 	EnsurePartitions(ctx context.Context) error
+	// SweepOffline sets vehicle_live.online false for every bus shown online whose installed unit is not in
+	// connected, sends NOTIFY sf_live for each, and returns them.
+	SweepOffline(ctx context.Context, connected []int64) ([]live.Notice, error)
 }
 
 // Pipeline is the broker's Sink (M3.2): it validates what units publish against protocol v1, stores positions in
@@ -555,6 +558,25 @@ func (p *Pipeline) Offline(ctx context.Context, u Unit, at time.Time) error {
 	return nil
 }
 
+// SweepOffline (ingest.OfflineSweeper; the broker calls it every minute with the units connected now) turns off
+// the buses still shown online whose unit is not connected: after a restart the live map is empty, so a unit that
+// went away before its first fix here was never marked offline, and a connection mochi closes without
+// OnDisconnect is never reported. A unit that connects during the sweep may be turned off too; its next fix or
+// status turns it back on.
+func (p *Pipeline) SweepOffline(ctx context.Context, connected []int64) error {
+	off, err := p.store.SweepOffline(ctx, connected)
+	if err != nil {
+		return err
+	}
+	for _, n := range off {
+		p.live.wentOffline(n)
+	}
+	if len(off) > 0 {
+		p.log.Info("ingest: buses marked offline (unit not connected)", slog.Int("buses", len(off)))
+	}
+	return nil
+}
+
 func (p *Pipeline) unit(id int64) *unitState {
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -757,6 +779,19 @@ func (l *liveMap) online(k vehicleKey, unit int64, on bool) *live.Notice {
 	}
 	cur.Online, cur.UnitID = on, unit
 	return &cur
+}
+
+// wentOffline records that the database turned n's bus offline: the map's entry follows if it is the same unit and
+// fix (a newer fix not flushed yet wins, and is written online by the next flush). Not marked dirty: the row is
+// already written.
+func (l *liveMap) wentOffline(n live.Notice) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	k := vehicleKey{n.TenantID, n.VehicleID}
+	if cur, ok := l.m[k]; ok && cur.UnitID == n.UnitID && cur.At <= n.At {
+		cur.Online = false
+		l.m[k] = cur
+	}
 }
 
 // set stores n unless the map already holds a newer fix (a concurrent batch of another unit on the same bus).

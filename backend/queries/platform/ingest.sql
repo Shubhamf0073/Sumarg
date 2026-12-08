@@ -82,7 +82,8 @@ SET unit_id = EXCLUDED.unit_id, trip_id = EXCLUDED.trip_id, at = EXCLUDED.at, la
 WHERE l.at <= EXCLUDED.at;
 
 -- name: EnsurePositionPartitions :exec
--- Ingest start: today's and the next 7 days' position partitions exist (idempotent; the daily job is M3.7).
+-- Ingest start and hourly, worker retention round: yesterday's, today's and the next 7 days' position partitions
+-- exist (idempotent).
 SELECT ensure_position_partitions(7);
 
 -- name: InsertUnitReject :exec
@@ -90,3 +91,15 @@ SELECT ensure_position_partitions(7);
 INSERT INTO unit_rejects (unit_id, channel, reason, location, payload, received_at)
 VALUES (@unit_id::bigint, @channel::text, @reason::text, sqlc.narg(location)::text, @payload::bytea,
         @received_at::timestamptz);
+
+-- name: SweepOfflineVehicles :many
+-- Ingest → every minute: buses shown online whose unit has no open connection here (a unit that disconnected
+-- before ingest knew it, e.g. after a restart, or a connection closed without OnDisconnect) go offline. The unit
+-- must still be the bus's installed unit to count. Cross-tenant by design; the rows name their school.
+UPDATE vehicle_live l
+SET online = false
+WHERE l.online
+  AND NOT EXISTS (SELECT 1 FROM bus_units u
+                  WHERE u.id = l.unit_id AND u.tenant_id = l.tenant_id AND u.vehicle_id = l.vehicle_id
+                    AND u.status = 'installed' AND u.id = ANY(@connected::bigint[]))
+RETURNING l.tenant_id, l.vehicle_id, l.unit_id, l.trip_id, l.at, l.lat, l.lon, l.speed_kmh, l.heading;

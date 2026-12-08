@@ -165,7 +165,7 @@ and its host tests, Expo app config.
     (invariant 5). A lost PUBACK parks a batch twice: the replay must be idempotent (`source_key` / positions key).
     Positions of parked batches reach the live map only on replay (accepted for M3.3)
   - [x] M3.4: photos are acknowledged and discarded today; store the file before the PUBACK
-  - [ ] M3.7: purge `unit_rejects` (all reasons, `pending_events` included: they hold positions and card uids) with
+  - [x] M3.7: purge `unit_rejects` (all reasons, `pending_events` included: they hold positions and card uids) with
     the position retention (invariant 6); also when a unit leaves its school
     (stock/reallocation): the table has no tenant_id (platform-only), so the unit's rows would otherwise follow it
   - [x] partitions: ingest runs `ensure_position_partitions(7)` at start and hourly (a minute after a failure); a fix
@@ -180,7 +180,7 @@ and its host tests, Expo app config.
   - [x] M3.5: a unit reallocated (other bus/school, repair) while connected keeps its CONNECT snapshot until it
     reconnects; positions already follow `bus_units` (unit in another school → nothing stored), but the live map
     doesn't. Disconnect the unit when its allocation changes
-  - [ ] M3.7 offline detector: the ingest live map starts empty, so after a restart a unit that disconnects before
+  - [x] M3.7 offline detector: the ingest live map starts empty, so after a restart a unit that disconnects before
     its first fix leaves `vehicle_live.online` true until the detector runs
   - [ ] M4.1: the api's `LISTEN sf_live` map (warm start from `vehicle_live`); ingest only sends
 - [x] M3.3 Protocol additions (TAP, SOS, TRIP_*, photo topic, roster/trip config) via `/device-protocol` **[review]**
@@ -212,7 +212,7 @@ and its host tests, Expo app config.
     record (human decision)
   - [x] M3.6: simulator scenario for the tap path (board, duplicate, alight, unknown card + photo, SOS) checking
     boardings, notices and alerts
-  - [ ] M3.7: purge `unit_events` with the raw positions (they hold card uids) and expired photo files (row + file);
+  - [x] M3.7: purge `unit_events` with the raw positions (they hold card uids) and expired photo files (row + file);
     held photos (`unit_rejects` `pending_tap`, children's photos whose TAP never became the school's) with them
   - [ ] Review follow-ups (minor): taps of one batch take per-student advisory locks in batch order — two batches
     with students A,B / B,A can deadlock (Postgres aborts one, no PUBACK, the unit resends); sort by student if seen.
@@ -256,7 +256,22 @@ and its host tests, Expo app config.
     PUBACK (add a bounded retry if any step goes async); `mqttc` drops broker publishes when its 64-slot inbox is full
     (fine for config; read `cmd` before scenarios use commands); no host tests for `mqttc` / `check` (the live runs
     cover them)
-- [ ] M3.7 Partition jobs (ensure ahead, drop old), photo/position retention, unit-offline detector
+- [x] M3.7 Partition jobs (ensure ahead, drop old), photo/position retention, unit-offline detector
+  (`internal/worker/retention.go`, `queries/platform/retention.sql`, no migration. Worker, at start and hourly:
+  ensures partitions; drops daily partitions older than the **longest** school `position_retention_days` and deletes
+  each school's own older positions and `unit_events` (human decision: per-school retention honoured exactly, row
+  deletes only for the days between; one statement per table with each school's cutoff, so the cost doesn't grow
+  with the number of schools); expired files (and boarding photos past the school's **current**
+  `photo_retention_days`) removed from disk under an `os.Root`, then `deleted_at` set; `unit_rejects` kept no longer
+  than the unit's school keeps positions (`pending_tap`: photos), and dropped once the unit is in stock/retired or
+  for rows received before its `allocated_at`. Ingest, every minute from 3 min after start: buses shown online whose
+  installed unit has no open connection go offline (NOTIFY + live map). The worker already mounts FILES_DIR through
+  the compose anchor. Tests: host (keep days, cutoff, file removal outside the root refused, files dir), broker
+  (grace, closed connections), pipeline (live map follows), two-school integration run 10 days ahead)
+  - [ ] Follow-ups: a unit reconnecting after a restart turns its bus online only with its next fix (the birth status
+    has no position and the live map starts empty — idle reports come every 2 min). The files purge scans a school's
+    live files hourly (no index on created_at for the shortened-retention branch); add one if `files` grows large.
+    `unit_events` purge uses the unit's `at` (device clock), like positions
 
 ### M4 — Live, ETA, alerts, notifications (2 d)
 - [ ] M4.1 Live board (portal) + `/parent/live` + `/crew/trips/{id}/live` from memory
