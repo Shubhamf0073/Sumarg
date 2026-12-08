@@ -4,8 +4,10 @@
 
 -- name: TripStopsForDetect :many
 -- Ingest → stop detection, once per running trip (and after a restart): the trip's start and the active stops of its
--- route in order with their geofence and what is already recorded. No rows = the trip isn't this bus's started trip.
-SELECT t.started_at, st.id, st.seq, st.lat, st.lon, st.radius_m, ts.arrived_at, ts.departed_at
+-- route in order with their geofence, offset (learned, else planned) and what is already recorded. No rows = the trip
+-- isn't this bus's started trip.
+SELECT t.started_at, st.id, st.seq, st.lat, st.lon, st.radius_m,
+       COALESCE(st.learned_offset_s, st.planned_offset_s)::integer AS offset_s, ts.arrived_at, ts.departed_at
 FROM trips t
 JOIN stops st ON st.tenant_id = t.tenant_id AND st.route_id = t.route_id AND st.is_active
 LEFT JOIN trip_stops ts ON ts.tenant_id = t.tenant_id AND ts.trip_id = t.id AND ts.stop_id = st.id

@@ -124,7 +124,9 @@ As built (M4.2b):
   radius (times interpolated along that line, so a bus passing between two fixes still counts); it is left once a
   fix is more than radius + 30 m away (departure = the last time it was within the radius). Stops are reached in
   route order: only the first stop not yet reached after the last one reached, or one of the next 3 (a loop route's
-  last stop beside its first, or a later stop on the same road, isn't taken early). The first arrival and departure
+  last stop beside its first, or a later stop on the same road, isn't taken early); a stop further on also counts
+  once the trip has run half its offset (learned, else planned; > 0), so a detour past more stops doesn't end
+  detection for the trip (human decision 2026-12-08). The first arrival and departure
   count; a second visit changes nothing. Only the trip's own route's active stops, within the trip's time. Limits
   (Phase 1): fixes not newer than the last one seen for the trip (a late, out-of-order journal batch) aren't looked
   at for stops; after an ingest restart a bus already at a stop departs at its recorded arrival time.
@@ -132,7 +134,8 @@ As built (M4.2b):
   `skipped` (ingest trip follow-up).
 - **Learned offset** (worker, nightly after the trip run): median of arrival − trip start over the stop's last 10
   arrivals on completed trips of the last 60 days; NULL (planned offset applies) until 3 exist.
-- **ETA** (`internal/shared/eta`): the reference is the last stop reached in route order (else the trip start, offset
+- **ETA** (`internal/shared/eta`; human decision 2026-12-08: counted from the arrival at the last stop reached, not
+  from now, so it counts down between stops): the reference is the last stop reached in route order (else the trip start, offset
   0): ETA(s) = arrival(ref) + (offset(s) − offset(ref)) × factor, factor = (arrival(ref) − start) / offset(ref)
   clamped 0.8–2.0 (1 without one), never earlier than now (so before the first stop a late-started trip shows "now"
   for stops whose offset has already passed). Unreached stops before the reference are behind the bus.

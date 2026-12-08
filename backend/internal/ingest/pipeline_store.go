@@ -141,7 +141,8 @@ func (s DBPipeline) TripStops(ctx context.Context, tenantID, vehicleID, tripID i
 				continue
 			}
 			out.Found, out.StartedAt = true, *r.StartedAt
-			out.Stops = append(out.Stops, StopGeo{ID: r.ID, Lat: r.Lat, Lon: r.Lon, RadiusM: float64(r.RadiusM)})
+			out.Stops = append(out.Stops, StopGeo{ID: r.ID, Lat: r.Lat, Lon: r.Lon, RadiusM: float64(r.RadiusM),
+				OffsetS: int(r.OffsetS)})
 			out.Arrived = append(out.Arrived, timeOrZero(r.ArrivedAt))
 			out.Departed = append(out.Departed, timeOrZero(r.DepartedAt))
 		}

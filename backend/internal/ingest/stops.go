@@ -19,7 +19,8 @@ const (
 	stopSegmentMaxM   = 3000.0
 	// stopLookAhead: a stop is reached only in route order — the first stop not yet reached or one of the next
 	// stopLookAhead (a bus may pass up to that many in a row unseen). A loop route's last stop by its first, or a later
-	// stop on the same road, isn't taken early.
+	// stop on the same road, isn't taken early. Beyond that, a stop counts once the trip has run half its offset
+	// (human decision 2026-12-08), so a detour past more stops doesn't stop detection for the rest of the trip.
 	stopLookAhead = 3
 )
 
@@ -29,6 +30,7 @@ type StopGeo struct {
 	Lat     float64
 	Lon     float64
 	RadiusM float64
+	OffsetS int // time from trip start: learned, else planned (0 = unknown: only the route-order window applies)
 }
 
 // StopVisit is a stop's arrival and/or departure seen in one batch (nil = not seen now), written to trip_stops.
@@ -115,8 +117,10 @@ func (t *stopTracker) observe(fixes []Fix) []StopVisit {
 			prev = nil
 		}
 		limit := t.reachable()
+		ran := cur.at.Sub(t.started)
 		for i, s := range t.stops {
-			t.step(i, s, prev, cur, visit, i <= limit)
+			due := s.OffsetS > 0 && ran >= time.Duration(s.OffsetS)*time.Second/2
+			t.step(i, s, prev, cur, visit, i <= limit || due)
 		}
 		t.last = &cur
 	}

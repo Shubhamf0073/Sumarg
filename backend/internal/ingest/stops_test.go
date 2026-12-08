@@ -214,3 +214,36 @@ func TestStopRouteOrder(t *testing.T) {
 		t.Fatalf("by stops 1 and 6 at the start: %+v", v)
 	}
 }
+
+// Beyond the route-order window a stop counts once the trip has run half its offset (human decision 2026-12-08): a
+// detour past five stops doesn't stop detection, and a loop's last stop (large offset) isn't taken at the start.
+func TestStopTimeGateBeyondWindow(t *testing.T) {
+	var st TripStopsState
+	st.Found, st.StartedAt = true, stopT0
+	for i := 0; i < 8; i++ { // 500 m apart, 2 min each
+		f := fixAt(sLat, sLon, 500*float64(i), 0, 0)
+		st.Stops = append(st.Stops, StopGeo{ID: int64(i + 1), Lat: f.Lat, Lon: f.Lon, RadiusM: 60, OffsetS: 120 * i})
+	}
+	loop := fixAt(sLat, sLon, 0, 40, 0) // last stop by the first, due at 20 min
+	st.Stops = append(st.Stops, StopGeo{ID: 9, Lat: loop.Lat, Lon: loop.Lon, RadiusM: 60, OffsetS: 1200})
+
+	tr := newStopTracker(1, st)
+	if v := tr.observe([]Fix{fixAt(sLat, sLon, 0, 0, 10)}); len(v) != 1 || v[0].StopID != 1 {
+		t.Fatalf("start: %+v (the loop's last stop isn't due yet)", v)
+	}
+	// Signal lost; next heard at stop 7 (index 6, 5 stops beyond stop 1), 11 min in: past half its 12 min.
+	v := tr.observe([]Fix{fixAt(sLat, sLon, 3000, 0, 660)})
+	if len(v) != 2 || v[0].StopID != 1 || v[0].DepartedAt == nil || v[1].StopID != 7 || v[1].ArrivedAt == nil {
+		t.Fatalf("after the detour: %+v", v)
+	}
+	// Not due: index 6 reached only at 5 min in (half of 12 min is 6) — the window alone decides, and it is out.
+	tr = newStopTracker(1, st)
+	tr.observe([]Fix{fixAt(sLat, sLon, 0, 0, 10)})
+	if v := tr.observe([]Fix{fixAt(sLat, sLon, 3000, 0, 300)}); len(v) != 1 || v[0].StopID != 1 {
+		t.Fatalf("not yet due: %+v", v)
+	}
+	// Back at the start 15 min in: the loop's last stop (due at 20 min, half = 10) counts.
+	if v := tr.observe([]Fix{fixAt(sLat, sLon, 0, 40, 900)}); len(v) != 1 || v[0].StopID != 9 {
+		t.Fatalf("loop end: %+v", v)
+	}
+}

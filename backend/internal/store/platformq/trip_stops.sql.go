@@ -77,7 +77,8 @@ func (q *Queries) MarkSkippedStops(ctx context.Context, since time.Time) (int64,
 
 const tripStopsForDetect = `-- name: TripStopsForDetect :many
 
-SELECT t.started_at, st.id, st.seq, st.lat, st.lon, st.radius_m, ts.arrived_at, ts.departed_at
+SELECT t.started_at, st.id, st.seq, st.lat, st.lon, st.radius_m,
+       COALESCE(st.learned_offset_s, st.planned_offset_s)::integer AS offset_s, ts.arrived_at, ts.departed_at
 FROM trips t
 JOIN stops st ON st.tenant_id = t.tenant_id AND st.route_id = t.route_id AND st.is_active
 LEFT JOIN trip_stops ts ON ts.tenant_id = t.tenant_id AND ts.trip_id = t.id AND ts.stop_id = st.id
@@ -93,6 +94,7 @@ type TripStopsForDetectRow struct {
 	Lat        float64
 	Lon        float64
 	RadiusM    int16
+	OffsetS    int32
 	ArrivedAt  *time.Time
 	DepartedAt *time.Time
 }
@@ -101,7 +103,8 @@ type TripStopsForDetectRow struct {
 // trip never reached, and the learned offsets ETA uses. Platform pool (BYPASSRLS): every query names the tenant or
 // joins on the row's own tenant_id.
 // Ingest → stop detection, once per running trip (and after a restart): the trip's start and the active stops of its
-// route in order with their geofence and what is already recorded. No rows = the trip isn't this bus's started trip.
+// route in order with their geofence, offset (learned, else planned) and what is already recorded. No rows = the trip
+// isn't this bus's started trip.
 func (q *Queries) TripStopsForDetect(ctx context.Context, tenantID int64, tripID int64, vehicleID int64) ([]TripStopsForDetectRow, error) {
 	rows, err := q.db.Query(ctx, tripStopsForDetect, tenantID, tripID, vehicleID)
 	if err != nil {
@@ -118,6 +121,7 @@ func (q *Queries) TripStopsForDetect(ctx context.Context, tenantID int64, tripID
 			&i.Lat,
 			&i.Lon,
 			&i.RadiusM,
+			&i.OffsetS,
 			&i.ArrivedAt,
 			&i.DepartedAt,
 		); err != nil {

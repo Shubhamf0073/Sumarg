@@ -309,7 +309,10 @@ and its host tests, Expo app config.
     own start that ends the bus's previous trip still gets that trip's TRIP_END (the unit ignores it, docs/13 §5)
 - [x] M4.2b trip_stops arrival/departure, learned offsets, ETA (`next_stop`, `eta_my_stop`), firmware reads `routes[].geo` **[review]**
   (human decisions 2026-12-08: additive `config.routes[].trip` — the route's trip running, else today's scheduled
-  (`ConfigRouteTrips`; the simulator's `unit_start` takes it); "approaching" push → M4.4 and `delay` alert → M4.3.
+  (`ConfigRouteTrips`; the simulator's `unit_start` takes it); "approaching" push → M4.4 and `delay` alert → M4.3;
+  after the commit, confirmed: ETA counted from the arrival at the last stop reached (never before now) instead of
+  "now +", and stops matched in route order (3-stop look-ahead) plus a time gate — a stop further on counts once the
+  trip has run half its offset, so a detour doesn't end detection.
   `internal/ingest/stops.go` (per-bus detector on the running trip's fixes: segment interpolation, exit margin
   +30 m, route order with a 3-stop look-ahead; kept only once the batch is stored; `UpsertTripStops` in the
   positions' tx), a unit TRIP_START/END refreshes the bus's cached trip, trip follow-up `MarkSkippedStops` (trips
