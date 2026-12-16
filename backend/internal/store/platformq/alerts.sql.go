@@ -355,6 +355,84 @@ func (q *Queries) QueueDelayPush(ctx context.Context, stops []byte, tenantID int
 	return result.RowsAffected(), nil
 }
 
+const queueSOSPush = `-- name: QueueSOSPush :execrows
+
+WITH due AS (
+    UPDATE alerts a
+    SET details = a.details || jsonb_build_object('pushed_at', $1::timestamptz, 'pushes', 1)
+    WHERE a.tenant_id = $2::bigint AND a.id = $3::bigint AND a.kind = 'sos' AND a.status = 'open'
+      AND NOT (a.details ? 'pushes')
+    RETURNING a.tenant_id, a.id, a.vehicle_id, a.trip_id, a.at, a.source, a.severity, 1 AS round
+)
+INSERT INTO notifications (tenant_id, user_id, event, channel, title, body, data, dedupe_key)
+SELECT d.tenant_id, u.id, 'sos', 'push', 'SOS',
+       coalesce(v.label, 'No bus') || CASE WHEN r.code IS NOT NULL THEN ' (' || r.code || ')' ELSE '' END
+         || ' at ' || to_char(d.at AT TIME ZONE 'Asia/Kolkata', 'HH24:MI')
+         || CASE d.source WHEN 'driver_app' THEN ' · from the driver app' ELSE '' END,
+       jsonb_build_object('screen', 'alert', 'alert_id', d.id, 'kind', 'sos', 'severity', d.severity,
+                          'bus', v.label, 'route', r.code, 'trip_id', d.trip_id, 'round', d.round),
+       'sos:' || d.id || ':' || u.id || ':' || d.round
+FROM due d
+LEFT JOIN vehicles v ON v.tenant_id = d.tenant_id AND v.id = d.vehicle_id
+LEFT JOIN trips t    ON t.tenant_id = d.tenant_id AND t.id = d.trip_id
+LEFT JOIN routes r   ON r.tenant_id = t.tenant_id AND r.id = t.route_id
+JOIN users u ON u.tenant_id = d.tenant_id AND u.is_active AND u.role IN ('owner', 'admin', 'transport_manager')
+            AND (u.campus_id IS NULL OR u.campus_id = coalesce(r.campus_id, v.campus_id))
+ON CONFLICT (tenant_id, dedupe_key) DO NOTHING
+`
+
+// ═══ M4.5: SOS pushes until acknowledged (docs/05 §7; human decisions 2026-12-16) ═══
+// Ingest → a unit's new SOS, same transaction: the first round of staff pushes. The alert records pushed_at/pushes
+// (the worker's repeats count from them); one 'sos' push (urgent, Android channel "sos") per active owner/admin/
+// transport manager who sees the campus (the trip's route campus, else the bus's; none → all-campus users only).
+// Dedupe "sos:<alert id>:<user id>:<round>". Only an open SOS that has never been pushed.
+func (q *Queries) QueueSOSPush(ctx context.Context, now time.Time, tenantID int64, alertID int64) (int64, error) {
+	result, err := q.db.Exec(ctx, queueSOSPush, now, tenantID, alertID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const queueSOSRepeats = `-- name: QueueSOSRepeats :execrows
+WITH due AS (
+    UPDATE alerts a
+    SET details = a.details || jsonb_build_object('pushed_at', $1::timestamptz,
+                                                  'pushes', coalesce((a.details->>'pushes')::int, 0) + 1)
+    WHERE a.kind = 'sos' AND a.status = 'open'
+      AND coalesce((a.details->>'pushed_at')::timestamptz, '-infinity') <= $2::timestamptz
+    RETURNING a.tenant_id, a.id, a.vehicle_id, a.trip_id, a.at, a.source, a.severity,
+              (a.details->>'pushes')::int AS round
+)
+INSERT INTO notifications (tenant_id, user_id, event, channel, title, body, data, dedupe_key)
+SELECT d.tenant_id, u.id, 'sos', 'push', CASE WHEN d.round > 1 THEN 'SOS — not acknowledged' ELSE 'SOS' END,
+       coalesce(v.label, 'No bus') || CASE WHEN r.code IS NOT NULL THEN ' (' || r.code || ')' ELSE '' END
+         || ' at ' || to_char(d.at AT TIME ZONE 'Asia/Kolkata', 'HH24:MI')
+         || CASE d.source WHEN 'driver_app' THEN ' · from the driver app' ELSE '' END,
+       jsonb_build_object('screen', 'alert', 'alert_id', d.id, 'kind', 'sos', 'severity', d.severity,
+                          'bus', v.label, 'route', r.code, 'trip_id', d.trip_id, 'round', d.round),
+       'sos:' || d.id || ':' || u.id || ':' || d.round
+FROM due d
+LEFT JOIN vehicles v ON v.tenant_id = d.tenant_id AND v.id = d.vehicle_id
+LEFT JOIN trips t    ON t.tenant_id = d.tenant_id AND t.id = d.trip_id
+LEFT JOIN routes r   ON r.tenant_id = t.tenant_id AND r.id = t.route_id
+JOIN users u ON u.tenant_id = d.tenant_id AND u.is_active AND u.role IN ('owner', 'admin', 'transport_manager')
+            AND (u.campus_id IS NULL OR u.campus_id = coalesce(r.campus_id, v.campus_id))
+ON CONFLICT (tenant_id, dedupe_key) DO NOTHING
+`
+
+// Worker → every minute: every SOS still open (not acknowledged, not resolved) whose last round was at or before @due_before (now − 55 s) pushes
+// the same staff again — no cap (human decision 2026-12-16); a unit's SOS_CLEAR doesn't stop it, only a human's ack
+// does. One statement for every school; each row is its alert's own tenant. An SOS never pushed (its raise failed to
+// queue) starts here at round 1.
+func (q *Queries) QueueSOSRepeats(ctx context.Context, now time.Time, dueBefore time.Time) (int64, error) {
+	result, err := q.db.Exec(ctx, queueSOSRepeats, now, dueBefore)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const raiseLateStarts = `-- name: RaiseLateStarts :many
 
 INSERT INTO alerts (tenant_id, kind, severity, vehicle_id, trip_id, at, details, source, source_key)
@@ -509,6 +587,37 @@ func (q *Queries) RaiseUnitOffline(ctx context.Context, dayBefore pgtype.Date, d
 		return nil, err
 	}
 	return items, nil
+}
+
+const sOSCleared = `-- name: SOSCleared :execrows
+UPDATE alerts SET details = details || $1::jsonb
+WHERE tenant_id = $2::bigint AND vehicle_id = $3::bigint AND kind = 'sos' AND source = 'unit'
+  AND details->>'cleared_at' IS NULL AND at BETWEEN $4::timestamptz AND $5::timestamptz
+`
+
+type SOSClearedParams struct {
+	Patch     []byte
+	TenantID  int64
+	VehicleID int64
+	Since     time.Time
+	ClearedAt time.Time
+}
+
+// Ingest → SOS_CLEAR (key switch at the unit, or the unit's ack of the command): the bus's unit SOS alerts of the last
+// day without one get cleared_at/cleared_by (@patch). They stay open and keep pushing until a human acknowledges
+// (human decision 2026-12-16).
+func (q *Queries) SOSCleared(ctx context.Context, arg SOSClearedParams) (int64, error) {
+	result, err := q.db.Exec(ctx, sOSCleared,
+		arg.Patch,
+		arg.TenantID,
+		arg.VehicleID,
+		arg.Since,
+		arg.ClearedAt,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const speedLimit = `-- name: SpeedLimit :one

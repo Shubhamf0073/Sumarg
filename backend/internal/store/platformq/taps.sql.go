@@ -138,7 +138,7 @@ type InsertUnitAlertParams struct {
 }
 
 // Ingest → unknown card (normal) or SOS (critical) from a unit (docs/05 §3, §4, §7): one per source_key, with the
-// tap's photo if it arrived first. Staff pushes for SOS are M4.5.
+// tap's photo if it arrived first. An SOS then queues its staff pushes (QueueSOSPush, M4.5).
 func (q *Queries) InsertUnitAlert(ctx context.Context, arg InsertUnitAlertParams) (int64, error) {
 	row := q.db.QueryRow(ctx, insertUnitAlert,
 		arg.TenantID,

@@ -855,6 +855,7 @@ CREATE TABLE alerts (
     FOREIGN KEY (tenant_id, photo_file_id)   REFERENCES files (tenant_id, id)
 );
 CREATE INDEX alerts_open ON alerts (tenant_id, at DESC) WHERE status <> 'resolved';
+CREATE INDEX alerts_sos_open ON alerts (id) WHERE kind = 'sos' AND status = 'open';  -- worker: SOS repeats (M4.5)
 
 CREATE TABLE incidents (                           -- reported by crew or admin (demo: Incidents)
     id             bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
@@ -892,6 +893,7 @@ CREATE TABLE notifications (                       -- outbox for push/SMS (worke
                                                      -- "alert:<alert id>:<user id>" (inspection_failed adds ":<alert at µs>":
                                                      -- a reopen pushes again), "delay:<trip id>:<stop id>:<guardian id>",
                                                      -- "approaching:<trip id>:<stop id>:<guardian id>"
+                                                     -- "sos:<alert id>:<user id>:<round>" (staff; repeats until ack, M4.5)
     status           text    NOT NULL DEFAULT 'queued' CHECK (status IN ('queued','sent','failed','skipped')),
     attempts         smallint NOT NULL DEFAULT 0,
     next_attempt_at  timestamptz NOT NULL DEFAULT now(),

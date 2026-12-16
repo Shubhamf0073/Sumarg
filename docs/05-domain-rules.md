@@ -147,7 +147,7 @@ As built (M4.3a; human decisions 2026-12-08):
   confirms from fixes).
 - A critical/high alert queues, in its transaction, one `alert` push (`notifications.user_id`, dedupe
   `alert:<alert id>:<user id>`) per active owner/admin/transport manager whose campus is the trip's route campus
-  (else the bus's) or all; M4.4 sends them. SOS staff pushes stay with M4.5.
+  (else the bus's) or all; M4.4 sends them. SOS pushes its own way (urgent, repeated until acknowledged: §7).
 
 As built (M4.3b; human decisions 2026-12-16):
 - **Unit offline** (worker, every minute): the unit installed on a trip's bus has sent nothing for 10 min within the
@@ -251,6 +251,28 @@ the Firebase iOS messaging SDK in M5.3 — so FCM HTTP v1 is the only sender pat
 Unit button or driver app → `sos` alert (critical) with live location; push + portal siren to owner, admins and the
 campus's transport managers; repeats every 60 s until acknowledged. Clear: key switch at the unit, or by an admin
 (command `SOS_CLEAR`). Parents are not notified automatically (a human decides what to tell them).
+
+As built (M4.5; human decisions 2026-12-16):
+- **Raise:** the unit's `SOS` event (ingest, at the event's time and fix) or `POST /crew/sos` from the driver app —
+  the trip's driver **or attendant**, on a trip of theirs dated today (IST) or still running (a given `trip_id`
+  otherwise → 404; none given → their running trip, else today's whose planned start is nearest; none at all → an
+  alert without trip or bus, seen and pushed only to all-campus staff). Position: the phone's, else the bus's last
+  fix (`details.position` = `app`/`bus`, `pos_at`), else none. Once per `Idempotency-Key` per user.
+- **Push:** in the raising transaction, one urgent `sos` push (Android channel `sos`) per active owner/admin/
+  transport manager who sees the alert's campus (the trip's route campus, else the bus's). The worker's minute
+  clock pushes the same staff again ("SOS — not acknowledged") once the last round is ≥ 55 s old, while the alert
+  is `open` — **no cap**; `details.pushed_at`/`pushes` count the rounds (dedupe `sos:<alert>:<user>:<round>`).
+- **Siren:** every portal screen of a `live` user polls the open SOS alerts of their scope every 10 s and, while
+  any is listed, shows a full-screen alarm with a Web Audio siren (the browser needs one click on the page before
+  it plays) and **Acknowledge**; acknowledging (`POST /school/alerts/{id}/acknowledge`) stops the siren and the
+  repeats for everyone.
+- **Clear at the unit** (`SOS_CLEAR`, key switch) records `cleared_at`/`cleared_by` on the bus's unit SOS alerts of
+  the last day; the alert **stays open and keeps ringing** until a human acknowledges (a driver under duress can't
+  silence it). The admin's `SOS_CLEAR` command from the portal is M6.1.
+- **Open (decide before the first school):** owners, admins and transport managers can't sign in to the app, so they
+  have no push tokens and every staff push (SOS and other alerts) is skipped "no live push token" — today the portal
+  siren is the only alarm, and only in an open tab. Options: SOS SMS/voice fallback to staff (needs a DLT template)
+  or staff sign-in in the app (M5).
 
 ## 8. Absences and requests
 Absence for a date/direction (until 06:00 for morning, 12:00 for afternoon, configurable later): the student is

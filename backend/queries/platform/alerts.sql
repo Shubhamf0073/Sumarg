@@ -277,3 +277,71 @@ WHERE t.ended_at > @since::timestamptz AND t.status = 'completed'
 ORDER BY t.tenant_id, t.id, b.student_id
 ON CONFLICT (tenant_id, source_key) DO NOTHING
 RETURNING tenant_id, id;
+
+-- ═══ M4.5: SOS pushes until acknowledged (docs/05 §7; human decisions 2026-12-16) ═══
+
+-- name: QueueSOSPush :execrows
+-- Ingest → a unit's new SOS, same transaction: the first round of staff pushes. The alert records pushed_at/pushes
+-- (the worker's repeats count from them); one 'sos' push (urgent, Android channel "sos") per active owner/admin/
+-- transport manager who sees the campus (the trip's route campus, else the bus's; none → all-campus users only).
+-- Dedupe "sos:<alert id>:<user id>:<round>". Only an open SOS that has never been pushed.
+WITH due AS (
+    UPDATE alerts a
+    SET details = a.details || jsonb_build_object('pushed_at', @now::timestamptz, 'pushes', 1)
+    WHERE a.tenant_id = @tenant_id::bigint AND a.id = @alert_id::bigint AND a.kind = 'sos' AND a.status = 'open'
+      AND NOT (a.details ? 'pushes')
+    RETURNING a.tenant_id, a.id, a.vehicle_id, a.trip_id, a.at, a.source, a.severity, 1 AS round
+)
+INSERT INTO notifications (tenant_id, user_id, event, channel, title, body, data, dedupe_key)
+SELECT d.tenant_id, u.id, 'sos', 'push', 'SOS',
+       coalesce(v.label, 'No bus') || CASE WHEN r.code IS NOT NULL THEN ' (' || r.code || ')' ELSE '' END
+         || ' at ' || to_char(d.at AT TIME ZONE 'Asia/Kolkata', 'HH24:MI')
+         || CASE d.source WHEN 'driver_app' THEN ' · from the driver app' ELSE '' END,
+       jsonb_build_object('screen', 'alert', 'alert_id', d.id, 'kind', 'sos', 'severity', d.severity,
+                          'bus', v.label, 'route', r.code, 'trip_id', d.trip_id, 'round', d.round),
+       'sos:' || d.id || ':' || u.id || ':' || d.round
+FROM due d
+LEFT JOIN vehicles v ON v.tenant_id = d.tenant_id AND v.id = d.vehicle_id
+LEFT JOIN trips t    ON t.tenant_id = d.tenant_id AND t.id = d.trip_id
+LEFT JOIN routes r   ON r.tenant_id = t.tenant_id AND r.id = t.route_id
+JOIN users u ON u.tenant_id = d.tenant_id AND u.is_active AND u.role IN ('owner', 'admin', 'transport_manager')
+            AND (u.campus_id IS NULL OR u.campus_id = coalesce(r.campus_id, v.campus_id))
+ON CONFLICT (tenant_id, dedupe_key) DO NOTHING;
+
+-- name: QueueSOSRepeats :execrows
+-- Worker → every minute: every SOS still open (not acknowledged, not resolved) whose last round was at or before @due_before (now − 55 s) pushes
+-- the same staff again — no cap (human decision 2026-12-16); a unit's SOS_CLEAR doesn't stop it, only a human's ack
+-- does. One statement for every school; each row is its alert's own tenant. An SOS never pushed (its raise failed to
+-- queue) starts here at round 1.
+WITH due AS (
+    UPDATE alerts a
+    SET details = a.details || jsonb_build_object('pushed_at', @now::timestamptz,
+                                                  'pushes', coalesce((a.details->>'pushes')::int, 0) + 1)
+    WHERE a.kind = 'sos' AND a.status = 'open'
+      AND coalesce((a.details->>'pushed_at')::timestamptz, '-infinity') <= @due_before::timestamptz
+    RETURNING a.tenant_id, a.id, a.vehicle_id, a.trip_id, a.at, a.source, a.severity,
+              (a.details->>'pushes')::int AS round
+)
+INSERT INTO notifications (tenant_id, user_id, event, channel, title, body, data, dedupe_key)
+SELECT d.tenant_id, u.id, 'sos', 'push', CASE WHEN d.round > 1 THEN 'SOS — not acknowledged' ELSE 'SOS' END,
+       coalesce(v.label, 'No bus') || CASE WHEN r.code IS NOT NULL THEN ' (' || r.code || ')' ELSE '' END
+         || ' at ' || to_char(d.at AT TIME ZONE 'Asia/Kolkata', 'HH24:MI')
+         || CASE d.source WHEN 'driver_app' THEN ' · from the driver app' ELSE '' END,
+       jsonb_build_object('screen', 'alert', 'alert_id', d.id, 'kind', 'sos', 'severity', d.severity,
+                          'bus', v.label, 'route', r.code, 'trip_id', d.trip_id, 'round', d.round),
+       'sos:' || d.id || ':' || u.id || ':' || d.round
+FROM due d
+LEFT JOIN vehicles v ON v.tenant_id = d.tenant_id AND v.id = d.vehicle_id
+LEFT JOIN trips t    ON t.tenant_id = d.tenant_id AND t.id = d.trip_id
+LEFT JOIN routes r   ON r.tenant_id = t.tenant_id AND r.id = t.route_id
+JOIN users u ON u.tenant_id = d.tenant_id AND u.is_active AND u.role IN ('owner', 'admin', 'transport_manager')
+            AND (u.campus_id IS NULL OR u.campus_id = coalesce(r.campus_id, v.campus_id))
+ON CONFLICT (tenant_id, dedupe_key) DO NOTHING;
+
+-- name: SOSCleared :execrows
+-- Ingest → SOS_CLEAR (key switch at the unit, or the unit's ack of the command): the bus's unit SOS alerts of the last
+-- day without one get cleared_at/cleared_by (@patch). They stay open and keep pushing until a human acknowledges
+-- (human decision 2026-12-16).
+UPDATE alerts SET details = details || @patch::jsonb
+WHERE tenant_id = @tenant_id::bigint AND vehicle_id = @vehicle_id::bigint AND kind = 'sos' AND source = 'unit'
+  AND details->>'cleared_at' IS NULL AND at BETWEEN @since::timestamptz AND @cleared_at::timestamptz;

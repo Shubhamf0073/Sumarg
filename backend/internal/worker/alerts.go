@@ -30,7 +30,7 @@ const (
 // queues the parents' "approaching" pushes (M4.4, docs/05 §5):
 // late_start (high, staff pushed), unit_offline (high on a started trip, staff pushed; else normal) and delay (normal, + parent 'delay' rows), for every
 // school, every minute. Each alert stays open for staff when its condition clears; the clear time goes into its
-// details (started_at, back_at).
+// details (started_at, back_at). It also repeats the staff pushes of every SOS not yet acknowledged (M4.5, docs/05 §7).
 type AlertClock struct {
 	DB    InPlatform
 	Log   *slog.Logger
@@ -44,6 +44,7 @@ type AlertResult struct {
 	Delays      int // delay alerts raised or moved to another stop/lateness
 	DelayPushes int // parent 'delay' rows queued
 	Approaches  int // parent 'approaching' rows queued
+	SOSPushes   int // staff 'sos' rows queued for SOS alerts still not acknowledged (M4.5)
 }
 
 // Run checks at start and then every minute until ctx ends; a failed check is logged and tried again next minute.
@@ -62,15 +63,35 @@ func (w AlertClock) Run(ctx context.Context) error {
 	}
 }
 
-// Check runs the three checks at now (tests call it directly with their own now); one failing doesn't stop the
+// Check runs the checks at now (tests call it directly with their own now); one failing doesn't stop the
 // others.
 func (w AlertClock) Check(ctx context.Context, now time.Time) (AlertResult, error) {
 	var out AlertResult
-	var errs [3]error
+	var errs [4]error
+	out.SOSPushes, errs[3] = w.sosRepeats(ctx, now) // first: an SOS must not wait on the other checks
 	out.LateStarts, errs[0] = w.lateStarts(ctx, now)
 	out.Offline, errs[1] = w.unitsOffline(ctx, now)
 	out.Delays, out.DelayPushes, out.Approaches, errs[2] = w.delays(ctx, now)
 	return out, errors.Join(errs[:]...)
+}
+
+// sosRepeat: an SOS still open pushes its staff again once its last round is this old (the clock ticks every
+// minute; the slack keeps a slightly early tick from skipping a round).
+const sosRepeat = 55 * time.Second
+
+// sosRepeats queues another round of staff pushes for every SOS still open — until a human acknowledges it, no cap
+// (human decisions 2026-12-16).
+func (w AlertClock) sosRepeats(ctx context.Context, now time.Time) (int, error) {
+	var n int64
+	err := w.DB(ctx, func(tx pgx.Tx) error {
+		var err error
+		n, err = platformq.New(tx).QueueSOSRepeats(ctx, now, now.Add(-sosRepeat))
+		return err
+	})
+	if err != nil {
+		return 0, fmt.Errorf("alerts: sos repeats: %w", err)
+	}
+	return int(n), nil
 }
 
 func (w AlertClock) lateStarts(ctx context.Context, now time.Time) (int, error) {

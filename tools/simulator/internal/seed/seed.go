@@ -174,6 +174,12 @@ func Seed(ctx context.Context, pool *pgxpool.Pool, sc *scenario.Scenario, plan *
 			RETURNING id`, &campus, s.TenantID, school[0], school[1]); err != nil {
 			return err
 		}
+		// The school's owner receives the staff pushes an SOS queues (M4.5). Password hash "x" is no Argon2 hash:
+		// the account can never sign in.
+		if err := ex("owner", `INSERT INTO users (tenant_id, name, mobile, role, password_hash)
+			VALUES ($1, 'Sim owner', '9000000000', 'owner', 'x')`, s.TenantID); err != nil {
+			return err
+		}
 		reg := fmt.Sprintf("GJ01SM%04d", s.TenantID%10000)
 		if err := q("bus", `INSERT INTO vehicles (tenant_id, campus_id, reg_no, label, seats) VALUES ($1, $2, $3, 'Sim Bus', 40)
 			RETURNING id`, &s.Vehicle, s.TenantID, campus, reg); err != nil {

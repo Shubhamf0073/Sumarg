@@ -203,7 +203,8 @@ and its host tests, Expo app config.
     that bus's `no_trip` taps of the day that fall inside the trip through the same tap logic
   - [x] M4.2a: unit `TRIP_START`/`TRIP_END` are stored only; until M4.2 starts the server trip from them, taps on a
     trip started only at the unit are `no_trip` (the re-check above picks them up)
-  - [ ] M4.5: SOS raises the alert only; staff pushes, siren, repeat until ack; SOS_CLEAR resolves nothing yet
+  - [x] M4.5: SOS raises the alert only; staff pushes, siren, repeat until ack; SOS_CLEAR resolves nothing yet
+    (done in M4.5: SOS_CLEAR records `cleared_at`, resolves nothing — human decision 2026-12-16)
   - [ ] M5.2: manual marks take the same per-student lock (`LockStudentTaps`, key space 1) and the same
     board/alight/duplicate rule as taps
   - [ ] M6.3: `boardings.unit_id` and `trips.unit_id` reference `bus_units (tenant_id, id)`: a unit with boardings
@@ -402,14 +403,33 @@ and its host tests, Expo app config.
   start/end/auto-end), `…Platform` (unit TRIP_START/TRIP_END/auto-end), `QueueFromSchoolStarted` (TAP tx, re-check
   too); gu/hi texts in `push_text.go`; tests: host render, two-school integration (unit and app paths, absent, geofence
   in/out, from-school once, other school nothing); simulator `trip_pushes` expectation on unit-trip; docs/05 §6.
-  - [ ] Follow-ups: `make sim` unit-trip not run yet (expects 3/3 trip pushes); untested here: auto-end on a new start
+  - [ ] Follow-ups: ~~`make sim` unit-trip not run yet~~ (passes, run in M4.5); untested here: auto-end on a new start
     with its arrival, the last-fix fallback when TRIP_END has no position, a voided board, a repeated end; a unit
     TRIP_START that ends the running trip uses the new start's position for the old trip's arrival (review: a bus
     that starts elsewhere gives a false or missing arrival — pass no position?); a unit start replayed late still
     sends `trip_started` ("(delayed update)"); a from-school board of a child marked absent still sends it; no school
     setting for these two pushes; "reached school at" is the end time, not the geofence entry; gu/hi texts want a
     native speaker's check.
-- [ ] M4.5 SOS end to end (unit + app) with siren on the portal and repeat until ack **[review]**
+- [x] M4.5 SOS end to end (unit + app) with siren on the portal and repeat until ack **[review]**
+  (human decisions 2026-12-16: a unit's `SOS_CLEAR` records `cleared_at`/`cleared_by` and the alert keeps ringing
+  until a human acknowledges; the admin's `SOS_CLEAR` command → M6.1; app SOS by the trip's driver or attendant on a
+  trip dated today or still running; repeats every minute until acknowledged, no cap.) Ingest's unit SOS queues the
+  first round of urgent `sos` staff pushes in the event tx (`QueueSOSPush`); worker `AlertClock` repeats them
+  (`QueueSOSRepeats`, rounds in `details.pushed_at`/`pushes`, dedupe `sos:<alert>:<user>:<round>`, migration 00024
+  `alerts_sos_open`); `POST /crew/sos` (Idempotency-Key; phone position else the bus's last fix); `GET
+  /school/alerts/sos` + `POST /school/alerts/{id}/acknowledge` (live, campus scope); portal full-screen siren (Web
+  Audio) on every screen. The app's SOS button itself is M5.2 (screen is a stub). Tests: two-school integration
+  (unit + app, scope, repeats, clear, ack, retry, refusals); simulator morning-route `sos` expectation (seed adds a
+  non-login owner); `make sim` morning-route and unit-trip pass. docs/04, 05 §7, 13, schema.sql.
+  - [ ] **Decide before the first school:** staff (owner/admin/transport manager) can't sign in to the app, so every
+    staff push — SOS and other alerts — is skipped "no live push token"; the portal siren in an open tab is the only
+    alarm. SOS SMS/voice fallback to staff (DLT template) or staff app sign-in (M5)?
+  - [ ] Follow-ups (review, minor): no limit on app SOS alerts per user (each new Idempotency-Key raises another,
+    repeating forever — reuse the user's open SOS on the same trip, or rate-limit?); `QueueSOSRepeats` ignores the
+    school's status (a suspended/archived school's open SOS keeps queueing) and, while staff pushes are skipped, each
+    open SOS writes staff × 1440 skipped rows a day — purge skipped `sos` rows with retention; a unit SOS replayed
+    late pushes at once with its old time in the body and no "(delayed update)" note; Biome's native binary is
+    missing in `frontend/` and `mobile/` node_modules here (portal/app lint not run; `tsc` passes).
 
 ### M5 — Mobile app (3 d, lane 2 from M1)
 - [ ] M5.1 Parent: home, child, live map (react-native-maps, Google), ETA, trip timeline, notifications, absence, requests, settings, language

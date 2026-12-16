@@ -110,6 +110,16 @@ type Expect struct {
 	Trip *TripExpect `json:"trip,omitempty"`
 	// TripPushes counts the school's trip_started / arrived_school push rows (M4.4b), checked when given.
 	TripPushes map[string]int `json:"trip_pushes,omitempty"`
+	// SOS checks every SOS alert of the school (M4.5), when given.
+	SOS *SOSExpect `json:"sos,omitempty"`
+}
+
+// SOSExpect is what each SOS alert must show: its staff pushes queued at once (urgent 'sos' rows, never to
+// parents), the unit's SOS_CLEAR recorded, and its status (a clear leaves it open until a human acknowledges).
+type SOSExpect struct {
+	StaffPushed bool   `json:"staff_pushed"`
+	Cleared     bool   `json:"cleared"`
+	Status      string `json:"status"`
 }
 
 // TripExpect is the trip's expected start/end sources (trips.started_by / ended_by).

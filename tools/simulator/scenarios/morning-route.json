@@ -41,6 +41,7 @@
       { "kind": "sos", "severity": "critical", "photo": false }
     ],
     "photos": 5,
+    "sos": { "staff_pushed": true, "cleared": true, "status": "open" },
     "live": true
   }
 }

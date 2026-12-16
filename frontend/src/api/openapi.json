@@ -36,6 +36,40 @@
         ],
         "type": "object"
       },
+      "Ack": {
+        "additionalProperties": false,
+        "properties": {
+          "acknowledged_at": {
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "open",
+              "acknowledged",
+              "resolved"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "status",
+          "acknowledged_at"
+        ],
+        "type": "object"
+      },
       "AdminMeBody": {
         "additionalProperties": false,
         "properties": {
@@ -64,6 +98,41 @@
           "name",
           "email",
           "role"
+        ],
+        "type": "object"
+      },
+      "Alert": {
+        "additionalProperties": false,
+        "properties": {
+          "at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "id": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "status": {
+            "enum": [
+              "open",
+              "acknowledged",
+              "resolved"
+            ],
+            "type": "string"
+          },
+          "trip_id": {
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "at",
+          "trip_id",
+          "status"
         ],
         "type": "object"
       },
@@ -2281,6 +2350,31 @@
         ],
         "type": "object"
       },
+      "Request": {
+        "additionalProperties": false,
+        "properties": {
+          "lat": {
+            "description": "the phone's position, with lon; omitted → the bus's last fix",
+            "format": "double",
+            "maximum": 90,
+            "minimum": -90,
+            "type": "number"
+          },
+          "lon": {
+            "format": "double",
+            "maximum": 180,
+            "minimum": -180,
+            "type": "number"
+          },
+          "trip_id": {
+            "description": "one of my trips, today's or still running (else 404); omitted → my running trip, else today's nearest",
+            "format": "int64",
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        "type": "object"
+      },
       "Route": {
         "additionalProperties": false,
         "properties": {
@@ -2536,6 +2630,133 @@
           "shift",
           "planned_start",
           "is_active"
+        ],
+        "type": "object"
+      },
+      "SOS": {
+        "additionalProperties": false,
+        "properties": {
+          "at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "bus": {
+            "description": "null: raised from the app with no trip today",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "cleared_at": {
+            "description": "cleared at the unit (key switch): still open until acknowledged",
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "lat": {
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "lon": {
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "pos_at": {
+            "description": "the bus's last fix time, when position = bus",
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "position": {
+            "description": "where lat/lon came from: the unit's fix, the app's, the bus's last fix (pos_at), none",
+            "enum": [
+              "unit",
+              "app",
+              "bus",
+              "none"
+            ],
+            "type": "string"
+          },
+          "pushes": {
+            "description": "rounds of staff pushes so far (one a minute)",
+            "format": "int64",
+            "type": "integer"
+          },
+          "raised_by": {
+            "description": "the crew member who pressed it in the app",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "route": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "source": {
+            "description": "the bus unit's button or the driver app",
+            "enum": [
+              "unit",
+              "driver_app"
+            ],
+            "type": "string"
+          },
+          "trip_id": {
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "at",
+          "source",
+          "bus",
+          "route",
+          "trip_id",
+          "lat",
+          "lon",
+          "position",
+          "pos_at",
+          "raised_by",
+          "cleared_at",
+          "pushes"
+        ],
+        "type": "object"
+      },
+      "SOSList": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/SOS"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "items"
         ],
         "type": "object"
       },
@@ -6592,6 +6813,109 @@
         ]
       }
     },
+    "/api/crew/sos": {
+      "post": {
+        "operationId": "crew-sos",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 64,
+              "minLength": 8,
+              "pattern": "^[A-Za-z0-9_-]+$",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Request"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Alert"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "423": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Locked"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "SOS (driver or attendant): a critical alert for the school, pushed every minute and ringing the portal until acknowledged. Once per Idempotency-Key (a retry → the same alert)",
+        "tags": [
+          "crew"
+        ]
+      }
+    },
     "/api/crew/trips/{id}/end": {
       "post": {
         "operationId": "crew-trip-end",
@@ -7242,6 +7566,150 @@
         "summary": "Tracking: the bus of a route carrying one of my children, only while its trip runs (else 409 no_trip); polled every 10 s",
         "tags": [
           "parent"
+        ]
+      }
+    },
+    "/api/school/alerts/sos": {
+      "get": {
+        "operationId": "alerts-sos",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SOSList"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Open SOS alerts of my scope, newest first (at most 20): the portal rings its siren while any is listed. Polled every 10 s on every screen",
+        "tags": [
+          "school"
+        ]
+      }
+    },
+    "/api/school/alerts/{id}/acknowledge": {
+      "post": {
+        "operationId": "alerts-acknowledge",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Ack"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "423": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Locked"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Acknowledge an open alert (an SOS stops repeating its pushes and ringing); already acknowledged or resolved → unchanged, 200",
+        "tags": [
+          "school"
         ]
       }
     },

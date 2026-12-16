@@ -131,7 +131,7 @@ ON CONFLICT (tenant_id, dedupe_key) DO NOTHING;
 
 -- name: InsertUnitAlert :one
 -- Ingest → unknown card (normal) or SOS (critical) from a unit (docs/05 §3, §4, §7): one per source_key, with the
--- tap's photo if it arrived first. Staff pushes for SOS are M4.5.
+-- tap's photo if it arrived first. An SOS then queues its staff pushes (QueueSOSPush, M4.5).
 INSERT INTO alerts (tenant_id, kind, severity, vehicle_id, trip_id, at, lat, lon, details, source, source_key,
                     photo_file_id)
 VALUES (@tenant_id::bigint, @kind::text, @severity::text, @vehicle_id::bigint, sqlc.narg(trip_id)::bigint,

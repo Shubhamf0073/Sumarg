@@ -207,6 +207,41 @@ func Run(ctx context.Context, pool *pgxpool.Pool, sc *scenario.Scenario, s seed.
 			fail("alerts: got %v, want %v", gotAlerts, sc.Expect.Alerts)
 		}
 
+		// SOS (M4.5): staff pushed at once (never parents), the unit's clear recorded, status as expected.
+		if want := sc.Expect.SOS; want != nil {
+			rows, err := tx.Query(ctx, `SELECT a.status, a.details ? 'cleared_at',
+					(SELECT count(*) FROM notifications n WHERE n.tenant_id = a.tenant_id AND n.event = 'sos'
+					   AND n.user_id IS NOT NULL AND (n.data->>'alert_id')::bigint = a.id),
+					(SELECT count(*) FROM notifications n WHERE n.tenant_id = a.tenant_id AND n.event = 'sos'
+					   AND n.guardian_id IS NOT NULL)
+				FROM alerts a WHERE a.tenant_id = $1 AND a.kind = 'sos' ORDER BY a.at, a.id`, s.TenantID)
+			if err != nil {
+				return fmt.Errorf("sos: %w", err)
+			}
+			n := 0
+			for rows.Next() {
+				var status string
+				var cleared bool
+				var staff, parents int
+				if err := rows.Scan(&status, &cleared, &staff, &parents); err != nil {
+					rows.Close()
+					return fmt.Errorf("sos: %w", err)
+				}
+				n++
+				if status != want.Status || cleared != want.Cleared || (staff > 0) != want.StaffPushed || parents != 0 {
+					fail("sos %d: status %s, cleared %v, staff pushes %d, parent pushes %d; want %+v", n, status,
+						cleared, staff, parents, *want)
+				}
+			}
+			rows.Close()
+			if err := rows.Err(); err != nil {
+				return fmt.Errorf("sos: %w", err)
+			}
+			if n == 0 {
+				fail("sos: no SOS alert")
+			}
+		}
+
 		// Photos filed for the school.
 		var photos int
 		if err := tx.QueryRow(ctx, `SELECT count(*) FROM files WHERE tenant_id = $1 AND kind = 'boarding_photo'`,

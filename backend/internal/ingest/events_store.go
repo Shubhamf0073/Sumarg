@@ -69,12 +69,15 @@ func (s DBPipeline) StoreEvents(ctx context.Context, u Unit, evs []Event, receiv
 			}
 			res.Stored++
 			if bus != nil {
-				ev := storedEvent{Event: e, id: id, key: key, tenant: u.TenantID, unit: u.ID, bus: *bus}
+				ev := storedEvent{Event: e, id: id, key: key, tenant: u.TenantID, unit: u.ID, bus: *bus,
+					received: received}
 				switch e.Kind {
 				case protocol.KindTap:
 					err = tap(ctx, q, ev, &res)
 				case protocol.KindSOS:
 					err = sos(ctx, q, ev, &res)
+				case protocol.KindSOSClear:
+					err = sosClear(ctx, q, ev)
 				case protocol.KindTripStart, protocol.KindTripEnd:
 					err = tripEvent(ctx, q, ev, &res)
 				case protocol.KindTamper, protocol.KindPowerCut, protocol.KindPowerRestore:
@@ -102,6 +105,7 @@ type storedEvent struct {
 	Event
 	id, tenant, unit, bus int64
 	key                   string
+	received              time.Time
 }
 
 // promoteHeldPhoto moves the tap's held photo (unit_rejects, pending_tap) into the school's files, if there is one.
@@ -258,7 +262,8 @@ func tapOnTrip(ctx context.Context, q *platformq.Queries, ev storedEvent, uid st
 	return q.SetEventOutcome(ctx, kind, tripID, ev.tenant, ev.id)
 }
 
-// sos raises the critical SOS alert (docs/05 §7); staff pushes, siren and repeat-until-ack are M4.5.
+// sos raises the critical SOS alert (docs/05 §7) and, in the same transaction, its first round of urgent staff
+// pushes; the worker repeats them every minute until a human acknowledges (M4.5). A resent SOS raises nothing new.
 func sos(ctx context.Context, q *platformq.Queries, ev storedEvent, res *EventResult) error {
 	trip, err := tripAt(ctx, q, ev, nil)
 	if err != nil {
@@ -274,13 +279,39 @@ func sos(ctx context.Context, q *platformq.Queries, ev storedEvent, res *EventRe
 	if err != nil {
 		return err
 	}
-	if _, err := q.InsertUnitAlert(ctx, platformq.InsertUnitAlertParams{TenantID: ev.tenant, Kind: "sos",
+	id, err := q.InsertUnitAlert(ctx, platformq.InsertUnitAlertParams{TenantID: ev.tenant, Kind: "sos",
 		Severity: "critical", VehicleID: ev.bus, TripID: tripID, At: ev.At, Lat: ev.Lat, Lon: ev.Lon,
-		Details: details, SourceKey: ev.key}); err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		Details: details, SourceKey: ev.key})
+	switch {
+	case errors.Is(err, pgx.ErrNoRows): // can't happen: the event was new
+	case err != nil:
 		return err
+	default:
+		if _, err := q.QueueSOSPush(ctx, ev.received, ev.tenant, id); err != nil {
+			return err
+		}
 	}
 	res.Alerts++
 	return q.SetEventOutcome(ctx, resultAlert, tripID, ev.tenant, ev.id)
+}
+
+// sosClear records SOS_CLEAR (key switch, or the unit acting on the command) on the bus's unit SOS alerts of the last
+// day: cleared_at/cleared_by in their details. They stay open and keep ringing until a human acknowledges (human
+// decision 2026-12-16).
+func sosClear(ctx context.Context, q *platformq.Queries, ev storedEvent) error {
+	var d protocol.SOSClearDetail
+	_ = json.Unmarshal(ev.D, &d) // optional
+	by := d.By
+	if by == "" {
+		by = "unit"
+	}
+	patch, err := json.Marshal(map[string]any{"cleared_at": ev.At, "cleared_by": by})
+	if err != nil {
+		return err
+	}
+	_, err = q.SOSCleared(ctx, platformq.SOSClearedParams{Patch: patch, TenantID: ev.tenant, VehicleID: ev.bus,
+		Since: ev.At.Add(-24 * time.Hour), ClearedAt: ev.At})
+	return err
 }
 
 // photoKey is the photo's storage key: fixed per tap, so a resend rewrites the same file (no orphans).

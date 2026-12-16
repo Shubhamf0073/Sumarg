@@ -10,7 +10,7 @@ Machine contract = OpenAPI 3.1 built by huma from the Go handlers; `make gen-api
 | Errors | flat `{"code","message","request_id","fields"?}` (`fields` = `[{"path","message"}]`, validation errors only); out-of-scope ids → 404 `not_found` |
 | Paging | `?limit=50&after=<cursor>` → `{items, next}` (limit+1) |
 | Idempotency | Manual marks, incidents, SOS from the app carry `Idempotency-Key` |
-| Live | Live endpoints are served from memory, `Cache-Control: no-store`, polled every 10 s only on live screens |
+| Live | Live endpoints are served from memory, `Cache-Control: no-store`, polled every 10 s only on live screens (exception: the SOS siren list, `GET /school/alerts/sos`, polled every 10 s on every portal screen — a small indexed query, not from memory) |
 
 ## Auth (all clients)
 | Method | Path | Body → Result |
@@ -48,7 +48,7 @@ Auth errors: 401 `bad_credentials` (one body for unknown school, unknown mobile,
 | POST | `/crew/trips/{id}/start` | driver only; today's `scheduled` trip with a passed inspection or the school's override (else 409 `inspection_required` / `inspection_failed`, `trip_not_today`, `trip_not_scheduled`). The bus runs one trip at a time: another trip running on it → 409 `trip_running` (message names its route and start); `{end_running: true}` (after the driver confirms) completes that one (`ended_by auto`) first. `started_by driver_app`, audited `trip.started`; a retry of a start already done → 200. NOTIFY `sf_trips`: ingest queues TRIP_START for the bus's unit (docs/13 §5) → the trip state |
 | POST | `/crew/trips/{id}/end` | driver only; the `started` trip (else 409 `trip_not_started`) is completed now (`ended_by driver_app`), audited `trip.ended`; a retry → 200; ingest queues TRIP_END → the trip state |
 | POST | `/crew/trips/{id}/boardings` | manual mark `{student_id, kind, reason, qr?}` (Idempotency-Key) |
-| POST | `/crew/sos` | `{trip_id?, lat, lon}` → critical alert |
+| POST | `/crew/sos` | driver **or attendant** (human decision 2026-12-16); header `Idempotency-Key` (8–64 of `A-Za-z0-9_-`, required → else 400 `validation_failed`); body optional `{trip_id?, lat?, lon?}` — `trip_id` one of my trips dated today (IST) or still running (else 404), omitted → my running trip, else today's nearest planned start, else none; `lat`/`lon` together (one alone → 422 `value_invalid`), omitted → the bus's last fix. Raises the critical `sos` alert and queues its urgent staff pushes (repeated every minute until acknowledged, docs/05 §7), audited `alert.sos`; a retry with the same key → the same alert, nothing new → `{id, at, trip_id, status}` |
 | POST | `/crew/incidents` | multipart: fields + up to 4 photos |
 | GET | `/crew/trips/{id}/live` | `{trip_id, bus, online, position?, next_stop?}` as the parent's — a trip where I am driver or attendant (else 404), only while it is `started` (else 409 `no_trip`); `next_stop` as the parent's |
 
@@ -67,6 +67,8 @@ follow the paging rule; all writes are audited. Permissions and campus scope: do
 | `GET /school/campuses/{id}` | `settings` or `transport` | out of scope → 404 |
 | `POST /school/campuses` | `settings`, all-campus user | `code` (`^[A-Z0-9]{2,8}$`; editable — only a lookup key for the onboarding CSVs, rows link by id), name, address, lat, lon, geofence_m (30–1000); taken code → 409 `duplicate` |
 | `PATCH /school/campuses/{id}` | `settings`, all-campus user | body carries `version`; stale → 409 `campus_changed`; `is_active: false` while in use → 409 `campus_in_use`; a new lat/lon clears the stored path of every route on the campus and bumps their versions (recomputed on each one's next stops save) |
+| `GET /school/alerts/sos` | `live` | the siren (M4.5): open SOS alerts of my scope (the alert's trip route campus, else its bus's; neither → all-campus users only), newest first, at most 20 — `{items[{id, at, source, bus, route, trip_id, lat, lon, position (unit/app/bus/none), pos_at, raised_by, cleared_at, pushes}]}`; polled every 10 s on every portal screen (also in a background tab) |
+| `POST /school/alerts/{id}/acknowledge` | `live` | an open alert of my scope → `acknowledged` (an SOS stops ringing and repeating), audited `alert.acknowledged`; already acknowledged/resolved → 200 unchanged; out of scope → 404 → `{id, kind, status, acknowledged_at}` |
 | `GET /school/vehicles` | `transport` | paged by id; a campus user gets only their campus's vehicles |
 | `GET /school/vehicles/{id}` | `transport` | out of scope → 404 |
 | `POST /school/vehicles` | `transport` | campus_id, reg_no (`^[A-Z]{2}[0-9]{1,2}[A-Z]{0,3}[0-9]{1,4}$`, the portal uppercases and drops spaces/hyphens; editable), label, make_model, seats (4–80), ownership `school`/`contractor` (+ contractor_name, required for a contractor, dropped for school), fitness/insurance/permit/puc expiry dates (optional), vltd_vendor, status `active`/`off_road`/`retired`; a campus user only on their campus (another → 404); taken reg_no → 409 `duplicate`; inactive campus → 409 `campus_inactive`; contractor without a name → 422 `value_invalid` |

@@ -380,6 +380,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/crew/sos": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** SOS (driver or attendant): a critical alert for the school, pushed every minute and ringing the portal until acknowledged. Once per Idempotency-Key (a retry → the same alert) */
+        post: operations["crew-sos"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/crew/trips/{id}/end": {
         parameters: {
             query?: never;
@@ -493,6 +510,40 @@ export interface paths {
         get: operations["live-parent"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/school/alerts/sos": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Open SOS alerts of my scope, newest first (at most 20): the portal rings its siren while any is listed. Polled every 10 s on every screen */
+        get: operations["alerts-sos"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/school/alerts/{id}/acknowledge": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Acknowledge an open alert (an SOS stops repeating its pushes and ringing); already acknowledged or resolved → unchanged, 200 */
+        post: operations["alerts-acknowledge"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1026,6 +1077,15 @@ export interface components {
             /** @description Quote this when reporting a problem */
             request_id?: string;
         };
+        Ack: {
+            /** Format: date-time */
+            acknowledged_at: string | null;
+            /** Format: int64 */
+            id: number;
+            kind: string;
+            /** @enum {string} */
+            status: "open" | "acknowledged" | "resolved";
+        };
         AdminMeBody: {
             email: string;
             /** Format: int64 */
@@ -1033,6 +1093,16 @@ export interface components {
             name: string;
             /** @enum {string} */
             role: "superadmin" | "support" | "billing" | "installer";
+        };
+        Alert: {
+            /** Format: date-time */
+            at: string;
+            /** Format: int64 */
+            id: number;
+            /** @enum {string} */
+            status: "open" | "acknowledged" | "resolved";
+            /** Format: int64 */
+            trip_id: number | null;
         };
         Board: {
             /** @description by label; at most 500 */
@@ -1748,6 +1818,20 @@ export interface components {
             /** @enum {string} */
             platform: "android" | "ios";
         };
+        Request: {
+            /**
+             * Format: double
+             * @description the phone's position, with lon; omitted → the bus's last fix
+             */
+            lat?: number;
+            /** Format: double */
+            lon?: number;
+            /**
+             * Format: int64
+             * @description one of my trips, today's or still running (else 404); omitted → my running trip, else today's nearest
+             */
+            trip_id?: number;
+        };
         Route: {
             /**
              * Format: int64
@@ -1851,6 +1935,51 @@ export interface components {
             vehicle_id?: number;
             /** Format: int32 */
             version: number;
+        };
+        SOS: {
+            /** Format: date-time */
+            at: string;
+            /** @description null: raised from the app with no trip today */
+            bus: string | null;
+            /**
+             * Format: date-time
+             * @description cleared at the unit (key switch): still open until acknowledged
+             */
+            cleared_at: string | null;
+            /** Format: int64 */
+            id: number;
+            /** Format: double */
+            lat: number | null;
+            /** Format: double */
+            lon: number | null;
+            /**
+             * Format: date-time
+             * @description the bus's last fix time, when position = bus
+             */
+            pos_at: string | null;
+            /**
+             * @description where lat/lon came from: the unit's fix, the app's, the bus's last fix (pos_at), none
+             * @enum {string}
+             */
+            position: "unit" | "app" | "bus" | "none";
+            /**
+             * Format: int64
+             * @description rounds of staff pushes so far (one a minute)
+             */
+            pushes: number;
+            /** @description the crew member who pressed it in the app */
+            raised_by: string | null;
+            route: string | null;
+            /**
+             * @description the bus unit's button or the driver app
+             * @enum {string}
+             */
+            source: "unit" | "driver_app";
+            /** Format: int64 */
+            trip_id: number | null;
+        };
+        SOSList: {
+            items: components["schemas"]["SOS"][] | null;
         };
         SchoolBody: {
             code: string;
@@ -4144,6 +4273,86 @@ export interface operations {
             };
         };
     };
+    "crew-sos": {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["Request"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Alert"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Locked */
+            423: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+        };
+    };
     "crew-trip-end": {
         parameters: {
             query?: never;
@@ -4657,6 +4866,129 @@ export interface operations {
             };
             /** @description Unprocessable Entity */
             422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+        };
+    };
+    "alerts-sos": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SOSList"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+        };
+    };
+    "alerts-acknowledge": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Ack"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Locked */
+            423: {
                 headers: {
                     [name: string]: unknown;
                 };

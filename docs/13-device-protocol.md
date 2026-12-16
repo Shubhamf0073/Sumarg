@@ -63,8 +63,9 @@ per batch, after the batch's positions; a database error withholds the PUBACK. E
 are refused (a batch holding such a `TAP`/`SOS` is kept raw in `unit_rejects`, reason `before_allocation`, for Previa
 staff — never handed to the new school), before its install on the current bus stored without bus (no boarding or
 alert), like positions. Photos: ≤ 240 per unit per hour, beyond that no PUBACK. A new
-`TAP` → boarding + parent notices, or an `unknown_card` alert (docs/05 §3); `SOS` → a critical alert (pushes and
-siren: M4.5); `TRIP_START` / `TRIP_END` start/end the unit's own bus's trip at the event's time (M4.2, docs/05 §1;
+`TAP` → boarding + parent notices, or an `unknown_card` alert (docs/05 §3); `SOS` → a critical alert whose urgent staff
+pushes repeat every minute until acknowledged (portal siren meanwhile, M4.5, docs/05 §7); `SOS_CLEAR` → `cleared_at`/
+`cleared_by` (`d.by`, else `unit`) on the bus's unit SOS alerts of the last day, which stay open; `TRIP_START` / `TRIP_END` start/end the unit's own bus's trip at the event's time (M4.2, docs/05 §1;
 result `trip_start` / `trip_end`, or `ignored` for another bus's or stale trip, one already started/ended, an end
 before the start); `TAMPER` → a `tamper` alert, `POWER_CUT` within a trip window → a `power_cut` alert,
 `POWER_RESTORE` → its `restored_at` (M4.3a, docs/05 §4; result `alert` when one is raised); other kinds are stored
