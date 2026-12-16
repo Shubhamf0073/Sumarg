@@ -192,6 +192,13 @@ As built (M4.2b):
   `next_stop` = the stop the bus is at (reached, not left) or the first one ahead; `eta_my_stop` = the earliest ETA
   among the stops ahead where one of the guardian's children gets on/off on this route (null when all are behind).
 - The "approaching" push and the `delay` alert (§1) use this ETA from M4.4 / M4.3.
+- **Approaching** (M4.4, worker every minute, with the delay check: only while the bus's live position is on the trip and
+  < 2 min old): a stop not reached yet whose ETA is within `approach_minutes`, or — for the next stop not reached yet
+  only (human decision 2026-12-16, after review: a loop route's later stop beside the start isn't "near") — that the
+  bus is within 1.5 km of (equirectangular distance), queues one 'approaching' row per trip, stop and guardian ("about N min" = the ETA
+  rounded up, at least 1) for the linked guardians of the active transport students who get on/off there, not absent,
+  if `notify_approach`. A student has one stop per direction, so this is at most once per trip per student; a
+  guardian with two children at one stop gets one push.
 
 ## 6. Notifications to parents
 | Event | When | Text (en) |
@@ -206,6 +213,27 @@ As built (M4.2b):
 Language per guardian (en/gu/hi). Delivered via FCM; dedupe key per event+guardian; late updates (> 10 min old)
 say "(delayed update)". SMS only if `sms_fallback` and the guardian has no push token (costs, docs/10). Rows are queued as `push` with
 English text and the facts in `data`; the sender (M4.4) renders the guardian's language and picks push, SMS fallback or skip.
+
+Sender (M4.4, worker, every 2 s; human decision 2026-12-16: iOS registers an **FCM** token like Android — the app adds
+the Firebase iOS messaging SDK in M5.3 — so FCM HTTP v1 is the only sender path, A10):
+- A 'push' row goes to every valid token of the recipient's **live** app sessions (the newest 10): a guardian's
+  parent-app sessions, a staff user's app sessions; not revoked, not expired, not read-only (M1.3a). If one device got
+  it, it is `sent`. Title/body are cut to 200/1000 characters (FCM's 4 KB limit).
+- Text: English rows keep the queued text; gu/hi are rendered from `data` (boarded, alighted, delay, approaching,
+  trip_cancelled), falling back to English if a fact is missing. Staff pushes (`alert`) are English (users have no
+  language). An event older than 10 min when sent (`data.at`, else queued time) ends "(delayed update)".
+- Payload: title/body + `data` = `event`, `notification_id` and the deep link's `screen` and ids only (no names).
+  Android channels `trip` (default), `alerts` (staff), `sos` (high, sound) — the app creates them (M5.3); iOS
+  `interruption-level` time-sensitive for SOS only.
+- No live token, or the guardian's app switched off / the user inactive → `skipped` with the reason (the SMS fallback
+  needs a DLT template per event, none exists yet — docs/08 follow-up). FCM `UNREGISTERED`, `SENDER_ID_MISMATCH`, or
+  `INVALID_ARGUMENT` whose field violation is `message.token` → that token gets `invalid_at` (an old APNs token from
+  before M5.3 ends here); an `INVALID_ARGUMENT` about anything else is our message's fault and never retires a token,
+  nor does a 404 without an FCM error code (a wrong project). The sender not authorised (Google's token endpoint
+  refusing or unreachable, FCM 401 / `THIRD_PARTY_AUTH_ERROR`) → the row comes back in 2 min **without counting a try**
+  and an error is logged (human decision 2026-12-16, after review). Any other failure retries after 30 s → 2 min →
+  10 min; the 4th failed try is `failed`. Delivery is at least once: a crash between FCM's answer and the row's
+  settle sends it again after the 3 min lease.
 
 ## 7. SOS
 Unit button or driver app → `sos` alert (critical) with live location; push + portal siren to owner, admins and the

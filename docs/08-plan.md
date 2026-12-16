@@ -366,14 +366,44 @@ and its host tests, Expo app config.
     check); `vehicle_live.next_stop_id` / `eta_next_at` still unwritten; the time checks run on fixed thresholds
     (10 min late start/offline) — no per-school setting; `make lint`'s biome and `fw-test` failed locally on
     environment issues (biome native binary missing, Python 3.15) — not code.
-- [ ] M4.4 Worker: FCM HTTP v1 sender (service account), dedupe, backoff, token cleanup, language templates en/gu/hi **[review]** — **decide first (human):** iOS rows in `push_tokens` hold the raw **APNs** device token (`expo-notifications` `getDevicePushTokenAsync`), which FCM can't deliver to — either add the Firebase iOS messaging SDK to the app so iOS registers an FCM token (new dependency → `/add-dependency`, ADR A10 note), or send iOS via APNs HTTP/2 directly with the `.p8` key (second sender path, changes A10). Push only to tokens whose session is live (M1.3a). Also sends the `trip_cancelled` rows queued since M2.6a (en/gu/hi from `data`; SMS fallback / skip for guardians without the app).
+- [x] M4.4 Worker: FCM HTTP v1 sender (service account), dedupe, backoff, token cleanup, language templates en/gu/hi **[review]** — **decide first (human):** iOS rows in `push_tokens` hold the raw **APNs** device token (`expo-notifications` `getDevicePushTokenAsync`), which FCM can't deliver to — either add the Firebase iOS messaging SDK to the app so iOS registers an FCM token (new dependency → `/add-dependency`, ADR A10 note), or send iOS via APNs HTTP/2 directly with the `.p8` key (second sender path, changes A10). Push only to tokens whose session is live (M1.3a). Also sends the `trip_cancelled` rows queued since M2.6a (en/gu/hi from `data`; SMS fallback / skip for guardians without the app).
+  (human decisions 2026-12-16: iOS registers an **FCM** token — the app adds the Firebase iOS messaging SDK in M5.3
+  via `/add-dependency`, so FCM HTTP v1 stays the one sender path (A10); the OAuth2 token is a service-account JWT
+  signed with the standard library, no `x/oauth2`; trip_started / arrived_school → M4.4b. After review: the 1.5 km
+  "approaching" rule counts for the next stop not reached only; an auth/config failure of the sender reschedules
+  without counting a try.)
+  `internal/worker/fcm.go` (service-account JWT → access token cached ~55 min, v1 message: Android channel
+  `trip`/`alerts`/`sos`, iOS time-sensitive for SOS only; UNREGISTERED / SENDER_ID_MISMATCH / INVALID_ARGUMENT on
+  `message.token` → token invalid — a payload INVALID_ARGUMENT or a bare 404 never retires tokens; 401 drops the
+  cached token; title/body cut to 200/1000), `push.go` (`PushWorker`: claim with a lease + SKIP LOCKED, send to every token
+  of the recipient's live app sessions — not revoked/expired/read-only — sent once any device has it, backoff
+  30 s → 2 min → 10 min, failed on the 4th try, skipped with a reason when there is no live token or the app is off),
+  `push_text.go` (gu/hi from `data` for boarded/alighted/delay/approaching/trip_cancelled, English otherwise,
+  "(delayed update)" after 10 min; data payload = screen + ids only); "approaching" rows from `AlertClock` (ETA within
+  `approach_minutes` or 1.5 km, once per trip/stop/guardian, `notify_approach`, absent children skipped;
+  `DelayTripStops` carries the bus and stop positions). Worker reads the service-account file at its own start only.
+  Tests: host (FCM against a fake Google token + FCM server: JWT signature/claims, token cache, error mapping, no
+  token in errors; rendering per language; data allow-list; ApproachStops), two-school integration (live tokens only,
+  language, staff English, skips, dead token, retry/fail, approaching once and per school setting).
+  - [ ] Follow-ups: the SMS fallback for push events needs DLT templates (none yet: such rows are skipped with the
+    reason); the Gujarati and Hindi texts want a native speaker's check; no simulator scenario expects an
+    'approaching' row (worker-timed; the integration test drives `AlertClock`); a push queued long ago is still sent
+    (with "(delayed update)") — no expiry per event; staff pushes stay English (users have no language); settled
+    push rows are never purged. Review (recorded): a guardian unlinked from the child after a row was queued still
+    gets it (the link isn't re-checked at send); the visible push text carries the child's first name, bus and stop on
+    the lock screen (docs/07 §3 allows first names); a bad service-account file stops the worker process at start
+    (fail fast, like the other workers' setup errors).
+- [ ] M4.4b Queue `trip_started` (trip start; from-school: when the child boards) and `arrived_school` (to-school trip
+  ends in the campus geofence) pushes (docs/05 §6) in the trip change's transaction **[review]**
 - [ ] M4.5 SOS end to end (unit + app) with siren on the portal and repeat until ack **[review]**
 
 ### M5 — Mobile app (3 d, lane 2 from M1)
 - [ ] M5.1 Parent: home, child, live map (react-native-maps, Google), ETA, trip timeline, notifications, absence, requests, settings, language
 - [ ] M5.2 Driver/attendant: today, inspection, start/end, stop list with students, manual mark + QR fallback, SOS, incidents with photos
 - [ ] M5.3 Push handling (foreground/background, deep links), secure storage, session expiry, offline banners — iOS
-  registers whatever token M4.4 decided (APNs device token today, which FCM can't deliver to)
+  registers an **FCM** token on iOS too (Firebase iOS messaging SDK via `/add-dependency`, M4.4 decision 2026-12-16;
+  today it sends the APNs device token, which FCM refuses — the sender marks those invalid) and creates the Android
+  channels `trip`, `alerts`, `sos` (docs/05 §6)
 - [ ] M5.4 EAS builds, internal testing tracks, store listings + privacy policy (accounts: docs/15 §2–§4; submission in M9.5)
 
 ### M6 — Portal (2 d, lane 2)

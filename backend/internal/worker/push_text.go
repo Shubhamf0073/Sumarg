@@ -1,0 +1,212 @@
+package worker
+
+import (
+	"bytes"
+	"encoding/json"
+	"fmt"
+	"strconv"
+	"time"
+
+	"github.com/Shubhamf0073/previa-school-fleet/backend/platform/clock"
+)
+
+// pushLate: an event older than this when it is sent says "(delayed update)" (docs/05 §6).
+const pushLate = 10 * time.Minute
+
+// pushFacts is what the queued rows put in data (queries: QueueBoardingNotices, QueueDelayPush, QueueApproachPush,
+// QueueTripCancelled; staff alerts are English only and use the stored text).
+type pushFacts struct {
+	At          *time.Time `json:"at"`
+	FirstName   string     `json:"first_name"`
+	Bus         string     `json:"bus"`
+	Route       *string    `json:"route"`
+	Stop        *string    `json:"stop"`
+	LateMin     *int       `json:"late_min"`
+	Min         *int       `json:"min"`
+	ServiceDate string     `json:"service_date"`
+	Holiday     bool       `json:"holiday"`
+	Reason      *string    `json:"reason"`
+}
+
+// pushLang is one language's texts. Bus labels, stop and route names and a school's cancel reason stay as the
+// school typed them. The Gujarati and Hindi wording wants a native speaker's check before launch.
+type pushLang struct {
+	boardedT, alightedT, delayT, approachT, cancelT string
+	boarded                                         func(name, bus, at string) string
+	alightedAt                                      func(name, stop, at string) string
+	alightedBus                                     func(name, bus, at string) string
+	delay                                           func(bus string, min int) string
+	approach                                        func(bus, stop string, min int) string
+	cancelToday                                     func(busRoute, reason string) string
+	cancelOn                                        func(busRoute, date, reason string) string
+	holiday, cancelled, delayed                     string
+}
+
+var pushLangs = map[string]pushLang{
+	"en": {
+		boardedT: "On the bus", alightedT: "Off the bus", delayT: "Bus running late", approachT: "Bus nearby",
+		cancelT:     "Bus not running",
+		boarded:     func(n, b, at string) string { return n + " boarded " + b + " at " + at },
+		alightedAt:  func(n, s, at string) string { return n + " got off at " + s + " at " + at },
+		alightedBus: func(n, b, at string) string { return n + " got off " + b + " at " + at },
+		delay:       func(b string, m int) string { return fmt.Sprintf("%s is running ~%d min late", b, m) },
+		approach:    func(b, s string, m int) string { return fmt.Sprintf("%s is about %d min from %s", b, m, s) },
+		cancelToday: func(br, r string) string { return br + " won't run today: " + r },
+		cancelOn:    func(br, d, r string) string { return br + " won't run on " + d + ": " + r },
+		holiday:     "school holiday", cancelled: "cancelled", delayed: " (delayed update)",
+	},
+	"gu": {
+		boardedT: "બસમાં બેઠા", alightedT: "બસમાંથી ઉતર્યા", delayT: "બસ મોડી છે", approachT: "બસ નજીક છે",
+		cancelT: "બસ નહીં ચાલે",
+		boarded: func(n, b, at string) string {
+			return n + " " + at + " વાગ્યે " + b + " માં બેઠા"
+		},
+		alightedAt: func(n, s, at string) string {
+			return n + " " + at + " વાગ્યે " + s + " પર ઉતર્યા"
+		},
+		alightedBus: func(n, b, at string) string {
+			return n + " " + at + " વાગ્યે " + b + " માંથી ઉતર્યા"
+		},
+		delay: func(b string, m int) string {
+			return fmt.Sprintf("%s લગભગ %d મિનિટ મોડી ચાલી રહી છે", b, m)
+		},
+		approach: func(b, s string, m int) string {
+			return fmt.Sprintf("%s, %s થી લગભગ %d મિનિટ દૂર છે", b, s, m)
+		},
+		cancelToday: func(br, r string) string { return br + " આજે નહીં ચાલે: " + r },
+		cancelOn: func(br, d, r string) string {
+			return br + " " + d + " ના રોજ નહીં ચાલે: " + r
+		},
+		holiday: "શાળામાં રજા", cancelled: "રદ", delayed: " (મોડી માહિતી)",
+	},
+	"hi": {
+		boardedT: "बस में सवार", alightedT: "बस से उतरे", delayT: "बस देर से चल रही है", approachT: "बस पास है",
+		cancelT: "बस नहीं चलेगी",
+		boarded: func(n, b, at string) string {
+			return n + " " + at + " बजे " + b + " में सवार हुए"
+		},
+		alightedAt:  func(n, s, at string) string { return n + " " + at + " बजे " + s + " पर उतरे" },
+		alightedBus: func(n, b, at string) string { return n + " " + at + " बजे " + b + " से उतरे" },
+		delay: func(b string, m int) string {
+			return fmt.Sprintf("%s लगभग %d मिनट देरी से चल रही है", b, m)
+		},
+		approach: func(b, s string, m int) string {
+			return fmt.Sprintf("%s, %s से लगभग %d मिनट दूर है", b, s, m)
+		},
+		cancelToday: func(br, r string) string { return br + " आज नहीं चलेगी: " + r },
+		cancelOn:    func(br, d, r string) string { return br + " " + d + " को नहीं चलेगी: " + r },
+		holiday:     "स्कूल की छुट्टी", cancelled: "रद्द", delayed: " (देर से मिली सूचना)",
+	},
+}
+
+// RenderPush is a queued row's title and body in lang (docs/05 §6): from the row's facts, or its stored English text
+// when the language is English, the event has no template (staff alerts) or a fact is missing. An event older than
+// 10 min at now (data.at, else when it was queued) ends with "(delayed update)".
+func RenderPush(event, lang, title, body string, data []byte, created, now time.Time) (string, string) {
+	var f pushFacts
+	_ = json.Unmarshal(data, &f) // a field that doesn't parse is just missing
+	l, ok := pushLangs[lang]
+	if !ok {
+		l, lang = pushLangs["en"], "en"
+	}
+	if lang != "en" {
+		if t, b, ok := l.render(event, f, now); ok {
+			title, body = t, b
+		}
+	}
+	at := created
+	if f.At != nil {
+		at = *f.At
+	}
+	if now.Sub(at) > pushLate {
+		body += l.delayed
+	}
+	return title, body
+}
+
+func (l pushLang) render(event string, f pushFacts, now time.Time) (string, string, bool) {
+	switch event {
+	case "boarded", "alighted":
+		if f.FirstName == "" || f.Bus == "" || f.At == nil {
+			return "", "", false
+		}
+		at := f.At.In(clock.IST).Format("3:04 PM")
+		if event == "boarded" {
+			return l.boardedT, l.boarded(f.FirstName, f.Bus, at), true
+		}
+		if f.Stop != nil && *f.Stop != "" {
+			return l.alightedT, l.alightedAt(f.FirstName, *f.Stop, at), true
+		}
+		return l.alightedT, l.alightedBus(f.FirstName, f.Bus, at), true
+	case "delay":
+		if f.Bus == "" || f.LateMin == nil {
+			return "", "", false
+		}
+		return l.delayT, l.delay(f.Bus, *f.LateMin), true
+	case "approaching":
+		if f.Bus == "" || f.Stop == nil || f.Min == nil {
+			return "", "", false
+		}
+		return l.approachT, l.approach(f.Bus, *f.Stop, *f.Min), true
+	case "trip_cancelled":
+		day, err := time.ParseInLocation(time.DateOnly, f.ServiceDate, clock.IST)
+		if f.Bus == "" || err != nil {
+			return "", "", false
+		}
+		br := f.Bus
+		if f.Route != nil && *f.Route != "" {
+			br += " (" + *f.Route + ")"
+		}
+		reason := l.cancelled
+		switch {
+		case f.Holiday:
+			reason = l.holiday
+		case f.Reason != nil && *f.Reason != "":
+			reason = *f.Reason
+		}
+		if day.Format(time.DateOnly) == now.In(clock.IST).Format(time.DateOnly) {
+			return l.cancelT, l.cancelToday(br, reason), true
+		}
+		return l.cancelT, l.cancelOn(br, day.Format("2 Jan"), reason), true
+	}
+	return "", "", false
+}
+
+// pushDataKeys: the only facts that go to the device, as the app's deep link (docs/07 §3: no names, no positions).
+var pushDataKeys = []string{"screen", "trip_id", "student_id", "stop_id", "alert_id"}
+
+// pushData is the FCM data map for a row: its deep link plus the event and the row id.
+func pushData(event string, id int64, data []byte) map[string]string {
+	out := map[string]string{"event": event, "notification_id": strconv.FormatInt(id, 10)}
+	var m map[string]json.RawMessage
+	if json.Unmarshal(data, &m) != nil {
+		return out
+	}
+	for _, k := range pushDataKeys {
+		v, ok := m[k]
+		if !ok || bytes.Equal(v, []byte("null")) {
+			continue
+		}
+		var s string
+		if json.Unmarshal(v, &s) == nil {
+			out[k] = s
+			continue
+		}
+		var n json.Number
+		if json.Unmarshal(v, &n) == nil {
+			out[k] = n.String()
+		}
+	}
+	return out
+}
+
+// pushChannel is the Android channel and urgency of an event.
+func pushChannel(event string) (string, bool) {
+	switch event {
+	case "sos":
+		return pushChannelSOS, true
+	case "alert":
+		return pushChannelAlerts, false
+	}
+	return pushChannelTrip, false
+}

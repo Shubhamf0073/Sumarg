@@ -272,7 +272,17 @@ func TestTimeAlerts(t *testing.T) {
 		t.Fatalf("late-ended trip after the full rescan: %d not_dropped, want 1", n)
 	}
 	if n := e.count(t, `SELECT count(*) FROM notifications WHERE tenant_id IN ($1, $2) AND guardian_id IS NOT NULL
-		AND event NOT IN ('delay')`, a.id, b.id); n != 0 {
+		AND event NOT IN ('delay', 'approaching')`, a.id, b.id); n != 0 {
 		t.Fatalf("parents got %d other rows", n)
+	}
+	// M4.4: A's fresh bus stands at the stops' place (within 1.5 km), so the present child's guardian at stop 2 is told
+	// it is approaching — once; the absent child's isn't, and B's stale bus tells nobody.
+	if n := e.count(t, `SELECT count(*) FROM notifications WHERE tenant_id = $1 AND event = 'approaching'
+		AND (data->>'stop_id')::bigint = $2`, a.id, fa.stops[1]); n != 1 {
+		t.Fatalf("A approaching rows at stop 2 = %d, want 1", n)
+	}
+	if n := e.count(t, `SELECT count(*) FROM notifications WHERE tenant_id IN ($1, $2) AND event = 'approaching'`,
+		a.id, b.id); n != 1 {
+		t.Fatalf("approaching rows = %d, want 1 (A, stop 2)", n)
 	}
 }

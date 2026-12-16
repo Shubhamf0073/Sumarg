@@ -1,6 +1,8 @@
 package worker
 
 import (
+	"math"
+	"slices"
 	"testing"
 	"time"
 
@@ -84,5 +86,100 @@ func TestLateStops(t *testing.T) {
 	}
 	if LateStops(nil, planned) != nil {
 		t.Fatal("no stops: want none")
+	}
+}
+
+// TestApproachStops (M4.4, docs/05 §5): a stop not reached yet is approached when its ETA is within the school's
+// approach_minutes or the bus is within 1.5 km of it; Min is the ETA rounded up (at least 1); off when the school has
+// notify_approach off.
+func TestApproachStops(t *testing.T) {
+	start := time.Date(2026, 12, 16, 1, 30, 0, 0, time.UTC)
+	at := func(s int) *time.Time {
+		v := start.Add(time.Duration(s) * time.Second)
+		return &v
+	}
+	// Stops every 600 s along a meridian, 3 km apart (~0.027°); the bus at the first stop's place.
+	trip := func() []platformq.DelayTripStopsRow {
+		rows := make([]platformq.DelayTripStopsRow, 4)
+		for i := range rows {
+			rows[i] = platformq.DelayTripStopsRow{TenantID: 1, TripID: 9, StartedAt: start, PlannedStart: start,
+				ApproachMinutes: 5, NotifyApproach: true, BusLat: 23.0, BusLon: 72.5, StopID: int64(i + 1),
+				OffsetS: int32(600 * i), StopLat: 23.0 + 0.027*float64(i), StopLon: 72.5}
+		}
+		return rows
+	}
+	ids := func(s []ApproachStop) (out []int64, mins []int) {
+		for _, x := range s {
+			out = append(out, x.StopID)
+			mins = append(mins, x.Min)
+		}
+		return out, mins
+	}
+	cases := []struct {
+		name string
+		rows func() []platformq.DelayTripStopsRow
+		now  int
+		want []int64
+		mins []int
+	}{
+		{"at start: stop 1 is here (ETA now → 1 min)", trip, 0, []int64{1}, []int{1}},
+		{"stop 1 reached: stop 2 is 10 min off and 3 km away", func() []platformq.DelayTripStopsRow {
+			r := trip()
+			r[0].ArrivedAt, r[0].DepartedAt = at(0), at(30)
+			return r
+		}, 60, nil, nil},
+		{"stop 2 within 5 min by ETA", func() []platformq.DelayTripStopsRow {
+			r := trip()
+			r[0].ArrivedAt, r[0].DepartedAt = at(0), at(30)
+			return r
+		}, 301, []int64{2}, []int{5}},
+		{"bus 0.8 km from the next stop though its ETA is 9 min off", func() []platformq.DelayTripStopsRow {
+			r := trip()
+			r[0].ArrivedAt, r[0].DepartedAt = at(0), at(30)
+			for i := range r {
+				r[i].BusLat = 23.020 // stop 2 at 23.027: ~0.8 km
+			}
+			return r
+		}, 60, []int64{2}, []int{9}},
+		{"distance counts for the next stop only: stop 3 1 km off, 12 min by ETA", func() []platformq.DelayTripStopsRow {
+			r := trip()
+			r[0].ArrivedAt, r[0].DepartedAt = at(0), at(30)
+			for i := range r {
+				r[i].BusLat = 23.045 // stop 3 at 23.054: ~1 km; stop 2 is next (2 min by ETA)
+			}
+			return r
+		}, 480, []int64{2}, []int{2}},
+		{"loop route: the last stop beside the start isn't near at start", func() []platformq.DelayTripStopsRow {
+			r := trip()
+			r[3].StopLat = 23.0 // stop 4 back at the start, 30 min by ETA
+			return r
+		}, 0, []int64{1}, []int{1}},
+		{"reached and skipped stops left out", func() []platformq.DelayTripStopsRow {
+			r := trip()
+			r[0].ArrivedAt = at(0) // still there
+			r[1].Skipped = true
+			return r
+		}, 10, nil, nil},
+		{"notify_approach off", func() []platformq.DelayTripStopsRow {
+			r := trip()
+			for i := range r {
+				r[i].NotifyApproach = false
+			}
+			return r
+		}, 0, nil, nil},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			got, mins := ids(ApproachStops(c.rows(), start.Add(time.Duration(c.now)*time.Second)))
+			if !slices.Equal(got, c.want) || !slices.Equal(mins, c.mins) {
+				t.Fatalf("got %v %v, want %v %v", got, mins, c.want, c.mins)
+			}
+		})
+	}
+}
+
+func TestGroundM(t *testing.T) {
+	if d := groundM(23.0, 72.5, 23.0+1500.0/111195, 72.5); math.Abs(d-1500) > 1 {
+		t.Fatalf("1500 m north = %.1f", d)
 	}
 }

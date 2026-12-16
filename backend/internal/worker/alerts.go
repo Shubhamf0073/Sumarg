@@ -26,7 +26,8 @@ const (
 	alertPatchSince = 36 * time.Hour
 )
 
-// AlertClock raises the alerts that come from time passing (M4.3b, docs/05 §1, §4; human decisions 2026-12-16):
+// AlertClock raises the alerts that come from time passing (M4.3b, docs/05 §1, §4; human decisions 2026-12-16), and
+// queues the parents' "approaching" pushes (M4.4, docs/05 §5):
 // late_start (high, staff pushed), unit_offline (high on a started trip, staff pushed; else normal) and delay (normal, + parent 'delay' rows), for every
 // school, every minute. Each alert stays open for staff when its condition clears; the clear time goes into its
 // details (started_at, back_at).
@@ -42,6 +43,7 @@ type AlertResult struct {
 	Offline     int // unit_offline alerts raised
 	Delays      int // delay alerts raised or moved to another stop/lateness
 	DelayPushes int // parent 'delay' rows queued
+	Approaches  int // parent 'approaching' rows queued
 }
 
 // Run checks at start and then every minute until ctx ends; a failed check is logged and tried again next minute.
@@ -67,7 +69,7 @@ func (w AlertClock) Check(ctx context.Context, now time.Time) (AlertResult, erro
 	var errs [3]error
 	out.LateStarts, errs[0] = w.lateStarts(ctx, now)
 	out.Offline, errs[1] = w.unitsOffline(ctx, now)
-	out.Delays, out.DelayPushes, errs[2] = w.delays(ctx, now)
+	out.Delays, out.DelayPushes, out.Approaches, errs[2] = w.delays(ctx, now)
 	return out, errors.Join(errs[:]...)
 }
 
@@ -163,9 +165,60 @@ func LateStops(rows []platformq.DelayTripStopsRow, now time.Time) []LateStop {
 	return out
 }
 
-// delays raises or updates each late trip's delay alert and queues its parents' rows, one transaction per trip (a
-// trip that fails is logged and tried again next minute).
-func (w AlertClock) delays(ctx context.Context, now time.Time) (int, int, error) {
+// approachM: a stop ahead within this distance of the bus is approached whatever its ETA (docs/05 §5).
+const approachM = 1500.0
+
+// ApproachStop is a stop ahead the bus is approaching: its ETA is within the school's approach_minutes, or — for the
+// next stop not reached yet only (human decision 2026-12-16, after review: a loop route's later stop beside the start
+// isn't "near") — the bus is within 1.5 km of it (docs/05 §5). Min is the ETA in whole minutes from now (at least 1).
+type ApproachStop struct {
+	StopID int64     `json:"stop_id"`
+	Min    int       `json:"min"`
+	ETA    time.Time `json:"eta"`
+}
+
+// ApproachStops are a running trip's stops not reached yet that the bus is approaching at now, in route order, with
+// the same ETA as LateStops and the apps. rows: one trip's stops in route order (DelayTripStops).
+func ApproachStops(rows []platformq.DelayTripStopsRow, now time.Time) []ApproachStop {
+	if len(rows) == 0 || !rows[0].NotifyApproach {
+		return nil
+	}
+	stops := make([]eta.Stop, len(rows))
+	for i, r := range rows {
+		stops[i] = eta.Stop{ID: r.StopID, OffsetS: int(r.OffsetS), Arrived: r.ArrivedAt, Departed: r.DepartedAt,
+			Skipped: r.Skipped}
+	}
+	p := eta.Compute(stops, rows[0].StartedAt, now)
+	within := time.Duration(rows[0].ApproachMinutes) * time.Minute
+	var out []ApproachStop
+	next := true // the first stop ahead not reached yet
+	for i, r := range rows {
+		if p.ETA[i] == nil || r.ArrivedAt != nil {
+			continue
+		}
+		left := p.ETA[i].Sub(now)
+		near := next && groundM(r.BusLat, r.BusLon, r.StopLat, r.StopLon) <= approachM
+		next = false
+		if left > within && !near {
+			continue
+		}
+		out = append(out, ApproachStop{StopID: r.StopID, Min: max(1, int(math.Ceil(left.Minutes()))), ETA: *p.ETA[i]})
+	}
+	return out
+}
+
+// groundM is the distance in metres between two nearby points (equirectangular; ample at a few km).
+func groundM(lat1, lon1, lat2, lon2 float64) float64 {
+	const earthM, rad = 6371000.0, math.Pi / 180
+	x := (lon2 - lon1) * rad * math.Cos((lat1+lat2)/2*rad) * earthM
+	y := (lat2 - lat1) * rad * earthM
+	return math.Hypot(x, y)
+}
+
+// delays raises or updates each late trip's delay alert and queues its parents' rows, and queues the "approaching"
+// rows of the stops the bus is nearing (M4.4) — one transaction per trip and kind (a trip that fails is logged and
+// tried again next minute).
+func (w AlertClock) delays(ctx context.Context, now time.Time) (int, int, int, error) {
 	var rows []platformq.DelayTripStopsRow
 	err := w.DB(ctx, func(tx pgx.Tx) error {
 		var err error
@@ -173,9 +226,9 @@ func (w AlertClock) delays(ctx context.Context, now time.Time) (int, int, error)
 		return err
 	})
 	if err != nil {
-		return 0, 0, fmt.Errorf("alerts: delay: %w", err)
+		return 0, 0, 0, fmt.Errorf("alerts: delay: %w", err)
 	}
-	alerts, pushes := 0, 0
+	alerts, pushes, approaches := 0, 0, 0
 	var first error
 	for start := 0; start < len(rows); {
 		end := start + 1
@@ -184,6 +237,23 @@ func (w AlertClock) delays(ctx context.Context, now time.Time) (int, int, error)
 		}
 		trip := rows[start:end]
 		start = end
+		fail := func(msg string, err error) {
+			w.Log.ErrorContext(ctx, msg, slog.Int64("tenant_id", trip[0].TenantID),
+				slog.Int64("trip_id", trip[0].TripID), slog.Any("error", err))
+			if first == nil {
+				first = err
+			}
+		}
+		if near := ApproachStops(trip, now); len(near) > 0 {
+			n, err := w.approachTrip(ctx, trip[0], near)
+			if ctx.Err() != nil {
+				return alerts, pushes, approaches, ctx.Err()
+			}
+			if err != nil {
+				fail("approaching push failed", err)
+			}
+			approaches += n
+		}
 		late := LateStops(trip, now)
 		if len(late) == 0 {
 			continue
@@ -191,19 +261,33 @@ func (w AlertClock) delays(ctx context.Context, now time.Time) (int, int, error)
 		a, n, err := w.delayTrip(ctx, trip[0], late, now)
 		if err != nil {
 			if ctx.Err() != nil {
-				return alerts, pushes, ctx.Err()
+				return alerts, pushes, approaches, ctx.Err()
 			}
-			w.Log.ErrorContext(ctx, "delay alert failed", slog.Int64("tenant_id", trip[0].TenantID),
-				slog.Int64("trip_id", trip[0].TripID), slog.Any("error", err))
-			if first == nil {
-				first = err
-			}
+			fail("delay alert failed", err)
 			continue
 		}
 		alerts += a
 		pushes += n
 	}
-	return alerts, pushes, first
+	return alerts, pushes, approaches, first
+}
+
+// approachTrip queues the trip's parent 'approaching' rows for the stops in near (once per trip, stop and guardian).
+func (w AlertClock) approachTrip(ctx context.Context, trip platformq.DelayTripStopsRow, near []ApproachStop) (int, error) {
+	stops, err := json.Marshal(near)
+	if err != nil {
+		return 0, err
+	}
+	var n int64
+	err = w.DB(ctx, func(tx pgx.Tx) error {
+		var err error
+		n, err = platformq.New(tx).QueueApproachPush(ctx, stops, trip.TenantID, trip.TripID)
+		return err
+	})
+	if err != nil {
+		return 0, fmt.Errorf("alerts: approaching trip %d: %w", trip.TripID, err)
+	}
+	return int(n), nil
 }
 
 func (w AlertClock) delayTrip(ctx context.Context, trip platformq.DelayTripStopsRow, late []LateStop,

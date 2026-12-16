@@ -151,7 +151,15 @@ func setup(ctx context.Context, cfg config.Config, log *slog.Logger) (*app.Runti
 			worker.OTPSender{DB: inPlatform, Keys: keys, SMS: sms, Log: log}.Run,
 			worker.TripPlanner{DB: inPlatform, Log: log, Clock: clock.System{}}.Run,
 			worker.Retention{DB: inPlatform, FilesDir: cfg.FilesDir, Log: log, Clock: clock.System{}}.Run,
-			worker.AlertClock{DB: inPlatform, Log: log, Clock: clock.System{}}.Run, // late start, unit offline, delay
+			worker.AlertClock{DB: inPlatform, Log: log, Clock: clock.System{}}.Run, // late start, unit offline, delay, approaching
+			func(ctx context.Context) error {
+				// The service-account key is read here, so only the worker needs the file mounted.
+				push, err := worker.NewPushSender(cfg, log, clock.System{})
+				if err != nil {
+					return err
+				}
+				return worker.PushWorker{DB: inPlatform, Push: push, Log: log, Clock: clock.System{}}.Run(ctx)
+			},
 		},
 		Ingest: []func(context.Context) error{
 			func(ctx context.Context) error {

@@ -16,7 +16,11 @@ const delayTripStops = `-- name: DelayTripStops :many
 SELECT t.tenant_id, t.id AS trip_id, t.vehicle_id, t.started_at::timestamptz AS started_at,
        ((t.service_date + r.planned_start) AT TIME ZONE 'Asia/Kolkata')::timestamptz AS planned_start,
        coalesce(s.delay_alert_minutes, 10)::integer AS delay_alert_minutes,
+       coalesce(s.approach_minutes, 5)::integer AS approach_minutes,
+       coalesce(s.notify_approach, true)::boolean AS notify_approach,
+       l.lat AS bus_lat, l.lon AS bus_lon,
        st.id AS stop_id, st.name AS stop_name, COALESCE(st.learned_offset_s, st.planned_offset_s)::integer AS offset_s,
+       st.lat AS stop_lat, st.lon AS stop_lon,
        x.arrived_at, x.departed_at, COALESCE(x.skipped, false)::boolean AS skipped
 FROM trips t
 JOIN routes r        ON r.tenant_id = t.tenant_id AND r.id = t.route_id
@@ -36,9 +40,15 @@ type DelayTripStopsRow struct {
 	StartedAt         time.Time
 	PlannedStart      time.Time
 	DelayAlertMinutes int32
+	ApproachMinutes   int32
+	NotifyApproach    bool
+	BusLat            float64
+	BusLon            float64
 	StopID            int64
 	StopName          string
 	OffsetS           int32
+	StopLat           float64
+	StopLon           float64
 	ArrivedAt         *time.Time
 	DepartedAt        *time.Time
 	Skipped           bool
@@ -47,7 +57,9 @@ type DelayTripStopsRow struct {
 // Worker → every minute (delay): every running trip whose bus's live position is on that trip and fresh (since
 // @fresh_since — a unit replaying its backlog isn't judged), with its active stops in route order: offset (learned,
 // else planned — the plan is the planned start + this offset, human decision 2026-12-16) and what trip_stops
-// recorded, for internal/shared/eta. One statement for every school; trips_one_running narrows the scan.
+// recorded, for internal/shared/eta. One statement for every school; trips_one_running narrows the scan. The
+// "approaching" push (docs/05 §5, M4.4) reads the same rows: the bus's live position, each stop's place and the
+// school's approach_minutes / notify_approach.
 func (q *Queries) DelayTripStops(ctx context.Context, freshSince time.Time) ([]DelayTripStopsRow, error) {
 	rows, err := q.db.Query(ctx, delayTripStops, freshSince)
 	if err != nil {
@@ -64,9 +76,15 @@ func (q *Queries) DelayTripStops(ctx context.Context, freshSince time.Time) ([]D
 			&i.StartedAt,
 			&i.PlannedStart,
 			&i.DelayAlertMinutes,
+			&i.ApproachMinutes,
+			&i.NotifyApproach,
+			&i.BusLat,
+			&i.BusLon,
 			&i.StopID,
 			&i.StopName,
 			&i.OffsetS,
+			&i.StopLat,
+			&i.StopLon,
 			&i.ArrivedAt,
 			&i.DepartedAt,
 			&i.Skipped,
@@ -258,6 +276,45 @@ ON CONFLICT (tenant_id, dedupe_key) DO NOTHING
 // worker sends it (M4.4). A normal alert queues nothing.
 func (q *Queries) QueueAlertStaffPush(ctx context.Context, tenantID int64, alertID int64) (int64, error) {
 	result, err := q.db.Exec(ctx, queueAlertStaffPush, tenantID, alertID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const queueApproachPush = `-- name: QueueApproachPush :execrows
+INSERT INTO notifications (tenant_id, guardian_id, event, channel, title, body, data, dedupe_key)
+SELECT DISTINCT t.tenant_id, sg.guardian_id, 'approaching', 'push', 'Bus nearby',
+       v.label || ' is about ' || x.min || ' min from ' || st.name,
+       jsonb_build_object('screen', 'tracking', 'trip_id', t.id, 'stop_id', x.stop_id, 'min', x.min,
+                          'eta', x.eta, 'bus', v.label, 'stop', st.name),
+       'approaching:' || t.id || ':' || x.stop_id || ':' || sg.guardian_id
+FROM trips t
+JOIN routes r   ON r.tenant_id = t.tenant_id AND r.id = t.route_id
+JOIN vehicles v ON v.tenant_id = t.tenant_id AND v.id = t.vehicle_id
+LEFT JOIN tenant_settings ts ON ts.tenant_id = t.tenant_id
+CROSS JOIN jsonb_to_recordset($1::jsonb) AS x(stop_id bigint, min integer, eta timestamptz)
+JOIN stops st   ON st.tenant_id = t.tenant_id AND st.id = x.stop_id AND st.route_id = t.route_id
+JOIN students s ON s.tenant_id = t.tenant_id AND s.status = 'active' AND s.transport
+               AND CASE r.direction WHEN 'to_school' THEN s.to_route_id ELSE s.from_route_id END = r.id
+               AND CASE r.direction WHEN 'to_school' THEN s.to_stop_id ELSE s.from_stop_id END = x.stop_id
+JOIN student_guardians sg ON sg.tenant_id = s.tenant_id AND sg.student_id = s.id AND sg.is_active
+WHERE t.tenant_id = $2::bigint AND t.id = $3::bigint AND t.status = 'started'
+  AND coalesce(ts.notify_approach, true)
+  AND NOT EXISTS (SELECT 1 FROM absences ab
+                  WHERE ab.tenant_id = s.tenant_id AND ab.student_id = s.id AND ab.on_date = t.service_date
+                    AND ab.direction IN (r.direction, 'both') AND ab.cancelled_at IS NULL)
+ON CONFLICT (tenant_id, dedupe_key) DO NOTHING
+`
+
+// Worker → every minute: the "approaching" push (docs/05 §5–§6) for each stop ahead in @stops ([{stop_id, min, eta}])
+// that the bus is within the school's approach_minutes or 1.5 km of — to the linked guardians of the active
+// transport students who get on/off there on this route in its direction, not marked absent for it that day, if
+// the school has notify_approach on. Once per trip, stop and guardian (dedupe): a student has one stop per
+// direction, so that is at most once per trip per student, and a guardian with two children at one stop gets one.
+// English text; the sender renders the guardian's language from data. No child's name goes in it.
+func (q *Queries) QueueApproachPush(ctx context.Context, stops []byte, tenantID int64, tripID int64) (int64, error) {
+	result, err := q.db.Exec(ctx, queueApproachPush, stops, tenantID, tripID)
 	if err != nil {
 		return 0, err
 	}

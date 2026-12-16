@@ -890,7 +890,8 @@ CREATE TABLE notifications (                       -- outbox for push/SMS (worke
     data             jsonb   NOT NULL DEFAULT '{}',   -- deep link: {"screen":"tracking","trip_id":…}
     dedupe_key       text    NOT NULL,               -- "boarded:<boarding id>:<guardian id>", "trip_cancelled:<trip id>:<guardian id>",
                                                      -- "alert:<alert id>:<user id>" (inspection_failed adds ":<alert at µs>":
-                                                     -- a reopen pushes again), "delay:<trip id>:<stop id>:<guardian id>"
+                                                     -- a reopen pushes again), "delay:<trip id>:<stop id>:<guardian id>",
+                                                     -- "approaching:<trip id>:<stop id>:<guardian id>"
     status           text    NOT NULL DEFAULT 'queued' CHECK (status IN ('queued','sent','failed','skipped')),
     attempts         smallint NOT NULL DEFAULT 0,
     next_attempt_at  timestamptz NOT NULL DEFAULT now(),

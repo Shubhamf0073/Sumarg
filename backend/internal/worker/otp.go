@@ -1,5 +1,5 @@
 // Package worker runs the background jobs of `schoolfleet serve --mode=worker` (docs/02 A4) on the platform pool:
-// the parent login-code and invite SMS, and the daily trips. M4.4 adds FCM pushes to the same outbox loop.
+// the parent login-code and invite SMS, the daily trips, the time-based alerts and the FCM pushes (push.go).
 package worker
 
 import (
