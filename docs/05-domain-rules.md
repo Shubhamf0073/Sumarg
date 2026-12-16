@@ -120,8 +120,8 @@ Parent access is always through `student_guardians`; any id outside the guardian
 - Corrections: admin voids a boarding with a reason (row kept, `voided_at`).
 
 ## 4. Alerts
-Severity: `sos` critical; `not_dropped`, `power_cut`, `tamper`, `route_deviation`, `inspection_failed`, `late_start`
-high (`late_start`: human decision 2026-12-16); others normal.
+Severity: `sos` critical; `not_dropped`, `power_cut`, `tamper`, `route_deviation`, `inspection_failed`, `late_start`,
+and `unit_offline` on a started trip high (`late_start`, `unit_offline`: human decisions 2026-12-16); others normal.
 Overspeed: speed > `speed_limit_kmph` for ≥ 20 s (unit pre-filters, server confirms) — one alert per episode.
 Route deviation: > 300 m from the route polyline for ≥ 2 min during a trip. Unit offline: no message for 10 min
 during a trip window. Critical/high alerts push to owner/admin/transport manager; acknowledge + resolve with notes.
@@ -154,7 +154,9 @@ As built (M4.3b; human decisions 2026-12-16):
   trip's window — from the route's planned start (or the trip's start, if earlier) to its end; a trip not started
   yet only on its own day, and only until 2 h after its planned start or until another trip of the bus starts
   (human decision 2026-12-16, after review: a skipped trip never ends, and `late_start` covers it). One
-  `unit_offline` alert (normal) per trip and silence, at its start (the later of the last message and the
+  `unit_offline` alert per trip and silence — **high** on a started trip, so staff are pushed (human decision
+  2026-12-16: delay isn't judged while the unit is silent, so a human calls the driver; parents aren't told
+  automatically), normal on a trip not started yet (`late_start` is the high one there) — at its start (the later of the last message and the
   window's start); heard again → `back_at` in its details; a later silence is a new alert.
 - **Late start, delay** (§1) and **not dropped** (§3).
 - **`inspection_failed`** queues the staff pushes in the inspection's transaction (under RLS) when it is raised and

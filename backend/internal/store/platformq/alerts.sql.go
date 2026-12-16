@@ -236,6 +236,7 @@ SELECT a.tenant_id, u.id, 'alert', 'push',
        CASE a.kind WHEN 'route_deviation' THEN 'Bus off route' WHEN 'power_cut' THEN 'Bus unit lost power'
                    WHEN 'tamper' THEN 'Bus unit tampered' WHEN 'sos' THEN 'SOS'
                    WHEN 'late_start' THEN 'Bus not started' WHEN 'not_dropped' THEN 'Child not dropped'
+                   WHEN 'unit_offline' THEN 'Bus unit offline'
                    ELSE 'Bus alert' END,
        v.label || CASE WHEN r.code IS NOT NULL THEN ' (' || r.code || ')' ELSE '' END || ' at '
          || to_char(a.at AT TIME ZONE 'Asia/Kolkata', 'HH24:MI'),
@@ -393,7 +394,8 @@ func (q *Queries) RaiseNotDropped(ctx context.Context, since time.Time) ([]Raise
 
 const raiseUnitOffline = `-- name: RaiseUnitOffline :many
 INSERT INTO alerts (tenant_id, kind, severity, vehicle_id, trip_id, at, details, source, source_key)
-SELECT t.tenant_id, 'unit_offline', 'normal', t.vehicle_id, t.id, w.silent_from,
+SELECT t.tenant_id, 'unit_offline', CASE WHEN t.status = 'started' THEN 'high' ELSE 'normal' END, t.vehicle_id,
+       t.id, w.silent_from,
        jsonb_build_object('unit_id', u.id, 'last_seen_at', u.last_seen_at), 'system',
        'unit_offline:' || t.id || ':' || extract(epoch FROM w.silent_from)::bigint
 FROM trips t
@@ -428,7 +430,8 @@ type RaiseUnitOfflineRow struct {
 // from the route's planned start (or the start, if earlier) to the trip's end (human decision 2026-12-16). A trip not
 // started yet (only on @day) counts until 2 h after its planned start, or until another trip of the bus starts
 // (human decision 2026-12-16, after review: late_start already covers the trip itself). One unit_offline alert
-// (normal) per trip and silence: at = its start (the later of the last message and the window's start),
+// per trip and silence — high on a started trip (staff pushed: delay isn't judged while the unit is silent; human
+// decision 2026-12-16), normal on one not started yet (late_start is the high one there): at = its start (the later of the last message and the window's start),
 // source_key "unit_offline:<trip>:<start unix>". One statement for every school: the scheduled arm uses
 // trips_scheduled_day, the started one the small trips_one_running (one row per running bus).
 func (q *Queries) RaiseUnitOffline(ctx context.Context, dayBefore pgtype.Date, day pgtype.Date, now time.Time) ([]RaiseUnitOfflineRow, error) {

@@ -27,7 +27,7 @@ const (
 )
 
 // AlertClock raises the alerts that come from time passing (M4.3b, docs/05 §1, §4; human decisions 2026-12-16):
-// late_start (high, staff pushed), unit_offline (normal) and delay (normal, + parent 'delay' rows), for every
+// late_start (high, staff pushed), unit_offline (high on a started trip, staff pushed; else normal) and delay (normal, + parent 'delay' rows), for every
 // school, every minute. Each alert stays open for staff when its condition clears; the clear time goes into its
 // details (started_at, back_at).
 type AlertClock struct {
@@ -104,7 +104,12 @@ func (w AlertClock) unitsOffline(ctx context.Context, now time.Time) (int, error
 		if err != nil {
 			return err
 		}
-		n = len(rows) // normal: no push
+		n = len(rows)
+		for _, r := range rows { // high on a started trip: staff pushed (a normal one queues nothing)
+			if _, err := q.QueueAlertStaffPush(ctx, r.TenantID, r.ID); err != nil {
+				return err
+			}
+		}
 		_, err = q.UnitsBackOnline(ctx, now.Add(-alertPatchSince))
 		return err
 	})

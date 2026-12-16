@@ -16,7 +16,8 @@ import (
 // TestTimeAlerts (M4.3b, docs/05 §1, §3, §4; human decisions 2026-12-16), every school on its own data:
 //   - late_start (high, staff pushed): a scheduled trip not started 10 min after its planned start — not one added by
 //     hand after that moment, not one still within its 10 min; started later → started_at in details, still open.
-//   - unit_offline (normal): the bus's unit silent for 10 min within the trip's window; heard again → back_at.
+//   - unit_offline (high on a started trip, staff pushed): the bus's unit silent for 10 min within the trip's window;
+//     heard again → back_at.
 //   - delay (normal): the next stop's ETA ≥ delay_alert_minutes after plan, only while the bus's live position is
 //     fresh; one alert per trip, and one parent 'delay' row per trip, stop and guardian (not for an absent child).
 //   - not_dropped (high, staff pushed): a completed from-school trip's students whose latest (not voided) boarding is
@@ -168,9 +169,12 @@ func TestTimeAlerts(t *testing.T) {
 			t.Fatalf("%d late_start pushes = %d, want %d", s.id, n, want)
 		}
 	}
-	// unit_offline: A only (15 min silent), on the running trip only (the never-started one is past its cap),
-	// normal, no push.
-	if n := alerts(a, "unit_offline", fmt.Sprintf("AND trip_id = %d AND severity = 'normal'", fa.ls.trip)); n != 1 {
+	// unit_offline: A only (15 min silent), on the running trip only (the never-started one is past its cap); high
+	// on a started trip, so staff are pushed (human decision 2026-12-16).
+	if n, want := staffPushes(a, "unit_offline"), staff(a); want == 0 || n != want {
+		t.Fatalf("A unit_offline pushes = %d, want %d", n, want)
+	}
+	if n := alerts(a, "unit_offline", fmt.Sprintf("AND trip_id = %d AND severity = 'high'", fa.ls.trip)); n != 1 {
 		t.Fatalf("A unit_offline = %d, want 1", n)
 	}
 	if n := alerts(a, "unit_offline", ""); n != 1 {

@@ -354,7 +354,8 @@ and its host tests, Expo app config.
   planned start (or the start) to the trip's end, a never-started trip capped at planned + 2 h or another trip of the
   bus starting; `inspection_failed` pushes staff again on each reopen; `not_dropped` pushes owner/admin/transport
   manager as every high alert; `late_start` is **high** (staff pushed — a bus that never leaves the depot reached no
-  phone). Worker `AlertClock` every minute (`internal/worker/alerts.go`: `late_start`, `unit_offline`, `delay` with
+  phone); `unit_offline` is high on a started trip (staff pushed: delay isn't judged while the unit is silent —
+  decided after the commit). Worker `AlertClock` every minute (`internal/worker/alerts.go`: `late_start`, `unit_offline`, `delay` with
   `internal/shared/eta` + parent `delay` rows, judged only while the bus's live position is < 2 min old); ingest trip
   follow-up raises `not_dropped`; tenant `QueueInspectionStaffPush`; migration 00023 (`trips_scheduled_day`). Fixed
   on the way: the trip follow-up's cursor missed a unit's TRIP_END that came in late (ended_at = the event's time) —
