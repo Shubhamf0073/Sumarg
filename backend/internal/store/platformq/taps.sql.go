@@ -401,6 +401,33 @@ func (q *Queries) QueueBoardingNotices(ctx context.Context, tenantID int64, boar
 	return result.RowsAffected(), nil
 }
 
+const queueFromSchoolStarted = `-- name: QueueFromSchoolStarted :execrows
+INSERT INTO notifications (tenant_id, guardian_id, event, channel, title, body, data, dedupe_key)
+SELECT b.tenant_id, sg.guardian_id, 'trip_started', 'push', 'Bus started',
+       v.label || ' (' || r.code || ') has started',
+       jsonb_build_object('screen', 'tracking', 'trip_id', t.id, 'at', b.at, 'bus', v.label, 'route', r.code),
+       'trip_started:' || t.id || ':' || sg.guardian_id
+FROM boardings b
+JOIN trips t    ON t.tenant_id = b.tenant_id AND t.id = b.trip_id AND t.status = 'started'
+JOIN routes r   ON r.tenant_id = t.tenant_id AND r.id = t.route_id AND r.direction = 'from_school'
+JOIN vehicles v ON v.tenant_id = t.tenant_id AND v.id = t.vehicle_id
+JOIN student_guardians sg ON sg.tenant_id = b.tenant_id AND sg.student_id = b.student_id AND sg.is_active
+WHERE b.tenant_id = $1::bigint AND b.id = $2::bigint AND b.kind = 'board' AND b.voided_at IS NULL
+ON CONFLICT (tenant_id, dedupe_key) DO NOTHING
+`
+
+// Ingest → TAP, same tx as the boarding (M4.4b, docs/05 §6): a board on a running from-school trip → one
+// 'trip_started' push per linked guardian of that child, once per trip (dedupe; a re-board or a sibling adds
+// nothing). Taps made at school before the start become boardings when the trip starts (no_trip re-check), so they
+// land here too. A trip already ended (a late replay) sends nothing. No child's name goes in it.
+func (q *Queries) QueueFromSchoolStarted(ctx context.Context, tenantID int64, boardingID int64) (int64, error) {
+	result, err := q.db.Exec(ctx, queueFromSchoolStarted, tenantID, boardingID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const setEventOutcome = `-- name: SetEventOutcome :exec
 UPDATE unit_events SET result = $1::text, trip_id = $2::bigint
 WHERE tenant_id = $3::bigint AND id = $4::bigint

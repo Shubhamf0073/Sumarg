@@ -187,6 +187,9 @@ func start(ctx context.Context, id int64, endRunning bool) (*TripState, error) {
 		case err != nil:
 			return nil, fmt.Errorf("driver trips: end running: %w", err)
 		default:
+			if _, err := q.QueueArrivedSchool(ctx, run.ID); err != nil {
+				return nil, fmt.Errorf("driver trips: arrived push: %w", err)
+			}
 			err = audit.Record(ctx, q, p, audit.Entry{Action: "trip.ended", Entity: "trip", EntityID: run.ID,
 				Summary: fmt.Sprintf("Ended trip %s: the driver started another trip on the bus", run.RouteCode),
 				Changes: map[string]any{"ended_by": "auto", "for_trip": id}})
@@ -199,6 +202,9 @@ func start(ctx context.Context, id int64, endRunning bool) (*TripState, error) {
 		return nil, errNotScheduled // locked above: can't happen
 	} else if err != nil {
 		return nil, fmt.Errorf("driver trips: start: %w", err)
+	}
+	if _, err := q.QueueTripStarted(ctx, id); err != nil {
+		return nil, fmt.Errorf("driver trips: started push: %w", err)
 	}
 	if err := q.NotifyTrips(ctx); err != nil {
 		return nil, fmt.Errorf("driver trips: notify: %w", err)
@@ -241,6 +247,9 @@ func end(ctx context.Context, id int64) (*TripState, error) {
 		return nil, errNotStarted // locked above: can't happen
 	} else if err != nil {
 		return nil, fmt.Errorf("driver trips: end: %w", err)
+	}
+	if _, err := q.QueueArrivedSchool(ctx, id); err != nil {
+		return nil, fmt.Errorf("driver trips: arrived push: %w", err)
 	}
 	if err := q.NotifyTrips(ctx); err != nil {
 		return nil, fmt.Errorf("driver trips: notify: %w", err)

@@ -246,6 +246,9 @@ func tapOnTrip(ctx context.Context, q *platformq.Queries, ev storedEvent, uid st
 		if _, err := q.QueueBoardingNotices(ctx, ev.tenant, bid); err != nil {
 			return err
 		}
+		if _, err := q.QueueFromSchoolStarted(ctx, ev.tenant, bid); err != nil {
+			return err
+		}
 	}
 	if kind == resultBoard {
 		res.Boarded++

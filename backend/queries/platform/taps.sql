@@ -111,6 +111,24 @@ WHERE b.tenant_id = @tenant_id::bigint AND b.id = @boarding_id::bigint
   AND coalesce(CASE b.kind WHEN 'board' THEN ts.notify_board ELSE ts.notify_alight END, true)
 ON CONFLICT (tenant_id, dedupe_key) DO NOTHING;
 
+-- name: QueueFromSchoolStarted :execrows
+-- Ingest → TAP, same tx as the boarding (M4.4b, docs/05 §6): a board on a running from-school trip → one
+-- 'trip_started' push per linked guardian of that child, once per trip (dedupe; a re-board or a sibling adds
+-- nothing). Taps made at school before the start become boardings when the trip starts (no_trip re-check), so they
+-- land here too. A trip already ended (a late replay) sends nothing. No child's name goes in it.
+INSERT INTO notifications (tenant_id, guardian_id, event, channel, title, body, data, dedupe_key)
+SELECT b.tenant_id, sg.guardian_id, 'trip_started', 'push', 'Bus started',
+       v.label || ' (' || r.code || ') has started',
+       jsonb_build_object('screen', 'tracking', 'trip_id', t.id, 'at', b.at, 'bus', v.label, 'route', r.code),
+       'trip_started:' || t.id || ':' || sg.guardian_id
+FROM boardings b
+JOIN trips t    ON t.tenant_id = b.tenant_id AND t.id = b.trip_id AND t.status = 'started'
+JOIN routes r   ON r.tenant_id = t.tenant_id AND r.id = t.route_id AND r.direction = 'from_school'
+JOIN vehicles v ON v.tenant_id = t.tenant_id AND v.id = t.vehicle_id
+JOIN student_guardians sg ON sg.tenant_id = b.tenant_id AND sg.student_id = b.student_id AND sg.is_active
+WHERE b.tenant_id = @tenant_id::bigint AND b.id = @boarding_id::bigint AND b.kind = 'board' AND b.voided_at IS NULL
+ON CONFLICT (tenant_id, dedupe_key) DO NOTHING;
+
 -- name: InsertUnitAlert :one
 -- Ingest → unknown card (normal) or SOS (critical) from a unit (docs/05 §3, §4, §7): one per source_key, with the
 -- tap's photo if it arrived first. Staff pushes for SOS are M4.5.

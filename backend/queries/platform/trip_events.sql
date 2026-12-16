@@ -40,6 +40,55 @@ RETURNING id;
 -- A trip started or ended in this tx: wakes ingest's trip follow-up (commands, no_trip re-check) on commit.
 SELECT pg_notify('sf_trips', '');
 
+-- name: QueueTripStartedPlatform :execrows
+-- Unit TRIP_START, same tx (M4.4b, docs/05 §6): as the app's QueueTripStarted — a to-school trip that just started →
+-- one 'trip_started' push per linked guardian of the route's riders not marked absent for it that day, once per trip.
+INSERT INTO notifications (tenant_id, guardian_id, event, channel, title, body, data, dedupe_key)
+SELECT DISTINCT t.tenant_id, sg.guardian_id, 'trip_started', 'push', 'Bus started',
+       v.label || ' (' || r.code || ') has started',
+       jsonb_build_object('screen', 'tracking', 'trip_id', t.id, 'at', t.started_at, 'bus', v.label,
+                          'route', r.code),
+       'trip_started:' || t.id || ':' || sg.guardian_id
+FROM trips t
+JOIN routes r   ON r.tenant_id = t.tenant_id AND r.id = t.route_id AND r.direction = 'to_school'
+JOIN vehicles v ON v.tenant_id = t.tenant_id AND v.id = t.vehicle_id
+JOIN students s ON s.tenant_id = t.tenant_id AND s.status = 'active' AND s.transport AND s.to_route_id = r.id
+JOIN student_guardians sg ON sg.tenant_id = s.tenant_id AND sg.student_id = s.id AND sg.is_active
+WHERE t.tenant_id = @tenant_id::bigint AND t.id = @trip_id::bigint AND t.status = 'started'
+  AND NOT EXISTS (SELECT 1 FROM absences ab
+                  WHERE ab.tenant_id = s.tenant_id AND ab.student_id = s.id AND ab.on_date = t.service_date
+                    AND ab.direction IN ('to_school', 'both') AND ab.cancelled_at IS NULL)
+ON CONFLICT (tenant_id, dedupe_key) DO NOTHING;
+
+-- name: QueueArrivedSchoolPlatform :execrows
+-- Unit TRIP_END (or a unit TRIP_START ending the bus's running trip), same tx (M4.4b, docs/05 §6): as the app's
+-- QueueArrivedSchool, but the bus is where the unit's event puts it (@lat/@lon), else its last fix in the 10 min
+-- before the end. To-school trips only; to the guardians of the children who boarded (not voided), once per trip.
+INSERT INTO notifications (tenant_id, guardian_id, event, channel, title, body, data, dedupe_key)
+SELECT DISTINCT t.tenant_id, sg.guardian_id, 'arrived_school', 'push', 'Reached school',
+       v.label || ' reached school at ' || to_char(t.ended_at AT TIME ZONE 'Asia/Kolkata', 'FMHH12:MI AM'),
+       jsonb_build_object('screen', 'home', 'trip_id', t.id, 'at', t.ended_at, 'bus', v.label),
+       'arrived_school:' || t.id || ':' || sg.guardian_id
+FROM trips t
+JOIN routes r   ON r.tenant_id = t.tenant_id AND r.id = t.route_id AND r.direction = 'to_school'
+JOIN campuses c ON c.tenant_id = r.tenant_id AND c.id = r.campus_id
+JOIN vehicles v ON v.tenant_id = t.tenant_id AND v.id = t.vehicle_id
+JOIN LATERAL (SELECT x.lat, x.lon
+              FROM (SELECT 0 AS pri, sqlc.narg(lat)::double precision AS lat, sqlc.narg(lon)::double precision AS lon
+                    WHERE sqlc.narg(lat)::double precision IS NOT NULL AND sqlc.narg(lon)::double precision IS NOT NULL
+                    UNION ALL
+                    (SELECT 1, p.lat, p.lon FROM positions p
+                     WHERE p.tenant_id = t.tenant_id AND p.vehicle_id = t.vehicle_id
+                       AND p.at BETWEEN t.ended_at - interval '10 minutes' AND t.ended_at
+                     ORDER BY p.at DESC LIMIT 1)) x
+              ORDER BY x.pri LIMIT 1) e ON true
+JOIN boardings b ON b.tenant_id = t.tenant_id AND b.trip_id = t.id AND b.kind = 'board' AND b.voided_at IS NULL
+JOIN student_guardians sg ON sg.tenant_id = b.tenant_id AND sg.student_id = b.student_id AND sg.is_active
+WHERE t.tenant_id = @tenant_id::bigint AND t.id = @trip_id::bigint AND t.status = 'completed'
+  AND 2 * 6371000 * asin(sqrt(power(sin(radians(c.lat - e.lat) / 2), 2)
+        + cos(radians(e.lat)) * cos(radians(c.lat)) * power(sin(radians(c.lon - e.lon) / 2), 2))) <= c.geofence_m
+ON CONFLICT (tenant_id, dedupe_key) DO NOTHING;
+
 -- name: TripCommandsDue :many
 -- Ingest → trip follow-up: trips started or ended since @since by anything but the unit itself, whose bus has an
 -- installed unit that hasn't been sent that TRIP_START / TRIP_END yet (one per unit and trip, unit_commands_trip).

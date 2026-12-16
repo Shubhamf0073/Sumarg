@@ -108,6 +108,8 @@ type Expect struct {
 	Live bool `json:"live"`
 	// Trip: who started and ended the run's trip (checked when given; the trip must be completed).
 	Trip *TripExpect `json:"trip,omitempty"`
+	// TripPushes counts the school's trip_started / arrived_school push rows (M4.4b), checked when given.
+	TripPushes map[string]int `json:"trip_pushes,omitempty"`
 }
 
 // TripExpect is the trip's expected start/end sources (trips.started_by / ended_by).

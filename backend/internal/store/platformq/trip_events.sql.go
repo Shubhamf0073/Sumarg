@@ -203,6 +203,78 @@ func (q *Queries) NotifyTripsPlatform(ctx context.Context) error {
 	return err
 }
 
+const queueArrivedSchoolPlatform = `-- name: QueueArrivedSchoolPlatform :execrows
+INSERT INTO notifications (tenant_id, guardian_id, event, channel, title, body, data, dedupe_key)
+SELECT DISTINCT t.tenant_id, sg.guardian_id, 'arrived_school', 'push', 'Reached school',
+       v.label || ' reached school at ' || to_char(t.ended_at AT TIME ZONE 'Asia/Kolkata', 'FMHH12:MI AM'),
+       jsonb_build_object('screen', 'home', 'trip_id', t.id, 'at', t.ended_at, 'bus', v.label),
+       'arrived_school:' || t.id || ':' || sg.guardian_id
+FROM trips t
+JOIN routes r   ON r.tenant_id = t.tenant_id AND r.id = t.route_id AND r.direction = 'to_school'
+JOIN campuses c ON c.tenant_id = r.tenant_id AND c.id = r.campus_id
+JOIN vehicles v ON v.tenant_id = t.tenant_id AND v.id = t.vehicle_id
+JOIN LATERAL (SELECT x.lat, x.lon
+              FROM (SELECT 0 AS pri, $1::double precision AS lat, $2::double precision AS lon
+                    WHERE $1::double precision IS NOT NULL AND $2::double precision IS NOT NULL
+                    UNION ALL
+                    (SELECT 1, p.lat, p.lon FROM positions p
+                     WHERE p.tenant_id = t.tenant_id AND p.vehicle_id = t.vehicle_id
+                       AND p.at BETWEEN t.ended_at - interval '10 minutes' AND t.ended_at
+                     ORDER BY p.at DESC LIMIT 1)) x
+              ORDER BY x.pri LIMIT 1) e ON true
+JOIN boardings b ON b.tenant_id = t.tenant_id AND b.trip_id = t.id AND b.kind = 'board' AND b.voided_at IS NULL
+JOIN student_guardians sg ON sg.tenant_id = b.tenant_id AND sg.student_id = b.student_id AND sg.is_active
+WHERE t.tenant_id = $3::bigint AND t.id = $4::bigint AND t.status = 'completed'
+  AND 2 * 6371000 * asin(sqrt(power(sin(radians(c.lat - e.lat) / 2), 2)
+        + cos(radians(e.lat)) * cos(radians(c.lat)) * power(sin(radians(c.lon - e.lon) / 2), 2))) <= c.geofence_m
+ON CONFLICT (tenant_id, dedupe_key) DO NOTHING
+`
+
+// Unit TRIP_END (or a unit TRIP_START ending the bus's running trip), same tx (M4.4b, docs/05 §6): as the app's
+// QueueArrivedSchool, but the bus is where the unit's event puts it (@lat/@lon), else its last fix in the 10 min
+// before the end. To-school trips only; to the guardians of the children who boarded (not voided), once per trip.
+func (q *Queries) QueueArrivedSchoolPlatform(ctx context.Context, lat *float64, lon *float64, tenantID int64, tripID int64) (int64, error) {
+	result, err := q.db.Exec(ctx, queueArrivedSchoolPlatform,
+		lat,
+		lon,
+		tenantID,
+		tripID,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const queueTripStartedPlatform = `-- name: QueueTripStartedPlatform :execrows
+INSERT INTO notifications (tenant_id, guardian_id, event, channel, title, body, data, dedupe_key)
+SELECT DISTINCT t.tenant_id, sg.guardian_id, 'trip_started', 'push', 'Bus started',
+       v.label || ' (' || r.code || ') has started',
+       jsonb_build_object('screen', 'tracking', 'trip_id', t.id, 'at', t.started_at, 'bus', v.label,
+                          'route', r.code),
+       'trip_started:' || t.id || ':' || sg.guardian_id
+FROM trips t
+JOIN routes r   ON r.tenant_id = t.tenant_id AND r.id = t.route_id AND r.direction = 'to_school'
+JOIN vehicles v ON v.tenant_id = t.tenant_id AND v.id = t.vehicle_id
+JOIN students s ON s.tenant_id = t.tenant_id AND s.status = 'active' AND s.transport AND s.to_route_id = r.id
+JOIN student_guardians sg ON sg.tenant_id = s.tenant_id AND sg.student_id = s.id AND sg.is_active
+WHERE t.tenant_id = $1::bigint AND t.id = $2::bigint AND t.status = 'started'
+  AND NOT EXISTS (SELECT 1 FROM absences ab
+                  WHERE ab.tenant_id = s.tenant_id AND ab.student_id = s.id AND ab.on_date = t.service_date
+                    AND ab.direction IN ('to_school', 'both') AND ab.cancelled_at IS NULL)
+ON CONFLICT (tenant_id, dedupe_key) DO NOTHING
+`
+
+// Unit TRIP_START, same tx (M4.4b, docs/05 §6): as the app's QueueTripStarted — a to-school trip that just started →
+// one 'trip_started' push per linked guardian of the route's riders not marked absent for it that day, once per trip.
+func (q *Queries) QueueTripStartedPlatform(ctx context.Context, tenantID int64, tripID int64) (int64, error) {
+	result, err := q.db.Exec(ctx, queueTripStartedPlatform, tenantID, tripID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const runningTripOnBusPlatform = `-- name: RunningTripOnBusPlatform :one
 SELECT id, started_at FROM trips
 WHERE tenant_id = $1::bigint AND vehicle_id = $2::bigint AND status = 'started' AND id <> $3::bigint

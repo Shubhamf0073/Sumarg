@@ -393,8 +393,22 @@ and its host tests, Expo app config.
     gets it (the link isn't re-checked at send); the visible push text carries the child's first name, bus and stop on
     the lock screen (docs/07 §3 allows first names); a bad service-account file stops the worker process at start
     (fail fast, like the other workers' setup errors).
-- [ ] M4.4b Queue `trip_started` (trip start; from-school: when the child boards) and `arrived_school` (to-school trip
+- [x] M4.4b Queue `trip_started` (trip start; from-school: when the child boards) and `arrived_school` (to-school trip
   ends in the campus geofence) pushes (docs/05 §6) in the trip change's transaction **[review]**
+  (human decisions 2026-12-16: from-school `trip_started` in the board's tx on a running trip, once per trip per
+  guardian; to-school at the start to the riders not absent; `arrived_school` to the guardians of children who boarded
+  (not voided), bus position = the unit event's lat/lon else the last fix in the 10 min before the end, the 00:30
+  stale end sends nothing; time shown = the trip's end.) `QueueTripStarted`/`QueueArrivedSchool` (tenant, driver app
+  start/end/auto-end), `…Platform` (unit TRIP_START/TRIP_END/auto-end), `QueueFromSchoolStarted` (TAP tx, re-check
+  too); gu/hi texts in `push_text.go`; tests: host render, two-school integration (unit and app paths, absent, geofence
+  in/out, from-school once, other school nothing); simulator `trip_pushes` expectation on unit-trip; docs/05 §6.
+  - [ ] Follow-ups: `make sim` unit-trip not run yet (expects 3/3 trip pushes); untested here: auto-end on a new start
+    with its arrival, the last-fix fallback when TRIP_END has no position, a voided board, a repeated end; a unit
+    TRIP_START that ends the running trip uses the new start's position for the old trip's arrival (review: a bus
+    that starts elsewhere gives a false or missing arrival — pass no position?); a unit start replayed late still
+    sends `trip_started` ("(delayed update)"); a from-school board of a child marked absent still sends it; no school
+    setting for these two pushes; "reached school at" is the end time, not the geofence entry; gu/hi texts want a
+    native speaker's check.
 - [ ] M4.5 SOS end to end (unit + app) with siren on the portal and repeat until ack **[review]**
 
 ### M5 — Mobile app (3 d, lane 2 from M1)

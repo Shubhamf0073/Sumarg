@@ -37,6 +37,7 @@
     "alerts": [],
     "photos": 4,
     "live": true,
-    "trip": { "started_by": "unit", "ended_by": "unit" }
+    "trip": { "started_by": "unit", "ended_by": "unit" },
+    "trip_pushes": { "trip_started": 3, "arrived_school": 3 }
   }
 }

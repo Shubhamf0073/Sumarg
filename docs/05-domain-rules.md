@@ -214,13 +214,25 @@ Language per guardian (en/gu/hi). Delivered via FCM; dedupe key per event+guardi
 say "(delayed update)". SMS only if `sms_fallback` and the guardian has no push token (costs, docs/10). Rows are queued as `push` with
 English text and the facts in `data`; the sender (M4.4) renders the guardian's language and picks push, SMS fallback or skip.
 
+Trip pushes (M4.4b, queued in the trip change's or the boarding's transaction; human decisions 2026-12-16):
+- `trip_started`, **to-school**: when the trip starts (app or unit), to the linked guardians of the route's riders
+  (active transport students on it in its direction) not marked absent that day. **From-school**: in the transaction
+  of the child's `board` on the running trip (a tap at school before the start becomes a boarding when the trip
+  starts, so it is sent then) to that child's guardians; a trip already ended sends nothing. Once per trip per
+  guardian (dedupe `trip_started:<trip>:<guardian>`); `data.at` = the start (to-school) or the board (from-school).
+- `arrived_school`: when a to-school trip ends — app, unit, or auto when a new start ends it; not the 00:30 end of
+  trips left running — with the bus inside its campus's `geofence_m`. The bus is where the unit's `TRIP_END` (or the
+  new `TRIP_START`) puts it, else its last fix in the 10 min before the end; no position → no push. To the guardians
+  of the children who boarded it (a board not voided), once per trip; the time shown is the trip's end.
+- Both always on (no school setting); gu/hi rendered from `data` like the others.
+
 Sender (M4.4, worker, every 2 s; human decision 2026-12-16: iOS registers an **FCM** token like Android — the app adds
 the Firebase iOS messaging SDK in M5.3 — so FCM HTTP v1 is the only sender path, A10):
 - A 'push' row goes to every valid token of the recipient's **live** app sessions (the newest 10): a guardian's
   parent-app sessions, a staff user's app sessions; not revoked, not expired, not read-only (M1.3a). If one device got
   it, it is `sent`. Title/body are cut to 200/1000 characters (FCM's 4 KB limit).
 - Text: English rows keep the queued text; gu/hi are rendered from `data` (boarded, alighted, delay, approaching,
-  trip_cancelled), falling back to English if a fact is missing. Staff pushes (`alert`) are English (users have no
+  trip_cancelled, trip_started, arrived_school), falling back to English if a fact is missing. Staff pushes (`alert`) are English (users have no
   language). An event older than 10 min when sent (`data.at`, else queued time) ends "(delayed update)".
 - Payload: title/body + `data` = `event`, `notification_id` and the deep link's `screen` and ids only (no names).
   Android channels `trip` (default), `alerts` (staff), `sos` (high, sound) — the app creates them (M5.3); iOS

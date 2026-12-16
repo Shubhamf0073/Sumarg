@@ -50,6 +50,9 @@ func tripEvent(ctx context.Context, q *platformq.Queries, ev storedEvent, res *E
 		} else if err != nil {
 			return err
 		}
+		if _, err := q.QueueArrivedSchoolPlatform(ctx, ev.Lat, ev.Lon, ev.tenant, t.ID); err != nil {
+			return err
+		}
 		res.TripsEnded++
 		return tripChanged(ctx, q, ev, resultTripEnd, t.ID)
 	}
@@ -71,10 +74,16 @@ func tripEvent(ctx context.Context, q *platformq.Queries, ev storedEvent, res *E
 		if _, err := q.EndTripAt(ctx, ev.At, "auto", ev.tenant, run.ID); err != nil {
 			return err
 		}
+		if _, err := q.QueueArrivedSchoolPlatform(ctx, ev.Lat, ev.Lon, ev.tenant, run.ID); err != nil {
+			return err
+		}
 		res.TripsEnded++
 	}
 	if _, err := q.StartTripByUnit(ctx, ev.At, ev.tenant, t.ID); err != nil {
 		return err // locked and scheduled: a no-row can't happen
+	}
+	if _, err := q.QueueTripStartedPlatform(ctx, ev.tenant, t.ID); err != nil {
+		return err
 	}
 	res.TripsStarted++
 	return tripChanged(ctx, q, ev, resultTripStart, t.ID)

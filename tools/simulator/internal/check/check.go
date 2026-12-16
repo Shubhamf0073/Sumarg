@@ -156,6 +156,36 @@ func Run(ctx context.Context, pool *pgxpool.Pool, sc *scenario.Scenario, s seed.
 			}
 		}
 
+		// Trip pushes (M4.4b): trip_started / arrived_school per guardian, once per trip.
+		if want := sc.Expect.TripPushes; want != nil {
+			got := map[string]int{}
+			rows, err := tx.Query(ctx, `SELECT event, count(DISTINCT dedupe_key) FROM notifications
+				WHERE tenant_id = $1 AND event IN ('trip_started', 'arrived_school') AND channel = 'push'
+				  AND (data->>'trip_id')::bigint = $2 GROUP BY event`, s.TenantID, s.Trip)
+			if err != nil {
+				return fmt.Errorf("trip pushes: %w", err)
+			}
+			for rows.Next() {
+				var ev string
+				var n int
+				if err := rows.Scan(&ev, &n); err != nil {
+					return fmt.Errorf("trip pushes: %w", err)
+				}
+				got[ev] = n
+			}
+			if err := rows.Err(); err != nil {
+				return fmt.Errorf("trip pushes: %w", err)
+			}
+			for k, n := range want {
+				if n == 0 {
+					delete(want, k)
+				}
+			}
+			if !maps.Equal(got, want) {
+				fail("trip pushes: got %v, want %v", got, want)
+			}
+		}
+
 		// Alerts, in time order.
 		rows, err = tx.Query(ctx, `SELECT kind, severity, photo_file_id IS NOT NULL FROM alerts
 			WHERE tenant_id = $1 ORDER BY at, id`, s.TenantID)
