@@ -20,6 +20,7 @@ Defaults are what the code does until someone answers. ⚠ = blocks a milestone.
 | V13 | Admin on its own host (`admin.sumarg.previasoftwares.com`, behind Cloudflare Access) instead of `/admin` on the portal host? Same host means a script injected into the school portal (an unescaped school-entered value) runs with a signed-in admin's cookies; passkeys protect only the sign-in | `/admin` on the portal host (A24) until decided; passkey RP ID is the bare portal host, so a move to `admin.<host>` keeps every passkey (no re-enrolment) | 02 A24, 07 S6 | |
 | V15 | Block a driver with no active crew record / an expired licence — when assigned to a route (M2.1), or when a trip starts (M3)? Or only flag it on the portal? | flag only (Fleet → Crew "no record" / expiry badges) until decided | 05 §2 | |
 | V14 | Who is told when the api logs an `alert=…` line (first one: `admin_ceremonies_full`) or `platform_audit_log` gets `passkey.clone_refused`? Nothing watches logs yet | log line + runbook row only (06 §9); a human finds it when reading logs | 06 §9 | |
+| V16 | Per-parent notification toggles (boarded, alighted, approaching, …) in the app's settings, on top of the school's switches? Needs a schema change and every push path to honour it | no: school-wide `tenant_settings.notify_*` only; the app's settings are language only | 04 parent, 05 §6 | Deferred — 17 Dec (M5.1 split) |
 
 ## Hardware and firmware
 | # | Question | Default | Ref | Answer |

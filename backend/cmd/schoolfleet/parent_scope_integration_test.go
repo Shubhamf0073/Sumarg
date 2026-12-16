@@ -28,7 +28,11 @@ import (
 
 // parentNoIDs: parent operations that take no id, with the reason their answer is still only the caller's own
 // (docs/04 "Parent app"). Each also needs its own two-guardian test of what it returns.
-var parentNoIDs = map[string]string{}
+var parentNoIDs = map[string]string{
+	"parent-home": "every row is read through the caller's own active student_guardians links (ParentHomeLegs, " +
+		"ParentAnnouncements); TestParentReads checks B's child is never in A's answer",
+	"parent-notifications": "filtered by the caller's guardian_id; TestParentReads checks B's pushes never show for A",
+}
 
 // parentBodies: sample bodies for parent operations whose JSON body carries ids.
 var parentBodies = map[string]isolation.Body{}
@@ -200,6 +204,14 @@ func seedFamily(ctx context.Context, tx pgx.Tx, name string, tenant, campus, veh
 	if _, err := tx.Exec(ctx, `INSERT INTO student_guardians (tenant_id, student_id, guardian_id, relation, is_primary)
 		VALUES ($1, $2, $3, 'mother', true)`, tenant, student, p.Guardian); err != nil {
 		return p, fmt.Errorf("%s student_guardians: %w", name, err)
+	}
+	// a kept tap photo on the boarding (GET /parent/boardings/{id}/photo)
+	if _, err := tx.Exec(ctx, `WITH f AS (
+			INSERT INTO files (tenant_id, kind, storage_key, content_type, bytes, sha256, expires_at)
+			VALUES ($1, 'boarding_photo', format('%s/boarding_photo/scope/%s.jpg', $1::bigint, $2::bigint), 'image/jpeg', 1,
+			        '\x00', now() + interval '30 days') RETURNING id)
+		UPDATE boardings SET photo_file_id = (SELECT id FROM f) WHERE id = $2`, tenant, boarding); err != nil {
+		return p, fmt.Errorf("%s photo: %w", name, err)
 	}
 	p.IDs = isolation.IDs{
 		isolation.Route: route, isolation.Student: student, isolation.Trip: trip,

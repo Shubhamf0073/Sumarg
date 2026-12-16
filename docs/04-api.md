@@ -30,15 +30,15 @@ Auth errors: 401 `bad_credentials` (one body for unknown school, unknown mobile,
 ## Parent app (`/parent`)
 | Method | Path | Notes |
 |---|---|---|
-| GET | `/parent/home` | children, today's trips per child (status, boarded/alighted times), unread announcements — one call |
-| GET | `/parent/children/{id}` | child card: routes, stops, guardians (names only), recent boardings (14 days) |
+| GET | `/parent/home` | `{today, children[{id, name, class_name, section, trips[{direction, route{id, code, name}, stop{id, name}?, trip_id?, status (scheduled\|started\|completed\|cancelled\|none), planned_start, started_at?, ended_at?, boarded_at?, alighted_at?, absent}]}], announcements[{id, title, body, created_at}]}` — my active children (current links, by name); `trips` = one per direction the child has a route for, today (IST); `none` = no trip row today (holiday, not generated); boarded/alighted = the latest non-voided board/alight of the child on that trip; `absent` = a non-cancelled absence for today and that direction (or `both`); `announcements` = the last 7 days, newest first, at most 20, for the whole school or a campus/route of one of my children — the server keeps no read state, the app marks what it has seen (M5.1a) |
+| GET | `/parent/children/{id}` | `{id, name, class_name, section, routes[{direction, route{id, code, name, planned_start}, stop{id, name, lat, lon, planned_offset_s}?}], guardians[{name, relation, is_primary}], absences[{id, on_date, direction, reason}], boardings[{id, trip_id, kind, at, stop_name?, method, has_photo}]}` — my active child only (else 404); `guardians` = the child's other linked guardians, names only (no mobiles); `absences` = not cancelled, today (IST) onwards; `boardings` = not voided, the last 14 days, newest first, at most 100 |
 | GET | `/parent/live/{route_id}` | `{trip_id, bus{id, label, reg_no}, online, position{at, lat, lon, speed_kmh?, heading?}?, next_stop?, eta_my_stop?}` — the route must carry one of my children (current link, active student; else 404); only while the route's trip runs (`started`, dated yesterday or today IST), else 409 `no_trip`; `position` null until the bus has a fix taken since the trip started; `next_stop{id, name}` = the stop the bus is at or heading to (null = all behind it), `eta_my_stop` = the earliest ETA at a stop ahead where one of my children gets on/off on this route (null = none ahead; docs/05 §5) |
-| GET | `/parent/trips/{id}` | trip timeline (stops passed, my child's board/alight, photo thumbnail link for own child) |
-| GET | `/parent/boardings/{id}/photo` | own child only; X-Accel; expires with retention |
+| GET | `/parent/trips/{id}` | `{id, service_date, status, started_at?, ended_at?, route{id, code, name, direction}, bus{label, reg_no}, polyline?, stops[{id, seq, name, lat, lon, planned_at, arrived_at?, departed_at?, skipped}], children[{id, name, stop_id?, events[{boarding_id, kind, at, stop_id?, method, has_photo}]}]}` — a trip dated in the last 14 days (IST) on a route of one of my active children, or one where my child has a non-voided boarding (else 404); `planned_at` = service date + route start (IST) + planned offset; `children` = only mine (on the route now or boarded on it); `has_photo` → `/parent/boardings/{id}/photo` |
+| GET | `/parent/boardings/{id}/photo` | a boarding of my active child (else 404) whose photo is still kept (not deleted, `files.expires_at` not passed; else 404) → 200, empty body, `X-Accel-Redirect: /_files/<storage_key>` (Nginx serves the JPEG, `Cache-Control: private`) |
 | POST | `/parent/absences` · DELETE `/parent/absences/{id}` | `{student_id, date, direction, reason}` |
 | GET/POST | `/parent/requests` | stop change / pickup person / contact |
-| GET | `/parent/notifications` | push history (30 days) |
-| PATCH | `/parent/settings` | language, notification toggles per event |
+| GET | `/parent/notifications` | `?limit=50&after=<id>` → `{items[{id, event, title, body, data, at}], next}` — my pushes (`channel = push`, any status) of the last 30 days, newest first; `data` is the deep link |
+| PATCH | `/parent/settings` | `{language}` (`en`/`gu`/`hi`) — Phase 1 is language only (human decision 2026-12-17); notification switches stay per school (`tenant_settings.notify_*`), per-parent toggles are docs/09 V16 |
 
 ## Driver / attendant app (`/crew`)
 | Method | Path | Notes |

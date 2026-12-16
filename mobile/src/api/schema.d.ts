@@ -499,6 +499,57 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/parent/boardings/{id}/photo": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** My child's tap photo while it is kept: empty 200 with X-Accel-Redirect (Nginx serves the JPEG) */
+        get: operations["parent-boarding-photo"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/parent/children/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Child card: routes and stops, other guardians (names only), absences ahead, 14 days of boardings */
+        get: operations["parent-child"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/parent/home": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Home: my children with today's trips, and the last 7 days' announcements — one call */
+        get: operations["parent-home"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/parent/live/{route_id}": {
         parameters: {
             query?: never;
@@ -508,6 +559,40 @@ export interface paths {
         };
         /** Tracking: the bus of a route carrying one of my children, only while its trip runs (else 409 no_trip); polled every 10 s */
         get: operations["live-parent"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/parent/notifications": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Push history: my pushes of the last 30 days, newest first */
+        get: operations["parent-notifications"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/parent/trips/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Trip timeline: stops passed and my children's board/alight (a trip of the last 14 days) */
+        get: operations["parent-trip"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1652,6 +1737,14 @@ export interface components {
             next: number | null;
         };
         ListOutBody8: {
+            items: components["schemas"]["ParentNotification"][] | null;
+            /**
+             * Format: int64
+             * @description null on the last page
+             */
+            next: number | null;
+        };
+        ListOutBody9: {
             /**
              * Format: int64
              * @description pass as ?after= for the next page; null = last page
@@ -1747,6 +1840,96 @@ export interface components {
              */
             version: number;
         };
+        ParentAbsence: {
+            /** @enum {string} */
+            direction: "to_school" | "from_school" | "both";
+            /** Format: int64 */
+            id: number;
+            /** @description YYYY-MM-DD, IST */
+            on_date: string;
+            reason: string;
+        };
+        ParentAnnouncement: {
+            body: string;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: int64 */
+            id: number;
+            title: string;
+        };
+        ParentBoarding: {
+            /** Format: date-time */
+            at: string;
+            has_photo: boolean;
+            /** Format: int64 */
+            id: number;
+            /** @enum {string} */
+            kind: "board" | "alight";
+            /** @enum {string} */
+            method: "rfid" | "manual";
+            /** @description null = away from any stop */
+            stop_name: string | null;
+            /** Format: int64 */
+            trip_id: number;
+        };
+        ParentChild: {
+            /** @description today onwards */
+            absences: components["schemas"]["ParentAbsence"][] | null;
+            /** @description last 14 days, newest first, at most 100 */
+            boardings: components["schemas"]["ParentBoarding"][] | null;
+            class_name: string;
+            /** @description the child's other guardians */
+            guardians: components["schemas"]["ParentGuardianName"][] | null;
+            /** Format: int64 */
+            id: number;
+            name: string;
+            /** @description to school first */
+            routes: components["schemas"]["ParentChildRoute"][] | null;
+            section: string;
+        };
+        ParentChildRoute: {
+            /** @enum {string} */
+            direction: "to_school" | "from_school";
+            /** @description HH:MM, IST */
+            planned_start: string;
+            route: components["schemas"]["ParentRouteRef"];
+            stop: components["schemas"]["ParentChildStop"];
+        };
+        ParentChildStop: {
+            /** Format: int64 */
+            id: number;
+            /** Format: double */
+            lat: number;
+            /** Format: double */
+            lon: number;
+            name: string;
+            /**
+             * Format: int32
+             * @description seconds after the route's start
+             */
+            planned_offset_s: number;
+        };
+        ParentGuardianName: {
+            is_primary: boolean;
+            name: string;
+            relation: string;
+        };
+        ParentHome: {
+            /** @description last 7 days, newest first, at most 20; read state is the app's */
+            announcements: components["schemas"]["ParentAnnouncement"][] | null;
+            children: components["schemas"]["ParentHomeChild"][] | null;
+            /** @description YYYY-MM-DD, IST */
+            today: string;
+        };
+        ParentHomeChild: {
+            class_name: string;
+            /** Format: int64 */
+            id: number;
+            name: string;
+            section: string;
+            /** @description to school first; empty = no route */
+            trips: components["schemas"]["ParentTodayTrip"][] | null;
+        };
         ParentLive: {
             bus: components["schemas"]["Bus"];
             /**
@@ -1762,6 +1945,137 @@ export interface components {
             position: components["schemas"]["Position"];
             /** Format: int64 */
             trip_id: number;
+        };
+        ParentNotification: {
+            /** Format: date-time */
+            at: string;
+            body: string;
+            /** @description deep link, e.g. {"screen":"tracking","trip_id":…} */
+            data: {
+                [key: string]: unknown;
+            };
+            event: string;
+            /** Format: int64 */
+            id: number;
+            title: string;
+        };
+        ParentRouteRef: {
+            code: string;
+            /** Format: int64 */
+            id: number;
+            name: string;
+        };
+        ParentStopRef: {
+            /** Format: int64 */
+            id: number;
+            name: string;
+        };
+        ParentTodayTrip: {
+            /** @description marked absent today for this direction */
+            absent: boolean;
+            /**
+             * Format: date-time
+             * @description the child's latest alight on this trip
+             */
+            alighted_at: string | null;
+            /**
+             * Format: date-time
+             * @description the child's latest board on this trip
+             */
+            boarded_at: string | null;
+            /** @enum {string} */
+            direction: "to_school" | "from_school";
+            /** Format: date-time */
+            ended_at: string | null;
+            /** @description HH:MM, IST */
+            planned_start: string;
+            route: components["schemas"]["ParentRouteRef"];
+            /** Format: date-time */
+            started_at: string | null;
+            /** @enum {string} */
+            status: "scheduled" | "started" | "completed" | "cancelled" | "none";
+            /** @description the child's stop on this route; null = none set */
+            stop: components["schemas"]["ParentStopRef"];
+            /**
+             * Format: int64
+             * @description today's trip; null = none (holiday, not generated)
+             */
+            trip_id: number | null;
+        };
+        ParentTrip: {
+            bus: components["schemas"]["ParentTripBus"];
+            /** @description mine only */
+            children: components["schemas"]["ParentTripChild"][] | null;
+            /** Format: date-time */
+            ended_at: string | null;
+            /** Format: int64 */
+            id: number;
+            /** @description the route's encoded polyline; null = not computed */
+            polyline: string | null;
+            route: components["schemas"]["ParentTripRoute"];
+            /** @description YYYY-MM-DD, IST */
+            service_date: string;
+            /** Format: date-time */
+            started_at: string | null;
+            /** @enum {string} */
+            status: "scheduled" | "started" | "completed" | "cancelled";
+            /** @description route order */
+            stops: components["schemas"]["ParentTripStop"][] | null;
+        };
+        ParentTripBus: {
+            label: string;
+            reg_no: string;
+        };
+        ParentTripChild: {
+            /** @description in time order */
+            events: components["schemas"]["ParentTripEvent"][] | null;
+            /** Format: int64 */
+            id: number;
+            name: string;
+            /**
+             * Format: int64
+             * @description the child's stop on this route now; null = not on it any more
+             */
+            stop_id: number | null;
+        };
+        ParentTripEvent: {
+            /** Format: date-time */
+            at: string;
+            /** Format: int64 */
+            boarding_id: number;
+            has_photo: boolean;
+            /** @enum {string} */
+            kind: "board" | "alight";
+            /** @enum {string} */
+            method: "rfid" | "manual";
+            /** Format: int64 */
+            stop_id: number | null;
+        };
+        ParentTripRoute: {
+            code: string;
+            /** @enum {string} */
+            direction: "to_school" | "from_school";
+            /** Format: int64 */
+            id: number;
+            name: string;
+        };
+        ParentTripStop: {
+            /** Format: date-time */
+            arrived_at: string | null;
+            /** Format: date-time */
+            departed_at: string | null;
+            /** Format: int64 */
+            id: number;
+            /** Format: double */
+            lat: number;
+            /** Format: double */
+            lon: number;
+            name: string;
+            /** Format: date-time */
+            planned_at: string;
+            /** Format: int32 */
+            seq: number;
+            skipped: boolean;
         };
         PinLoginInBody: {
             /** @description random id the app made at install; send it as X-Install-Id on every request */
@@ -3052,7 +3366,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ListOutBody8"];
+                    "application/json": components["schemas"]["ListOutBody9"];
                 };
             };
             /** @description Unauthorized */
@@ -4807,6 +5121,170 @@ export interface operations {
             };
         };
     };
+    "parent-boarding-photo": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    "Cache-Control"?: string;
+                    "Content-Type"?: string;
+                    "X-Accel-Redirect"?: string;
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+        };
+    };
+    "parent-child": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ParentChild"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+        };
+    };
+    "parent-home": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ParentHome"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+        };
+    };
     "live-parent": {
         parameters: {
             query?: never;
@@ -4857,6 +5335,124 @@ export interface operations {
             };
             /** @description Conflict */
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+        };
+    };
+    "parent-notifications": {
+        parameters: {
+            query?: {
+                /** @description cursor from the previous page's next */
+                after?: number;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ListOutBody8"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+        };
+    };
+    "parent-trip": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ParentTrip"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };

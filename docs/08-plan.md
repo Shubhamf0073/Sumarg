@@ -433,6 +433,14 @@ and its host tests, Expo app config.
 
 ### M5 — Mobile app (3 d, lane 2 from M1)
 - [ ] M5.1 Parent: home, child, live map (react-native-maps, Google), ETA, trip timeline, notifications, absence, requests, settings, language
+  (split 2026-12-17, human decision: a = read API, b = write API, c = screens; settings = language only in Phase 1,
+  per-parent notification toggles are open question V16; absence cutoffs fixed at 06:00 / 12:00 IST)
+  - [x] M5.1a Parent read API: `GET /parent/home`, `/parent/children/{id}`, `/parent/trips/{id}`,
+    `/parent/boardings/{id}/photo`, `/parent/notifications` — guardian scope, two-school tests, `make gen-api`
+  - [ ] M5.1b Parent write API: `POST`/`DELETE /parent/absences` (cutoffs), `GET`/`POST /parent/requests`,
+    `PATCH /parent/settings` (language) — audited, two-school tests
+  - [ ] M5.1c Parent screens: home, child, live map + ETA, trip timeline, notifications, absence, requests,
+    settings/language (en/gu/hi), focus-aware 10 s polling on live only
 - [ ] M5.2 Driver/attendant: today, inspection, start/end, stop list with students, manual mark + QR fallback, SOS, incidents with photos
 - [ ] M5.3 Push handling (foreground/background, deep links), secure storage, session expiry, offline banners — iOS
   registers an **FCM** token on iOS too (Firebase iOS messaging SDK via `/add-dependency`, M4.4 decision 2026-12-16;

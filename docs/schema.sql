@@ -908,6 +908,7 @@ CREATE TABLE notifications (                       -- outbox for push/SMS (worke
 );
 CREATE INDEX notifications_due ON notifications (next_attempt_at) WHERE status = 'queued';
 CREATE INDEX notifications_otp ON notifications (tenant_id, created_at) WHERE event = 'otp';  -- per-school SMS limit, purge
+CREATE INDEX notifications_guardian ON notifications (tenant_id, guardian_id, id) WHERE guardian_id IS NOT NULL;  -- parent app: push history (M5.1a)
 
 CREATE TABLE announcements (
     id             bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
