@@ -394,3 +394,25 @@ func WaitTapResults(ctx context.Context, pool *pgxpool.Pool, sc *scenario.Scenar
 		}
 	}
 }
+
+// WaitAlerts waits (until ctx ends) for the school to hold as many alerts as the scenario expects: ingest raises
+// not_dropped in its trip follow-up after the trip's end (M4.3b) — within a minute, as the run's TRIP_END carries
+// a time minutes back. Run reports any mismatch.
+func WaitAlerts(ctx context.Context, pool *pgxpool.Pool, sc *scenario.Scenario, s seed.School) {
+	t := time.NewTicker(250 * time.Millisecond)
+	defer t.Stop()
+	for {
+		var n int
+		err := platformdb.InPlatformReadOnly(ctx, pool, func(tx pgx.Tx) error {
+			return tx.QueryRow(ctx, `SELECT count(*) FROM alerts WHERE tenant_id = $1`, s.TenantID).Scan(&n)
+		})
+		if err == nil && n >= len(sc.Expect.Alerts) {
+			return
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+		}
+	}
+}

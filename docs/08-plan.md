@@ -348,8 +348,23 @@ and its host tests, Expo app config.
     a trip whose route isn't found is looked up again every batch; a `POWER_RESTORE` stored before its `POWER_CUT`
     (out-of-order batches) leaves `restored_at` unset; ingest's 30 s fix cadence can't confirm a 20 s overspeed
     from fewer than two fixes over the limit.
-- [ ] M4.3b Alerts from time and trip end: late start, delay (+ parent rows), unit offline, not dropped; staff push for
+- [x] M4.3b Alerts from time and trip end: late start, delay (+ parent rows), unit offline, not dropped; staff push for
   `inspection_failed` **[review]**
+  (human decisions 2026-12-16: delay plan = planned start + offset (learned, else planned); unit offline from the
+  planned start (or the start) to the trip's end, a never-started trip capped at planned + 2 h or another trip of the
+  bus starting; `inspection_failed` pushes staff again on each reopen; `not_dropped` pushes owner/admin/transport
+  manager as every high alert; `late_start` is **high** (staff pushed — a bus that never leaves the depot reached no
+  phone). Worker `AlertClock` every minute (`internal/worker/alerts.go`: `late_start`, `unit_offline`, `delay` with
+  `internal/shared/eta` + parent `delay` rows, judged only while the bus's live position is < 2 min old); ingest trip
+  follow-up raises `not_dropped`; tenant `QueueInspectionStaffPush`; migration 00023 (`trips_scheduled_day`). Fixed
+  on the way: the trip follow-up's cursor missed a unit's TRIP_END that came in late (ended_at = the event's time) —
+  M4.2b's skipped stops too; it now rescans the last 36 h once a minute. Simulator: scenario `not-dropped`, units
+  seeded `last_seen_at` = now, the run waits for ingest's alerts.)
+  - [ ] Follow-ups: a trip started well after plan sends every rider's guardian "running ~N min late" at once (with
+    `late_start`), as decided; a tap replayed after a from-school trip ended doesn't undo its `not_dropped` (staff
+    check); `vehicle_live.next_stop_id` / `eta_next_at` still unwritten; the time checks run on fixed thresholds
+    (10 min late start/offline) — no per-school setting; `make lint`'s biome and `fw-test` failed locally on
+    environment issues (biome native binary missing, Python 3.15) — not code.
 - [ ] M4.4 Worker: FCM HTTP v1 sender (service account), dedupe, backoff, token cleanup, language templates en/gu/hi **[review]** — **decide first (human):** iOS rows in `push_tokens` hold the raw **APNs** device token (`expo-notifications` `getDevicePushTokenAsync`), which FCM can't deliver to — either add the Firebase iOS messaging SDK to the app so iOS registers an FCM token (new dependency → `/add-dependency`, ADR A10 note), or send iOS via APNs HTTP/2 directly with the `.p8` key (second sender path, changes A10). Push only to tokens whose session is live (M1.3a). Also sends the `trip_cancelled` rows queued since M2.6a (en/gu/hi from `data`; SMS fallback / skip for guardians without the app).
 - [ ] M4.5 SOS end to end (unit + app) with siren on the portal and repeat until ack **[review]**
 

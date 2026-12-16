@@ -40,6 +40,16 @@
     fix on the trip (≥ 5 km/h), or at their start without one.
 - Late start: not started 10 min after `planned_start` → `late_start` alert. Delay: ETA at the next stop later than
   plan by ≥ `delay_alert_minutes` → `delay` alert + parent push for the remaining stops (once per trip per stop).
+  As built (M4.3b, worker every minute; human decisions 2026-12-16): `late_start` is **high** (staff pushed — a bus
+  that never leaves the depot must reach someone's phone), one per trip, at planned start + 10 min, for a scheduled
+  trip of today that existed by then (a trip added by hand for a time already past isn't late); once the trip starts,
+  `started_at` goes into its details. **Delay** is judged only on a started trip whose bus's live position is on it and
+  under 2 min old (a unit replaying its backlog isn't taken for a late bus): the plan of a stop is the route's planned
+  start + its offset (learned, else planned — the same offset the ETA uses, so a route's habitual pace isn't a delay);
+  the ETA is §5's. When the next stop not reached yet is late by ≥ `delay_alert_minutes`, the trip's one `delay` alert
+  (normal) is raised or its details follow that stop (`stop_id`, `late_min`, `eta`, `planned`), and every stop ahead
+  that late queues one parent `delay` row per trip, stop and guardian (dedupe `delay:<trip>:<stop>:<guardian>`) — to
+  the linked guardians of the active transport students who get on/off there on this route, not absent that day.
 
 ## 2. Roles and permissions
 
@@ -103,11 +113,15 @@ Parent access is always through `student_guardians`; any id outside the guardian
 - Card for a student not on this route → boarding accepted (child is on the bus), `route_mismatch` shown to the
   manager — never block a child.
 - End of a from-school trip: any student with `board` and no `alight` → `not_dropped` alert (high) + push to the
-  transport manager; parents are not told until a human checks.
+  transport manager; parents are not told until a human checks. As built (M4.3b; human decision 2026-12-16): one
+  alert per trip and student whose latest boarding on the trip (not voided) is a board, at the trip's end, raised by
+  ingest's trip follow-up whoever ended it; the push goes to every owner/admin/transport manager of the campus, as for
+  any high alert (§4). A tap replayed after the trip ended doesn't undo it: staff check.
 - Corrections: admin voids a boarding with a reason (row kept, `voided_at`).
 
 ## 4. Alerts
-Severity: `sos` critical; `not_dropped`, `power_cut`, `tamper`, `route_deviation` high; others normal.
+Severity: `sos` critical; `not_dropped`, `power_cut`, `tamper`, `route_deviation`, `inspection_failed`, `late_start`
+high (`late_start`: human decision 2026-12-16); others normal.
 Overspeed: speed > `speed_limit_kmph` for ≥ 20 s (unit pre-filters, server confirms) — one alert per episode.
 Route deviation: > 300 m from the route polyline for ≥ 2 min during a trip. Unit offline: no message for 10 min
 during a trip window. Critical/high alerts push to owner/admin/transport manager; acknowledge + resolve with notes.
@@ -133,7 +147,18 @@ As built (M4.3a; human decisions 2026-12-08):
   confirms from fixes).
 - A critical/high alert queues, in its transaction, one `alert` push (`notifications.user_id`, dedupe
   `alert:<alert id>:<user id>`) per active owner/admin/transport manager whose campus is the trip's route campus
-  (else the bus's) or all; M4.4 sends them. SOS staff pushes stay with M4.5, `inspection_failed`'s with M4.3b.
+  (else the bus's) or all; M4.4 sends them. SOS staff pushes stay with M4.5.
+
+As built (M4.3b; human decisions 2026-12-16):
+- **Unit offline** (worker, every minute): the unit installed on a trip's bus has sent nothing for 10 min within the
+  trip's window — from the route's planned start (or the trip's start, if earlier) to its end; a trip not started
+  yet only on its own day, and only until 2 h after its planned start or until another trip of the bus starts
+  (human decision 2026-12-16, after review: a skipped trip never ends, and `late_start` covers it). One
+  `unit_offline` alert (normal) per trip and silence, at its start (the later of the last message and the
+  window's start); heard again → `back_at` in its details; a later silence is a new alert.
+- **Late start, delay** (§1) and **not dropped** (§3).
+- **`inspection_failed`** queues the staff pushes in the inspection's transaction (under RLS) when it is raised and
+  again each time a new failure reopens it (the school must decide again).
 
 ## 5. ETA
 Per stop: `learned_offset_s` = median of the last 10 completed trips (planned offset until 3 trips exist).

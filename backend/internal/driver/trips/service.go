@@ -83,7 +83,7 @@ func failedItems(in Inspection) []string {
 }
 
 // inspect stores the driver's checklist (the latest counts) and moves the trip's gate. A failure raises the trip's
-// inspection_failed alert once; a passing re-check resolves it.
+// inspection_failed alert once (staff pushed when it is raised or reopened); a passing re-check resolves it.
 func inspect(ctx context.Context, id int64, in Inspection) (*TripState, error) {
 	p, q, err := driver(ctx)
 	if err != nil {
@@ -121,8 +121,14 @@ func inspect(ctx context.Context, id int64, in Inspection) (*TripState, error) {
 		if err != nil {
 			return nil, err
 		}
-		if err := q.RaiseInspectionAlert(ctx, details, id); err != nil {
+		a, err := q.RaiseInspectionAlert(ctx, details, id)
+		if err != nil {
 			return nil, fmt.Errorf("driver trips: alert: %w", err)
+		}
+		if a.Fresh { // raised or reopened: the staff are told (M4.3b)
+			if _, err := q.QueueInspectionStaffPush(ctx, a.ID); err != nil {
+				return nil, fmt.Errorf("driver trips: alert push: %w", err)
+			}
 		}
 	}
 	if err := audit.Record(ctx, q, p, audit.Entry{Action: "trip.inspected", Entity: "trip", EntityID: id,

@@ -258,9 +258,11 @@ func Seed(ctx context.Context, pool *pgxpool.Pool, sc *scenario.Scenario, plan *
 				break
 			}
 		}
+		// last_seen_at = now: the worker counts a unit's silence from the trip window's start (M4.3b unit_offline),
+		// and the run's timeline lies in the past — a unit that hasn't connected yet mustn't look 10 min silent.
 		if err := q("unit", `INSERT INTO bus_units (uid, hw_rev, secret_hash, tenant_id, vehicle_id, status, allocated_at,
-			installed_at) VALUES ($1, $2, $3, $4, $5, 'installed', $6, $6) RETURNING id`, &s.Unit.ID, s.Unit.UID, HWRev,
-			hash, s.TenantID, s.Vehicle, allocated); err != nil {
+			installed_at, last_seen_at) VALUES ($1, $2, $3, $4, $5, 'installed', $6, $6, now()) RETURNING id`, &s.Unit.ID,
+			s.Unit.UID, HWRev, hash, s.TenantID, s.Vehicle, allocated); err != nil {
 			return err
 		}
 		if sc.UnitStart != nil { // the unit starts it during the run (TRIP_START)

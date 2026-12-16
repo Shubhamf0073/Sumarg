@@ -678,6 +678,7 @@ CREATE TABLE trips (
 CREATE INDEX trips_today ON trips (tenant_id, service_date, status);
 CREATE UNIQUE INDEX trips_one_running ON trips (tenant_id, vehicle_id) WHERE status = 'started';  -- one per bus
 CREATE INDEX trips_ended ON trips (ended_at) WHERE ended_at IS NOT NULL;   -- ingest: TRIP_END for trips just ended
+CREATE INDEX trips_scheduled_day ON trips (service_date) WHERE status = 'scheduled';  -- worker: late start, unit offline
 
 CREATE TABLE trip_stops (                          -- arrival/departure per stop (ETA learning, delays)
     tenant_id      bigint  NOT NULL REFERENCES tenants(id),
@@ -888,7 +889,8 @@ CREATE TABLE notifications (                       -- outbox for push/SMS (worke
     body             text    NOT NULL,
     data             jsonb   NOT NULL DEFAULT '{}',   -- deep link: {"screen":"tracking","trip_id":…}
     dedupe_key       text    NOT NULL,               -- "boarded:<boarding id>:<guardian id>", "trip_cancelled:<trip id>:<guardian id>",
-                                                     -- "alert:<alert id>:<user id>"
+                                                     -- "alert:<alert id>:<user id>" (inspection_failed adds ":<alert at µs>":
+                                                     -- a reopen pushes again), "delay:<trip id>:<stop id>:<guardian id>"
     status           text    NOT NULL DEFAULT 'queued' CHECK (status IN ('queued','sent','failed','skipped')),
     attempts         smallint NOT NULL DEFAULT 0,
     next_attempt_at  timestamptz NOT NULL DEFAULT now(),

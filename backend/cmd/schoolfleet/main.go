@@ -151,6 +151,7 @@ func setup(ctx context.Context, cfg config.Config, log *slog.Logger) (*app.Runti
 			worker.OTPSender{DB: inPlatform, Keys: keys, SMS: sms, Log: log}.Run,
 			worker.TripPlanner{DB: inPlatform, Log: log, Clock: clock.System{}}.Run,
 			worker.Retention{DB: inPlatform, FilesDir: cfg.FilesDir, Log: log, Clock: clock.System{}}.Run,
+			worker.AlertClock{DB: inPlatform, Log: log, Clock: clock.System{}}.Run, // late start, unit offline, delay
 		},
 		Ingest: []func(context.Context) error{
 			func(ctx context.Context) error {

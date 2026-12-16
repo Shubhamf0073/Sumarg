@@ -26,15 +26,19 @@ const (
 	// recheckSince: no_trip taps this old are still re-checked (a trip of the tap's IST day or the day before).
 	recheckSince = 36 * time.Hour
 	// skipSince: trips completed this recently get their never-reached stops marked skipped (M4.2b).
-	skipSince   = 36 * time.Hour
-	followBatch = 200
+	skipSince = 36 * time.Hour
+	// completedFullEvery: this often the whole skipSince is scanned again, not only trips ended since the last
+	// round — a unit's TRIP_END sets ended_at to the event's time, which a late (journal) batch puts far back.
+	completedFullEvery = time.Minute
+	followBatch        = 200
 )
 
 // TripFollowUp does what follows a trip's start or end outside the unit (M4.2, docs/05 §1, §3): it queues
 // TRIP_START/TRIP_END for the bus's installed unit (once per unit and trip; unit_commands_trip), and re-runs the
 // bus's no_trip taps that the started trip now takes through the tap logic — boarding and parent notices in the
 // tap's own transaction, as if the trip had been running; and it marks the stops a completed trip never reached
-// as skipped (trip_stops, M4.2b), whoever ended it. It runs every followEvery and when Poke is called (NOTIFY
+// as skipped (trip_stops, M4.2b) and raises not_dropped for a from-school trip's riders still on board (M4.3b),
+// whoever ended it. It runs every followEvery and when Poke is called (NOTIFY
 // sf_trips), in ingest mode only (one process: the re-check's row lock makes a second one harmless).
 type TripFollowUp struct {
 	db    InPlatform
@@ -44,6 +48,7 @@ type TripFollowUp struct {
 	poke  chan struct{}
 	// skippedTo: trips completed up to here have their unreached stops marked (zero = since start: skipSince back).
 	skippedTo time.Time
+	fullAt    time.Time // the last scan of the whole skipSince
 }
 
 // NewTripFollowUp builds the follow-up. sent may be nil.
@@ -79,10 +84,11 @@ func (f *TripFollowUp) Run(ctx context.Context) error {
 
 // FollowResult is what one round did.
 type FollowResult struct {
-	Commands  int         // TRIP_START/TRIP_END queued
-	Rechecked int         // no_trip taps decided again
-	Skipped   int         // trip_stops marked skipped
-	Taps      EventResult // what they became
+	Commands   int         // TRIP_START/TRIP_END queued
+	Rechecked  int         // no_trip taps decided again
+	Skipped    int         // trip_stops marked skipped
+	NotDropped int         // not_dropped alerts raised (M4.3b)
+	Taps       EventResult // what they became
 }
 
 // Round queues the due commands, then re-checks the taps (tests call it directly).
@@ -97,32 +103,53 @@ func (f *TripFollowUp) Round(ctx context.Context) (FollowResult, error) {
 		f.sent()
 	}
 	out.Rechecked, out.Taps, err = f.recheck(ctx)
-	skipped, serr := f.skipStops(ctx)
-	out.Skipped = skipped
+	var serr error
+	out.Skipped, out.NotDropped, serr = f.completed(ctx)
 	return out, errors.Join(err, serr)
 }
 
-// skipStops marks the active stops of recently completed trips that the bus never reached (one statement for every
-// school; each row names its trip's own tenant).
-// Only trips completed since the previous round are scanned (a minute's overlap for commits in flight); after a
-// start, the last skipSince. Rounds run one at a time (Run), so skippedTo needs no lock.
-func (f *TripFollowUp) skipStops(ctx context.Context) (int, error) {
+// completed follows the trips completed recently (one statement each for every school; each row names its trip's
+// own tenant): their active stops the bus never reached are marked skipped, and a from-school trip's students whose
+// latest boarding is a board get a not_dropped alert (high, staff pushed; parents aren't told — docs/05 §3, M4.3b).
+// A tap replayed after the trip ended can't undo the alert: staff check it.
+// Most rounds scan only trips that ended since the previous round (a minute's overlap for commits in flight); at
+// start and every completedFullEvery, the whole skipSince — an end replayed late carries its own, older ended_at
+// (both writes are idempotent). Rounds run one at a time (Run), so the cursors need no lock.
+func (f *TripFollowUp) completed(ctx context.Context) (int, int, error) {
 	now := f.clock.Now()
 	since := now.Add(-skipSince)
-	if !f.skippedTo.IsZero() {
+	full := f.skippedTo.IsZero() || now.Sub(f.fullAt) >= completedFullEvery
+	if !full {
 		since = f.skippedTo.Add(-time.Minute)
 	}
 	var n int64
+	var raised int
 	err := f.db(ctx, func(tx pgx.Tx) error {
+		q := platformq.New(tx)
 		var err error
-		n, err = platformq.New(tx).MarkSkippedStops(ctx, since)
-		return err
+		if n, err = q.MarkSkippedStops(ctx, since); err != nil {
+			return err
+		}
+		rows, err := q.RaiseNotDropped(ctx, since)
+		if err != nil {
+			return err
+		}
+		raised = len(rows)
+		for _, r := range rows {
+			if _, err := q.QueueAlertStaffPush(ctx, r.TenantID, r.ID); err != nil {
+				return err
+			}
+		}
+		return nil
 	})
 	if err != nil {
-		return 0, fmt.Errorf("skipped stops: %w", err)
+		return 0, 0, fmt.Errorf("completed trips: %w", err)
 	}
 	f.skippedTo = now
-	return int(n), nil
+	if full {
+		f.fullAt = now
+	}
+	return int(n), raised, nil
 }
 
 // tripCommand is a TRIP_START/TRIP_END as stored (no id; ingest adds "c<id>" when sending), validated.

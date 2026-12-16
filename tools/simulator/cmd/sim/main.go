@@ -181,6 +181,12 @@ func live(ctx context.Context, o opts, sc *scenario.Scenario, plan *motion.Plan,
 			check.WaitTapResults(wctx, pool, sc, s)
 			cancel()
 		}
+		if len(sc.Expect.Alerts) > 0 { // not_dropped comes from ingest's trip follow-up after the TRIP_END: the
+			// run's TRIP_END is minutes old, so its once-a-minute full rescan finds it
+			wctx, cancel := context.WithTimeout(ctx, 90*time.Second)
+			check.WaitAlerts(wctx, pool, sc, s)
+			cancel()
+		}
 		fails, err := check.Run(ctx, pool, sc, s, results[i], runStart.Add(-time.Minute), runEnd.Add(time.Minute))
 		if err != nil {
 			return err

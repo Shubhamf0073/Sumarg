@@ -160,7 +160,37 @@ func (q *Queries) OverrideInspection(ctx context.Context, userID int64, reason s
 	return id, err
 }
 
-const raiseInspectionAlert = `-- name: RaiseInspectionAlert :exec
+const queueInspectionStaffPush = `-- name: QueueInspectionStaffPush :execrows
+INSERT INTO notifications (tenant_id, user_id, event, channel, title, body, data, dedupe_key)
+SELECT a.tenant_id, u.id, 'alert', 'push', 'Inspection failed',
+       v.label || CASE WHEN r.code IS NOT NULL THEN ' (' || r.code || ')' ELSE '' END || ' at '
+         || to_char(a.at AT TIME ZONE 'Asia/Kolkata', 'HH24:MI'),
+       jsonb_build_object('screen', 'alert', 'alert_id', a.id, 'kind', a.kind, 'severity', a.severity,
+                          'bus', v.label, 'route', r.code, 'trip_id', a.trip_id),
+       'alert:' || a.id || ':' || u.id || ':' || (extract(epoch FROM a.at) * 1000000)::bigint
+FROM alerts a
+JOIN vehicles v ON v.tenant_id = a.tenant_id AND v.id = a.vehicle_id
+LEFT JOIN trips t  ON t.tenant_id = a.tenant_id AND t.id = a.trip_id
+LEFT JOIN routes r ON r.tenant_id = t.tenant_id AND r.id = t.route_id
+JOIN users u ON u.tenant_id = a.tenant_id AND u.is_active AND u.role IN ('owner', 'admin', 'transport_manager')
+            AND (u.campus_id IS NULL OR u.campus_id = coalesce(r.campus_id, v.campus_id))
+WHERE a.id = $1::bigint AND a.kind = 'inspection_failed' AND a.severity IN ('critical', 'high')
+ON CONFLICT (tenant_id, dedupe_key) DO NOTHING
+`
+
+// Inspection failed, same tx, when the alert was raised or reopened: one 'alert' push per active owner/admin/
+// transport manager who sees the bus's campus (the trip's route campus, else the bus's) — as ingest's
+// QueueAlertStaffPush, under RLS. The dedupe key carries the alert's at (µs), so a reopen pushes again (human decision
+// 2026-12-16); M4.4 sends them.
+func (q *Queries) QueueInspectionStaffPush(ctx context.Context, alertID int64) (int64, error) {
+	result, err := q.db.Exec(ctx, queueInspectionStaffPush, alertID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const raiseInspectionAlert = `-- name: RaiseInspectionAlert :one
 INSERT INTO alerts (tenant_id, kind, severity, vehicle_id, trip_id, at, details, source, source_key)
 SELECT t.tenant_id, 'inspection_failed', 'high', t.vehicle_id, t.id, now(), $1::jsonb, 'driver_app',
        'inspection:' || t.id
@@ -173,13 +203,22 @@ SET details = EXCLUDED.details,
     acknowledged_by = CASE WHEN alerts.status = 'resolved' THEN NULL ELSE alerts.acknowledged_by END,
     acknowledged_at = CASE WHEN alerts.status = 'resolved' THEN NULL ELSE alerts.acknowledged_at END,
     resolved_by = NULL, resolved_at = NULL, resolution = NULL
+RETURNING id, (at = now())::boolean AS fresh
 `
+
+type RaiseInspectionAlertRow struct {
+	ID    int64
+	Fresh bool
+}
 
 // Inspection failed: the trip's inspection_failed alert (source_key "inspection:<trip id>"), for the staff. Still
 // open → only its failed checks follow the latest; resolved (a passing re-check or an override) → open again.
-func (q *Queries) RaiseInspectionAlert(ctx context.Context, details []byte, tripID int64) error {
-	_, err := q.db.Exec(ctx, raiseInspectionAlert, details, tripID)
-	return err
+// fresh = raised or reopened now (its at is the transaction's time): the staff are pushed again (M4.3b).
+func (q *Queries) RaiseInspectionAlert(ctx context.Context, details []byte, tripID int64) (RaiseInspectionAlertRow, error) {
+	row := q.db.QueryRow(ctx, raiseInspectionAlert, details, tripID)
+	var i RaiseInspectionAlertRow
+	err := row.Scan(&i.ID, &i.Fresh)
+	return i, err
 }
 
 const resolveInspectionAlert = `-- name: ResolveInspectionAlert :execrows

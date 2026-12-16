@@ -135,6 +135,17 @@ func TestDriverTripActions(t *testing.T) {
 	if n := e.count(t, alerts+` AND status = 'open'`, a.id, ca.t1); n != 1 {
 		t.Fatalf("inspection_failed alerts = %d, want 1", n)
 	}
+	// M4.3b: raised → one staff push per active owner/admin/transport manager who sees the bus's campus; a second
+	// failure while it is open pushes nothing more.
+	staffA := e.count(t, `SELECT count(*) FROM users u JOIN trips t ON t.tenant_id = u.tenant_id AND t.id = $2
+		JOIN routes r ON r.tenant_id = t.tenant_id AND r.id = t.route_id
+		WHERE u.tenant_id = $1 AND u.is_active AND u.role IN ('owner','admin','transport_manager')
+		  AND (u.campus_id IS NULL OR u.campus_id = r.campus_id)`, a.id, ca.t1)
+	inspPushes := `SELECT count(*) FROM notifications WHERE tenant_id = $1 AND event = 'alert' AND user_id IS NOT NULL
+		AND data->>'kind' = 'inspection_failed' AND (data->>'trip_id')::bigint = $2`
+	if n := e.count(t, inspPushes, a.id, ca.t1); staffA == 0 || n != staffA {
+		t.Fatalf("inspection staff pushes = %d, want %d", n, staffA)
+	}
 	wantCode(t, "start after failed inspection", start(ca.t1, nil), http.StatusConflict, "inspection_failed")
 	wantCode(t, "tomorrow's inspection",
 		e.do(t, crewPost(tok, install, crewTripPath(ca.t3, "inspection"), inspectionBody())),
@@ -168,6 +179,12 @@ func TestDriverTripActions(t *testing.T) {
 	wantCode(t, "start after a new failure", start(ca.t1, nil), http.StatusConflict, "inspection_failed")
 	if n := e.count(t, alerts+` AND status = 'open' AND details->'failed' = '["lights"]'`, a.id, ca.t1); n != 1 {
 		t.Fatalf("reopened inspection_failed alerts = %d, want 1", n)
+	}
+	if n := e.count(t, inspPushes, a.id, ca.t1); n != 2*staffA { // a reopen pushes again (human decision 2026-12-16)
+		t.Fatalf("inspection staff pushes after the reopen = %d, want %d", n, 2*staffA)
+	}
+	if n := e.count(t, `SELECT count(*) FROM notifications WHERE tenant_id = $1 AND event = 'alert'`, b.id); n != 0 {
+		t.Fatalf("B staff pushes = %d", n)
 	}
 	e.q(t, `SELECT version FROM trips WHERE id = $1`, &ver, ca.t1)
 	wantCode(t, "override again", e.do(t, schoolCall(oa, http.MethodPost, overridePath,

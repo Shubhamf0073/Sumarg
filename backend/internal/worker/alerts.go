@@ -1,0 +1,231 @@
+package worker
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log/slog"
+	"math"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgtype"
+
+	"github.com/Shubhamf0073/previa-school-fleet/backend/internal/shared/eta"
+	"github.com/Shubhamf0073/previa-school-fleet/backend/internal/store/platformq"
+	"github.com/Shubhamf0073/previa-school-fleet/backend/platform/clock"
+)
+
+const (
+	alertEvery = time.Minute
+	// liveFresh: a running trip's delay is judged only while its bus's live position is this recent, so a unit
+	// replaying its backlog (or silent: unit_offline) isn't taken for a late bus.
+	liveFresh = 2 * time.Minute
+	// alertPatchSince: late_start / unit_offline alerts this recent still get started_at / back_at.
+	alertPatchSince = 36 * time.Hour
+)
+
+// AlertClock raises the alerts that come from time passing (M4.3b, docs/05 §1, §4; human decisions 2026-12-16):
+// late_start (high, staff pushed), unit_offline (normal) and delay (normal, + parent 'delay' rows), for every
+// school, every minute. Each alert stays open for staff when its condition clears; the clear time goes into its
+// details (started_at, back_at).
+type AlertClock struct {
+	DB    InPlatform
+	Log   *slog.Logger
+	Clock clock.Clock
+}
+
+// AlertResult is what one Check did.
+type AlertResult struct {
+	LateStarts  int // late_start alerts raised
+	Offline     int // unit_offline alerts raised
+	Delays      int // delay alerts raised or moved to another stop/lateness
+	DelayPushes int // parent 'delay' rows queued
+}
+
+// Run checks at start and then every minute until ctx ends; a failed check is logged and tried again next minute.
+func (w AlertClock) Run(ctx context.Context) error {
+	t := time.NewTicker(alertEvery)
+	defer t.Stop()
+	for {
+		if _, err := w.Check(ctx, w.Clock.Now()); err != nil && ctx.Err() == nil {
+			w.Log.ErrorContext(ctx, "time alerts failed", slog.Any("error", err))
+		}
+		select {
+		case <-ctx.Done():
+			return nil
+		case <-t.C:
+		}
+	}
+}
+
+// Check runs the three checks at now (tests call it directly with their own now); one failing doesn't stop the
+// others.
+func (w AlertClock) Check(ctx context.Context, now time.Time) (AlertResult, error) {
+	var out AlertResult
+	var errs [3]error
+	out.LateStarts, errs[0] = w.lateStarts(ctx, now)
+	out.Offline, errs[1] = w.unitsOffline(ctx, now)
+	out.Delays, out.DelayPushes, errs[2] = w.delays(ctx, now)
+	return out, errors.Join(errs[:]...)
+}
+
+func (w AlertClock) lateStarts(ctx context.Context, now time.Time) (int, error) {
+	n := 0
+	err := w.DB(ctx, func(tx pgx.Tx) error {
+		q := platformq.New(tx)
+		rows, err := q.RaiseLateStarts(ctx, pgtype.Date{Time: ServiceDate(now), Valid: true}, now)
+		if err != nil {
+			return err
+		}
+		n = len(rows)
+		for _, r := range rows { // high: the campus's owner/admin/transport managers are pushed
+			if _, err := q.QueueAlertStaffPush(ctx, r.TenantID, r.ID); err != nil {
+				return err
+			}
+		}
+		_, err = q.LateStartsStarted(ctx, now.Add(-alertPatchSince))
+		return err
+	})
+	if err != nil {
+		return 0, fmt.Errorf("alerts: late start: %w", err)
+	}
+	return n, nil
+}
+
+func (w AlertClock) unitsOffline(ctx context.Context, now time.Time) (int, error) {
+	n := 0
+	day := ServiceDate(now)
+	err := w.DB(ctx, func(tx pgx.Tx) error {
+		q := platformq.New(tx)
+		rows, err := q.RaiseUnitOffline(ctx, pgtype.Date{Time: day.AddDate(0, 0, -1), Valid: true},
+			pgtype.Date{Time: day, Valid: true}, now)
+		if err != nil {
+			return err
+		}
+		n = len(rows) // normal: no push
+		_, err = q.UnitsBackOnline(ctx, now.Add(-alertPatchSince))
+		return err
+	})
+	if err != nil {
+		return 0, fmt.Errorf("alerts: unit offline: %w", err)
+	}
+	return n, nil
+}
+
+// LateStop is a stop ahead whose ETA is later than its plan by at least the school's delay_alert_minutes.
+type LateStop struct {
+	StopID  int64     `json:"stop_id"`
+	Name    string    `json:"-"`
+	LateMin int       `json:"late_min"`
+	ETA     time.Time `json:"eta"`
+	Planned time.Time `json:"-"`
+}
+
+// LateStops decides a running trip's delay (docs/05 §1; human decision 2026-12-16): the stops not reached yet, in
+// route order, with their ETA (internal/shared/eta, as the apps show it) against their plan — the route's planned
+// start + the stop's offset (learned, else planned). Only when the next of them is late by ≥ the school's
+// delay_alert_minutes is the trip delayed; then every stop ahead that late is returned (the next one first).
+// rows: one trip's stops in route order (DelayTripStops).
+func LateStops(rows []platformq.DelayTripStopsRow, now time.Time) []LateStop {
+	if len(rows) == 0 {
+		return nil
+	}
+	stops := make([]eta.Stop, len(rows))
+	for i, r := range rows {
+		stops[i] = eta.Stop{ID: r.StopID, OffsetS: int(r.OffsetS), Arrived: r.ArrivedAt, Departed: r.DepartedAt,
+			Skipped: r.Skipped}
+	}
+	p := eta.Compute(stops, rows[0].StartedAt, now)
+	limit := time.Duration(rows[0].DelayAlertMinutes) * time.Minute
+	var out []LateStop
+	first := true
+	for i, r := range rows {
+		if p.ETA[i] == nil || r.ArrivedAt != nil { // behind the bus, skipped, or the bus is there now
+			continue
+		}
+		planned := rows[0].PlannedStart.Add(time.Duration(r.OffsetS) * time.Second)
+		late := p.ETA[i].Sub(planned)
+		if late >= limit {
+			out = append(out, LateStop{StopID: r.StopID, Name: r.StopName, LateMin: int(math.Round(late.Minutes())),
+				ETA: *p.ETA[i], Planned: planned})
+		} else if first {
+			return nil // the next stop is on time: no delay now
+		}
+		first = false
+	}
+	return out
+}
+
+// delays raises or updates each late trip's delay alert and queues its parents' rows, one transaction per trip (a
+// trip that fails is logged and tried again next minute).
+func (w AlertClock) delays(ctx context.Context, now time.Time) (int, int, error) {
+	var rows []platformq.DelayTripStopsRow
+	err := w.DB(ctx, func(tx pgx.Tx) error {
+		var err error
+		rows, err = platformq.New(tx).DelayTripStops(ctx, now.Add(-liveFresh))
+		return err
+	})
+	if err != nil {
+		return 0, 0, fmt.Errorf("alerts: delay: %w", err)
+	}
+	alerts, pushes := 0, 0
+	var first error
+	for start := 0; start < len(rows); {
+		end := start + 1
+		for end < len(rows) && rows[end].TenantID == rows[start].TenantID && rows[end].TripID == rows[start].TripID {
+			end++
+		}
+		trip := rows[start:end]
+		start = end
+		late := LateStops(trip, now)
+		if len(late) == 0 {
+			continue
+		}
+		a, n, err := w.delayTrip(ctx, trip[0], late, now)
+		if err != nil {
+			if ctx.Err() != nil {
+				return alerts, pushes, ctx.Err()
+			}
+			w.Log.ErrorContext(ctx, "delay alert failed", slog.Int64("tenant_id", trip[0].TenantID),
+				slog.Int64("trip_id", trip[0].TripID), slog.Any("error", err))
+			if first == nil {
+				first = err
+			}
+			continue
+		}
+		alerts += a
+		pushes += n
+	}
+	return alerts, pushes, first
+}
+
+func (w AlertClock) delayTrip(ctx context.Context, trip platformq.DelayTripStopsRow, late []LateStop,
+	now time.Time) (int, int, error) {
+	next := late[0]
+	details, err := json.Marshal(map[string]any{"stop_id": next.StopID, "stop": next.Name, "late_min": next.LateMin,
+		"eta": next.ETA, "planned": next.Planned})
+	if err != nil {
+		return 0, 0, err
+	}
+	stops, err := json.Marshal(late)
+	if err != nil {
+		return 0, 0, err
+	}
+	var a, n int64
+	err = w.DB(ctx, func(tx pgx.Tx) error {
+		q := platformq.New(tx)
+		var err error
+		if a, err = q.UpsertDelayAlert(ctx, platformq.UpsertDelayAlertParams{TenantID: trip.TenantID,
+			VehicleID: trip.VehicleID, TripID: trip.TripID, At: now, Details: details}); err != nil {
+			return err
+		}
+		n, err = q.QueueDelayPush(ctx, stops, trip.TenantID, trip.TripID)
+		return err
+	})
+	if err != nil {
+		return 0, 0, fmt.Errorf("alerts: delay trip %d: %w", trip.TripID, err)
+	}
+	return int(a), int(n), nil
+}

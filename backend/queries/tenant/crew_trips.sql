@@ -72,9 +72,10 @@ UPDATE trips SET inspection_ok = @passed::boolean, inspection_override_by = NULL
                  inspection_override_reason = NULL, version = version + 1
 WHERE id = @id::bigint AND status = 'scheduled';
 
--- name: RaiseInspectionAlert :exec
+-- name: RaiseInspectionAlert :one
 -- Inspection failed: the trip's inspection_failed alert (source_key "inspection:<trip id>"), for the staff. Still
 -- open → only its failed checks follow the latest; resolved (a passing re-check or an override) → open again.
+-- fresh = raised or reopened now (its at is the transaction's time): the staff are pushed again (M4.3b).
 INSERT INTO alerts (tenant_id, kind, severity, vehicle_id, trip_id, at, details, source, source_key)
 SELECT t.tenant_id, 'inspection_failed', 'high', t.vehicle_id, t.id, now(), @details::jsonb, 'driver_app',
        'inspection:' || t.id
@@ -86,7 +87,29 @@ SET details = EXCLUDED.details,
     status = CASE WHEN alerts.status = 'resolved' THEN 'open' ELSE alerts.status END,
     acknowledged_by = CASE WHEN alerts.status = 'resolved' THEN NULL ELSE alerts.acknowledged_by END,
     acknowledged_at = CASE WHEN alerts.status = 'resolved' THEN NULL ELSE alerts.acknowledged_at END,
-    resolved_by = NULL, resolved_at = NULL, resolution = NULL;
+    resolved_by = NULL, resolved_at = NULL, resolution = NULL
+RETURNING id, (at = now())::boolean AS fresh;
+
+-- name: QueueInspectionStaffPush :execrows
+-- Inspection failed, same tx, when the alert was raised or reopened: one 'alert' push per active owner/admin/
+-- transport manager who sees the bus's campus (the trip's route campus, else the bus's) — as ingest's
+-- QueueAlertStaffPush, under RLS. The dedupe key carries the alert's at (µs), so a reopen pushes again (human decision
+-- 2026-12-16); M4.4 sends them.
+INSERT INTO notifications (tenant_id, user_id, event, channel, title, body, data, dedupe_key)
+SELECT a.tenant_id, u.id, 'alert', 'push', 'Inspection failed',
+       v.label || CASE WHEN r.code IS NOT NULL THEN ' (' || r.code || ')' ELSE '' END || ' at '
+         || to_char(a.at AT TIME ZONE 'Asia/Kolkata', 'HH24:MI'),
+       jsonb_build_object('screen', 'alert', 'alert_id', a.id, 'kind', a.kind, 'severity', a.severity,
+                          'bus', v.label, 'route', r.code, 'trip_id', a.trip_id),
+       'alert:' || a.id || ':' || u.id || ':' || (extract(epoch FROM a.at) * 1000000)::bigint
+FROM alerts a
+JOIN vehicles v ON v.tenant_id = a.tenant_id AND v.id = a.vehicle_id
+LEFT JOIN trips t  ON t.tenant_id = a.tenant_id AND t.id = a.trip_id
+LEFT JOIN routes r ON r.tenant_id = t.tenant_id AND r.id = t.route_id
+JOIN users u ON u.tenant_id = a.tenant_id AND u.is_active AND u.role IN ('owner', 'admin', 'transport_manager')
+            AND (u.campus_id IS NULL OR u.campus_id = coalesce(r.campus_id, v.campus_id))
+WHERE a.id = @alert_id::bigint AND a.kind = 'inspection_failed' AND a.severity IN ('critical', 'high')
+ON CONFLICT (tenant_id, dedupe_key) DO NOTHING;
 
 -- name: ResolveInspectionAlert :execrows
 -- A passing re-check or the staff override: the trip's inspection_failed alert is resolved.

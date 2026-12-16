@@ -1,0 +1,41 @@
+{
+  "name": "not-dropped",
+  "description": "An afternoon from-school trip (M4.3b): both children board at the school gate; Diya taps off at her stop, Aarav never does. When the unit ends the trip (TRIP_END) ingest raises one not_dropped alert (high) for Aarav, with staff pushes; parents are told nothing beyond the board/alight notices.",
+  "route": {
+    "code": "R-04",
+    "direction": "from_school",
+    "speed_kmh": 25,
+    "dwell_s": 60,
+    "path": [
+      { "at": [23.04300, 72.51600], "stop": "School gate", "radius_m": 80 },
+      { "at": [23.03950, 72.51200] },
+      { "at": [23.03600, 72.50800], "stop": "Sola" },
+      { "at": [23.03300, 72.50400] },
+      { "at": [23.03000, 72.50000], "stop": "Ghatlodia" }
+    ]
+  },
+  "report_s": 10,
+  "students": [
+    { "name": "Aarav Shah", "card": "04A1B2C3D4E5F6", "stop": "Ghatlodia" },
+    { "name": "Diya Patel", "card": "0A1B2C3D", "stop": "Sola" }
+  ],
+  "actions": [
+    { "stop": "School gate", "offset_s": 10, "tap": "Aarav Shah", "photo": false },
+    { "stop": "School gate", "offset_s": 20, "tap": "Diya Patel", "photo": false },
+    { "stop": "Sola", "offset_s": 10, "tap": "Diya Patel", "photo": false }
+  ],
+  "expect": {
+    "boardings": [
+      { "student": "Aarav Shah", "kind": "board", "stop": "School gate" },
+      { "student": "Diya Patel", "kind": "board", "stop": "School gate" },
+      { "student": "Diya Patel", "kind": "alight", "stop": "Sola" }
+    ],
+    "tap_results": { "board": 2, "alight": 1 },
+    "alerts": [
+      { "kind": "not_dropped", "severity": "high", "photo": false }
+    ],
+    "photos": 0,
+    "live": true,
+    "trip": { "started_by": "unit", "ended_by": "unit" }
+  }
+}

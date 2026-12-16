@@ -26,8 +26,14 @@ api's map from it on its first live request, in that request's tenant transactio
 Trip path (M4.2): a trip started or ended in the driver app, by the unit's `TRIP_START`/`TRIP_END` or by the worker
 sends `NOTIFY sf_trips` in its transaction → ingest (one platform-pool LISTEN connection) runs its trip follow-up at
 once (and every 10 s): queues the unit's `TRIP_START`/`TRIP_END` and wakes the downlink to send it, then re-checks the
-bus's `no_trip` taps the started trip now takes (one transaction per tap). The app never writes `unit_commands`
+bus's `no_trip` taps the started trip now takes (one transaction per tap); for trips just completed it marks the
+stops never reached as skipped and raises `not_dropped` (M4.3b; once a minute it rescans the last 36 h, since a unit's
+late `TRIP_END` carries its own, older end time). The app never writes `unit_commands`
 (human decision 2026-12-08: ingest queues the command, no grant/ADR).
+
+Time alerts (M4.3b): the worker checks every minute, for every school in one statement each, `late_start`,
+`unit_offline` and `delay` (the latter with `internal/shared/eta`, as the apps show it, plus the parents' `delay`
+rows); a high alert queues its staff pushes in the same transaction.
 
 Tap path: card tap → unit decides board/alight locally (instant beep + first name on the display) → journal →
 `TAP` event + photo → ingest re-checks against the trip and roster → `boardings` row + `notifications` rows in one
