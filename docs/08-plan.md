@@ -492,13 +492,21 @@ and its host tests, Expo app config.
   the PIN screen: dropped). iOS token via `@react-native-firebase/messaging` 26.4.2, linked on iOS only (docs/02 §2;
   human decision 2026-12-17: v26 + static frameworks, not v27). Secure storage, 401 → login and offline banners were
   already in place (M5.1c/M5.2). Not verifiable here — see M5.4.)
-- [ ] M5.4 EAS builds, internal testing tracks, store listings + privacy policy (accounts: docs/15 §2–§4; submission in M9.5)
-  — M5.3 checks that need a real build (nothing in `make test` builds the iPhone app): `GoogleService-Info.plist` as
-  an EAS file secret (the plugins fail without it); iOS builds with Firebase 26 + static frameworks next to
-  react-native-maps' Google Maps pods; on a real iPhone and Android phone a trip push arrives in the foreground and
-  background, tapping it opens the right screen (closed app too — `pushData` reads `content.data`, Android's
-  `remoteMessage.data` or the iOS payload), the iOS token is accepted by FCM (not marked invalid), and expo-notifications
-  still gets taps with Firebase messaging installed; Android shows the `trip`/`sos` channels
+- [x] M5.4 EAS builds, internal testing tracks, store listings + privacy policy (accounts: docs/15 §2–§4; submission in M9.5)
+  (Done in the repo: `mobile/eas.json` (`preview` internal APK + ad-hoc iOS, `production` AAB + IPA with remote build
+  numbers, submit to Play internal as a draft / TestFlight); `mobile/app.config.ts` takes the Firebase files and Maps
+  keys from EAS environment variables (`GOOGLE_SERVICES_JSON`, `GOOGLE_SERVICE_INFO_PLIST`, `ANDROID_MAPS_API_KEY`,
+  `IOS_MAPS_API_KEY`), and the placeholders are gone from `app.json`; Firebase files git-ignored; draft
+  `/privacy.html` (from docs/07 §3) and `/support.html` as static portal files; `mobile/store/listing.md`: listing
+  text (en; gu/hi short text only), screenshot list, Data safety / App privacy answers, release runbook.)
+  - [ ] Follow-ups (M5.4) **[human]**: accounts R1–R5 (docs/15), then `eas init` and the runbook in
+    `mobile/store/listing.md` §3; the first builds and the device checks listed there (carried from M5.3/M5.2:
+    iOS Firebase 26 + static frameworks with the Google Maps pods, `trip`/`alerts`/`sos` channels, iOS FCM token
+    accepted, pushes in the foreground/background, taps with the app closed, QR/photo/upload on real phones); the
+    export-compliance answer (`ITSAppUsesNonExemptEncryption`, deliberately not set); contact mailbox for the
+    policy and stores (`ops@` used, no `support@` in docs/15 §0); privacy page and answers through the lawyer
+    review (docs/09 L1); gu/hi listing text from a native speaker; full gu/hi descriptions; the reviewer demo login
+    (`DEMO_REVIEW_LOGIN`, docs/15 §8) is not built yet
 
 ### M6 — Portal (2 d, lane 2)
 - [ ] M6.1 Dashboard, live board, alerts inbox with ack/resolve, incidents, absences, requests, announcements

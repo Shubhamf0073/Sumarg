@@ -1,7 +1,7 @@
 {
   "$schema": "https://biomejs.dev/schemas/2.6.8/schema.json",
   "files": {
-    "includes": ["app/**", "src/**", "!src/api/schema.d.ts"]
+    "includes": ["app/**", "src/**", "app.config.ts", "!src/api/schema.d.ts"]
   },
   "formatter": { "indentStyle": "space", "indentWidth": 2, "lineWidth": 100 },
   "linter": {

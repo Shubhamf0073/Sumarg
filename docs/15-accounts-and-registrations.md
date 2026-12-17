@@ -53,8 +53,11 @@ Every account below checks the **legal name exactly as on the PAN/GST/incorporat
 ## 3. Expo / EAS (R4)
 Organization `previasoftwares` on expo.dev; project linked to `mobile/app.json`. Build credentials are managed by
 EAS (iOS certificates/profiles, Android upload key). `google-services.json` and `GoogleService-Info.plist` are
-uploaded as **EAS file secrets**, not committed (`.claude/settings.json` denies reading them). Free tier first; paid
-plan only for heavy release weeks (docs/10 §1).
+uploaded as **EAS file secrets**, not committed (`.claude/settings.json` denies reading them). `mobile/app.config.ts`
+reads them from the EAS environment variables `GOOGLE_SERVICES_JSON`, `GOOGLE_SERVICE_INFO_PLIST`,
+`ANDROID_MAPS_API_KEY` and `IOS_MAPS_API_KEY` (environment *production*, used by the `preview` and `production`
+profiles in `mobile/eas.json`). Steps: `mobile/store/listing.md` §3. Free tier first; paid plan only for heavy
+release weeks (docs/10 §1).
 
 ## 4. Firebase and Google Cloud (R5, R6)
 - Two Firebase projects: `previa-sumarg` (prod) and `previa-sumarg-dev`. In each: Android app

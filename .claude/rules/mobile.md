@@ -11,7 +11,7 @@ paths:
 - Session token in `expo-secure-store` only (never AsyncStorage, never logs). Bearer header; on 401 → login.
 - Push: `expo-notifications` **device** tokens (FCM/APNs), registered with `/auth/push-token`; deep links from
   `data.screen`. No Expo push service (children's data stays with FCM only, docs/02 A10).
-- Maps: `react-native-maps` with `PROVIDER_GOOGLE`; keys come from EAS secrets via `app.json` placeholders.
+- Maps: `react-native-maps` with `PROVIDER_GOOGLE`; keys come from EAS environment variables read by `app.config.ts`.
 - No analytics, ads or tracking SDKs; location permission only for crew (fallback when the unit is offline) and
   only during a running trip.
 - Strings in `src/i18n/{en,gu,hi}.json`; no hard-coded user-facing text.

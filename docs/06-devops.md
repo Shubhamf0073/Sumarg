@@ -50,7 +50,10 @@ screen shows per-version online/rollback counts.
 EAS Build (Android AAB + iOS IPA) from `mobile/`; EAS Submit to Play internal testing / TestFlight → production.
 Secrets in EAS (Maps keys, `google-services.json`, `GoogleService-Info.plist`). OTA JS updates (EAS Update) only for
 UI fixes; anything touching auth or the API version ships as a store build. Store listings need the privacy policy
-URL and a demo login for reviewers (a demo school tenant with fake data).
+URL and a demo login for reviewers (a demo school tenant with fake data). Profiles in `mobile/eas.json`: `preview`
+(internal APK + ad-hoc iOS) and `production` (AAB + IPA, submit to Play internal testing as a draft / TestFlight).
+Privacy and support pages are static files in `frontend/public/` (`/privacy.html`, `/support.html`). Listing text,
+privacy answers and the release runbook: `mobile/store/listing.md`.
 
 ## 6. Local development
 ```

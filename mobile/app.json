@@ -10,27 +10,17 @@
     "ios": {
       "bundleIdentifier": "com.previasoftwares.sumarg",
       "supportsTablet": false,
-      "config": {
-        "googleMapsApiKey": "SET_IN_EAS_SECRET_IOS_MAPS_KEY"
-      },
       "infoPlist": {
         "NSCameraUsageDescription": "Driver app: scan a student's ID card QR when the RFID reader is not working, and photograph an incident."
-      },
-      "googleServicesFile": "./GoogleService-Info.plist"
+      }
     },
     "android": {
       "package": "com.previasoftwares.sumarg",
-      "config": {
-        "googleMaps": {
-          "apiKey": "SET_IN_EAS_SECRET_ANDROID_MAPS_KEY"
-        }
-      },
       "permissions": [
         "POST_NOTIFICATIONS",
         "CAMERA",
         "ACCESS_FINE_LOCATION"
-      ],
-      "googleServicesFile": "./google-services.json"
+      ]
     },
     "plugins": [
       "expo-router",

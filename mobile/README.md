@@ -12,6 +12,7 @@ app/            expo-router screens: (auth)/ (parent)/ (driver)/ — mirrors ref
 src/components/ shared UI (ported look from reference/demo css/app.css: #0f2f57 navy, 50 px tap targets)
 ```
 
-Builds and store submission run on EAS (Expo's build service); Maps keys and `google-services.json` /
-`GoogleService-Info.plist` come from EAS secrets, never from git. Versions in `package.json` are the intended
+Builds and store submission run on EAS (Expo's build service, `eas.json`); Maps keys and `google-services.json` /
+`GoogleService-Info.plist` come from EAS environment variables read by `app.config.ts`, never from git. Store
+listing text, privacy answers and the release runbook: `store/listing.md`. Versions in `package.json` are the intended
 majors — `npx expo install --fix` aligns them to the installed Expo SDK during M5.1.

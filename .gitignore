@@ -34,3 +34,8 @@ test-results/
 
 # local FILES_DIR (photos written by ingest)
 /backend/var/
+
+# mobile: Firebase config files come from EAS file variables (docs/15 §3)
+mobile/google-services.json
+mobile/GoogleService-Info.plist
+mobile/.expo/
