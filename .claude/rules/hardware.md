@@ -2,7 +2,7 @@
 paths:
   - "hardware/**"
 ---
-# Hardware rules (KiCad 10, SB-C1 carrier → SB-R1)
+# Hardware rules (KiCad 10; the product is Rev R — docs/12 §0; SB-C1/SB-R1 are history)
 
 Decisions: `docs/12-hardware.md`. Workflow and gates: `hardware/README.md`. Board requirements: `<board>/SPEC.md`.
 

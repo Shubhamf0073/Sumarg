@@ -173,7 +173,7 @@ and its host tests, Expo app config.
     job (and may own ensuring)
   - [x] replayed journals: fixes before `bus_units.allocated_at` refused, before `installed_at` stored without bus or
     trip (migration 00016; docs/05 §13)
-  - [ ] M6.3 acceptance: **every** (re)allocation sets `allocated_at = now()` and every install or bus move sets
+  - [x] M6.3 acceptance (done: `AdminAllocateUnit` / `AdminInstallUnit` stamp them in the status change): **every** (re)allocation sets `allocated_at = now()` and every install or bus move sets
     `installed_at = now()`, in the same statement that changes status/tenant/vehicle (the CHECKs only require them
     to be non-null — a reused unit keeping the old cutoff would let its journal through). M7.5: wipe the journal at
     re-provisioning; replaying `unit_rejects` (M3.3/M3.4) must apply the same bounds
@@ -207,7 +207,7 @@ and its host tests, Expo app config.
     (done in M4.5: SOS_CLEAR records `cleared_at`, resolves nothing — human decision 2026-12-16)
   - [x] M5.2: manual marks take the same per-student lock (`LockStudentTaps`, key space 1) and the same
     board/alight/duplicate rule as taps (done: `locks.StudentBoardings`, `locks.MinRideS`, shared with ingest)
-  - [ ] M6.3: `boardings.unit_id` and `trips.unit_id` reference `bus_units (tenant_id, id)`: a unit with boardings
+  - [x] M6.3 (done, human decision 2026-12-18: migration 00031 — FK on `bus_units (id)` + trigger `unit_of_row_tenant`; named exemption in the isolation suite): `boardings.unit_id` and `trips.unit_id` reference `bus_units (tenant_id, id)`: a unit with boardings
     or trips can't be moved to another school (FK error on the tenant change). Decide before allocation changes ship:
     drop those FKs like `unit_events.unit_id` (invariant 4 forbids a non-composite one), or keep a per-school unit
     record (human decision)
@@ -526,9 +526,14 @@ and its host tests, Expo app config.
     staff still aren't pushed about a new parent request; dashboard/inbox don't poll (frontend rule) — Refresh
     button; incident photos aren't viewable in the portal yet
 - [x] M6.2 Reports (CSV) and audit trail; students' data export for a parent request
-- [ ] M6.3 Admin: units (provision, allocate, install, command), firmware releases, subscriptions/invoices, agents/commissions **[review]**
+- [x] M6.3 Admin: units — provision, allocate, install, replace, return, retire, commands, history (scope cut to units by the human 2026-12-18) **[review]**
+- [ ] M6.4 Admin: firmware releases (upload signed image, channel, rollout) — waits for the Rev R board (M8R) **[review]**
+- [ ] M6.5 Admin: subscriptions and invoices (draft/issue/paid/void, GST, numbering) — set aside by the human 2026-12-18 **[review]**
+- [ ] M6.6 Admin: agents and commissions — not in Phase 1 (human decision 2026-12-18; docs/10 §5 kept for later)
 
 ### M7 — Firmware on the bench prototype (6 d, lane 3 from M0) **[hw]**
+*(2026-12-18: the product is Rev R (docs/12 §0) — GNSS, camera, SOS buttons and the 13.56 MHz reader are gone; M7
+tasks carry over only where they apply: journal, net/MQTT, OTA, logic tests. Rev R firmware is M8R.6.)*
 - [ ] M7.1 Bench bring-up of the Waveshare board (identify V1/V2 silkscreen, check ESP32-S3R8 marking) + reader + OLED + buttons; measure and fill `board_pins.h` HW_REV 0, including the modem UART/power pins Waveshare does not publish; publish the **free header pin table** in docs/12 §4 for the carrier designer (`/hw-bringup proto`) **[hw]**
 - [ ] M7.2 Drivers: modem/MQTT (TinyGSM, from Previa Fleet), GNSS, reader, camera, SD journal, buzzer/OLED **[hw]**
 - [ ] M7.3 Logic: report policy, trip state, boarding ledger (exists), SOS latch, power states (docs/12 §3, SB-C1 SPEC §6) — host tests **[review]**
@@ -538,7 +543,20 @@ and its host tests, Expo app config.
 - [ ] M7.5 OTA A/B + signature verify + rollback; installer CLI; provisioning image **[opus] [review] [hw]**
 - [ ] M7.6 Soak test: 8 h on the bench with the simulator's server, forced power cuts and no-signal periods **[hw]**
 
-### M8 — Hardware: SB-C1 carrier for the first schools (≈ 5–7 weeks elapsed, mostly human + lead times)
+### M8R — Rev R: tapless UHF unit, position and SOS from the bus tracker (human decision 2026-12-18, the product)
+Decisions: docs/02 A33, A34; hardware: docs/12 §0; rules: docs/05 §3 and §7 "Rev R"; open questions: docs/09.
+- [ ] M8R.1 KSV's tracker vendor: who, API docs and credentials, polling vs webhook, rate limits, SOS and stop data, latency; ask whether the tracker can forward our serial messages (docs/09 V17, V18) **[human]**
+- [ ] M8R.2 Vendor GPS in the worker: bus ↔ tracker id on `vehicles`, positions into `positions`/`vehicle_live`, tracker SOS → `sos` alert, outbound HTTP only in the worker, secrets via config; a fake vendor in the simulator **[opus] [review]**
+- [ ] M8R.3 Protocol (additive v1, `/device-protocol`): door events, cabin-scan lists as changes, empty-bus scans, stopped/moving + ignition; no fixes and no photos from Rev R units **[opus] [review]**
+- [ ] M8R.4 Ingest reconciliation per docs/05 §3 Rev R table (found by scan, absent twice → dropped, withdrawn door events, not on bus, left on bus); parent notices; simulator scenarios **[opus] [review]**
+- [ ] M8R.5 Cards: UHF EPC ids (`rfid_cards` format, portal issue screen, roster to units), a UHF USB desk reader for issuing (approved device, docs/09) **[review]**
+- [ ] M8R.6 Firmware Rev R: `board_pins.h` new HW_REV after bench measurement, R300 UART driver, SP4T switching between rounds, LIS3DH + ignition, door pod, door watch + scans + state table (host tests), 7-day journal, empty-bus scans, sleep **[hw] [review]**
+- [ ] M8R.7 Board: Rev R schematic/layout review from exports (`/hw-design-review`), 2–3 supplier quotes for 32 units (R300, A7670C, SP4T) **[human] [review]**
+- [ ] M8R.8 Pilot on 2 KSV buses (12 V + 24 V), 2 weeks, real cards: the seven checks in docs/12 §0 **[hw]**
+- [ ] M8R.9 Batch of 32 (30 buses + 2 spares): assembly, provisioning (docs/12 §9), install, `/admin → Units` **[human] [hw]**
+- [ ] M8R.10 Hide what Rev R doesn't have: boarding photos, unit SOS/SOS_CLEAR, unknown-card photo; docs/07 privacy notice update **[review]**
+
+### M8 — Hardware: SB-C1 carrier for the first schools *(superseded by M8R, 2026-12-18 — kept for history)* (≈ 5–7 weeks elapsed, mostly human + lead times)
 Process and gates: `hardware/README.md`; requirements: `hardware/sb-c1/SPEC.md`; decisions: docs/12.
 - [ ] M8.1 Designer engaged (docs/09 H9), KiCad 10.0.x installed, SPEC.md walked through and signed off; enclosure shortlist **[human]**
 - [ ] M8.2 Carrier + panel schematic using the M7.1 free-pin table; ERC clean; `/hw-design-review c1 schematic` → fixes **[review]**
@@ -560,7 +578,7 @@ Registrations run from day 1 in parallel (docs/15 §1: start R1 D-U-N-S, R7 DLT 
 - [ ] M9.7 First school through `onboarding/school-checklist.md` with extra hypercare; record real durations and update the capacity numbers in `onboarding/README.md`
 - [ ] M9.8 Next schools: staggered go-lives (≥ 1 week apart), renewal reminders and agent commission on every paid renewal (docs/10 §5)
 
-### M10 — SB-R1 integrated board (Phase 2, after ~3 months of SB-C1 field data)
+### M10 — SB-R1 integrated board *(superseded by M8R, 2026-12-18)*
 - [ ] M10.1 SB-R1 SPEC.md from `hardware/sb-r1/SPEC.md` + SB-C1 field issues; modem/GNSS choice (docs/09 H3)
 - [ ] M10.2 Schematic + 4-layer RF layout with an experienced RF reviewer; `/hw-design-review r1` at both gates **[review]**
 - [ ] M10.3 Pre-compliance RF/EMC scan; 10 boards; bring-up; HW_REV 2 pins; bus trial **[hw]**

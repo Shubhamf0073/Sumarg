@@ -4,6 +4,14 @@ Built on **Previa Fleet's firmware design** (`previafleet/docs/07-firmware-desig
 A/B OTA with rollback, installer mode, pure-C++ logic tested on the host. Sumarg adds the card reader, camera,
 display, SOS and trip/roster handling.
 
+> **Rev R (human decision 2026-12-18, docs/02 A33, docs/12 §0):** the firmware we ship targets the Rev R board:
+> R300 UHF reader over UART1 with an SP4T antenna switch (switch only between inventory rounds, never while
+> transmitting), door watch + after-stop cabin scans with a per-card state table (OUT / AT_DOOR / IN, debounce,
+> 60 s hold-off), LIS3DH + ignition for stopped/moving, door pod LED and "scan now" button, empty-bus scans at 2 and
+> 10 min after ignition off, then deep sleep (wake on ACC or motion); events journal 7 days in flash. **No camera,
+> no GNSS, no SOS buttons, no display.** The new `HW_REV` and its pins go into `board_pins.h` only after bench
+> measurement. Sections below that cover the card tap, camera, GNSS and SOS describe the earlier design.
+
 ## 1. Goals
 1. **Never lose a tap or an SOS.** Every record/event gets a lifetime `seq` and goes to the SD journal before the
    network. Photos are written to `/p/<seq>.jpg` before publishing.

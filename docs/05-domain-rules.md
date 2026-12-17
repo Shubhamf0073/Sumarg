@@ -97,6 +97,27 @@ staff, guardians and Previa support are seen by all-campus users only). A studen
 request, docs/07 §3) needs `reports` and is itself audited (`student.exported`).
 
 ## 3. Attendance (boardings)
+**Rev R (human decision 2026-12-18, docs/02 A33; to build in M8 — until then the tap rules below are what runs):**
+no taps. The unit watches the door at stops (antennas D + C1, low power) and scans the cabin 20 s after the bus moves
+off (all four antennas, 12 s). It keeps one state per card per trip (OUT / AT_DOOR / IN; a door count needs 2 reads
+in 3 s or one strong read; 60 s hold-off between changes) and sends only changes plus each scan's list. The server
+decides, the unit's view is a hint:
+
+| Door event | Cabin scan after the stop | Recorded as | Told |
+|---|---|---|---|
+| boarded | card found | boarded at this stop | parent "boarded" at once |
+| none | found, not on the last scan | boarded here, **found by scan** | parent "boarded", a minute later |
+| got off | card absent | got off at this stop | parent "dropped at …" |
+| none | absent once, was on the last scan | unsure: wait for the next scan | nothing yet |
+| none | absent twice in a row | got off at the stop after the last sighting, **by scan** | parent "dropped", flagged |
+| got off | card still found | still on board (the door read was someone else's movement) | nothing; event withdrawn |
+| none | on the route list, never seen | not on the bus | transport desk at once |
+
+Ignition off at campus or depot → empty-bus scans at 2 and 10 min; any card found = "child or card left on the bus"
+alert to the attendant and the desk. At the campus the last moving scan is the "arrived with" list; leaving campus,
+the first scan is the departure list against the route. Stop names come from the tracker's position (A34). Cards
+never read on any scan are listed daily for the attendant. Manual marks in the driver app stay. No photo is taken.
+
 - RFID tap → server recomputes direction from the student's last boarding on the trip before the tap: none →
   `board`; less than `minRideS` (90 s, `ingest.MinRideS`) after a board **or an alight** → duplicate (stored as an
   event, no boarding — a second tap when getting off must not put the child back on the bus); an open board → `alight`;
@@ -259,6 +280,10 @@ the Firebase iOS messaging SDK in M5.3 — so FCM HTTP v1 is the only sender pat
   settle sends it again after the 3 min lease.
 
 ## 7. SOS
+**Rev R (2026-12-18, docs/02 A34; M8):** the unit has no SOS buttons. SOS comes from the bus's tracker through its
+vendor's API (raising the same `sos` alert) and from the driver/attendant app as today. Unit-SOS clearing
+(`SOS_CLEAR`, key switch) does not apply to Rev R units.
+
 Unit button or driver app → `sos` alert (critical) with live location; push + portal siren to owner, admins and the
 campus's transport managers; repeats every 60 s until acknowledged. Clear: key switch at the unit, or by an admin
 (command `SOS_CLEAR`). Parents are not notified automatically (a human decides what to tell them).
@@ -301,6 +326,7 @@ staff make the change on the student or guardian by hand. One open request per c
 whichever guardian sent it; every guardian of the child sees the child's requests (sender by name).
 
 ## 9. Retention (docs/07 §3)
+*(Rev R, 2026-12-18: units take no boarding photos; `photo_retention_days` then covers incident photos only.)*
 Boarding photos `photo_retention_days` (default 30; a shortened setting applies to photos already kept); raw
 positions and unit events `position_retention_days` (default 30; daily partitions dropped after the longest school's
 setting, each school's older rows deleted hourly by the worker); `unit_rejects` with the unit's school, and at once
@@ -381,6 +407,12 @@ journal after reconnecting, so ingest bounds them by `bus_units.allocated_at` (j
 fixes are refused, never handed to the new school) and `installed_at` (on its current bus: earlier fixes are kept for
 the school without bus or trip). Every allocation sets `allocated_at`, every install `installed_at`; a unit returned
 to stock has its journal wiped at re-provisioning.
+Admin (M6.3, human decisions 2026-12-18): returning a unit to stock needs the new secret from re-provisioning; a
+replaced or retired unit's running trip is ended by the server (`ended_by admin`, no "arrived" push: the children may
+still be on board) and the bus's open trips from today move to the new unit (or to none). Trips and boardings keep
+naming the physical unit (FK on `bus_units.id` only), so a unit can serve another school after repair. Admin commands
+expire 24 h after queueing; FACTORY_RESET and retire are superadmin only. A unit's history is its
+`platform_audit_log` rows (no separate table).
 
 ## 14. Route setup
 Stops placed on the map (or imported); on save the server calls Google Routes once for the ordered stops →

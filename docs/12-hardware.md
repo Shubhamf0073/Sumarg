@@ -1,4 +1,50 @@
-# 12 — Hardware: the SB bus unit
+# 12 — Hardware: the boarding unit
+
+## 0. Rev R — the unit we build (human decision 2026-12-18, final product; docs/02 A33, A34)
+
+Source: "Sumarg Boarding Unit Rev R — Tapless UHF only, no GPS — Device Sheets and Parts Review" (Rev R,
+2026-12-16, 6 pages: decision, read physics, logic, parts review, schematic R1, net list/parts R2). Everything from
+§1 on describes the earlier SB-P0/C1/R1 plan (13.56 MHz tap, camera, GNSS, SOS buttons) and is **superseded**; it is
+kept for the bench history and as a checklist.
+
+**What it does:** notices, without a tap, every student who gets on or off, and checks who is inside after every
+stop. GPS, SOS and stop names come from the bus's existing tracker through its vendor's API (A34): the unit has
+**no GNSS, no SOS buttons, no camera and no backup cell.**
+
+| Block | Part | Notes |
+|---|---|---|
+| Brain | ESP32-S3-MINI-1-N8 (8 MB flash) | UART0 → modem, UART1 → reader; native USB for logs/flash; never GPIO26–32; straps 0, 3, 45, 46 |
+| UHF reader | R300 module, 865–867 MHz, UART 115200, 5 V, one RF port | ≈ 0.8 A while reading; output assumed 26 dBm — check the datasheet |
+| Antenna switch | SP4T RF switch (≥ +33 dBm at 866 MHz), 4 SMA | antennas D (door), C1–C3 (ceiling at ≈ 2, 5.3, 8.6 m); switch only between inventory rounds |
+| Antennas | 4 × 1 dBi PCB antenna with reflector, RG-58 leads ≤ 4.5 m | unit box mid-ceiling; C1 just inside the door gives direction (D→C1 = boarding) |
+| 4G | SIMCom A7670C-LASS (LTE Cat-1, 2G fallback), 1.8 V UART via LVC1T45 | own 3.8 V 3 A buck, 1000 + 100 µF at VBAT; nano-SIM (M2M, ≈ ₹150/month per bus, school pays) |
+| Stopped/moving | LIS3DH (I²C, INT1 wakes) + ignition (ACC via PC817) | scans run without GPS or 4G |
+| Door pod | green LED + push button, 4 m cable | LED on each new card; button forces a cabin scan |
+| Power | LMR16030 9–60 V → 5 V 3 A, AP2112K 3.3 V, SS56 reverse, SMBJ40CA TVS, 1.5 A PTC | 12 V and 24 V buses; permanent +BATT for the empty-bus scans after ignition off |
+| Other | buzzer, 3 status LEDs, BOOT/RESET, lid tamper switch, USB-C (USBLC6) | 100 × 70 mm 2-layer ENIG, 50 Ω coplanar RF lines ≤ 25 mm |
+
+**Pins (schematic R1):** IGN_ON GPIO2 (LOW = on) · VBUS_SENSE GPIO1 (ADC, 100k/10k) · SCAN_BTN GPIO4 · DOOR_LED
+GPIO5 · BUZZER GPIO6 · ACC_INT GPIO7 · R300_EN GPIO8 · I2C_SDA GPIO9 / SCL GPIO13 · LTE_PWRKEY GPIO10 · LTE_PWR_EN
+GPIO11 · LTE_DTR GPIO12 · LTE_STATUS GPIO14 · RFSW_V1 GPIO15 / V2 GPIO16 · R300_RX GPIO17 (U1TXD) / TX GPIO18
+(U1RXD) · USB D− GPIO19 / D+ GPIO20 · LED_STAT GPIO38 · TAMPER GPIO39 · LTE TXD GPIO43 / RXD GPIO44. These go into
+`board_pins.h` as a new `HW_REV` only after bench measurement (CLAUDE.md invariant 8).
+
+**Builds (before GST, per unit):** A door only ₹4,273 (no cabin scan — never alone) · **B door + 3 cabin antennas
+₹5,160 (chosen)** · C Impinj E310/E710 33 dBm + circular panels ₹12,344 (only if the pilot misses > 1 card in 50
+per scan) · B without 4G ₹4,225 (not recommended: no live alerts). 32 units for KSV ≈ ₹1,65,120. Cards ₹25–40 each
+(UHF PVC, worn on a lanyard over the uniform; a 5 mm foam holder is +₹10–15 and +5–8 dB).
+
+**Pilot (2 KSV buses, one 12 V and one 24 V, 2 weeks, real cards):** rush test (35 boarding at once vs a head
+count) · scan hit rate per seat row (lanyard vs bag, with/without spacer) · wrong "got off" events per day ·
+students outside read by mistake (should be zero at 20 dBm) · can C2 be dropped · 4G signal in the cabin · data
+per month (≈ 30 MB expected).
+
+**Ask the tracker vendor once:** whether their tracker can forward our serial messages; if so the A7670C modem and
+its SIM could be dropped later (≈ ₹930 a unit, ≈ ₹54,000 a year).
+
+---
+
+*(Superseded by §0 Rev R — the plan below is history.)*
 
 There is **no existing hardware design** to start from (no KiCad, no schematic; the Previa Fleet notes were worked
 out from a photo of a board and are only used here as a review checklist). The unit is therefore designed from
