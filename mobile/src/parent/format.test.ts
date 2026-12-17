@@ -90,6 +90,9 @@ describe("deepLink", () => {
       params: { id: "7" },
     });
     expect(deepLink({ screen: "home", trip_id: 4 })).toEqual({ pathname: "/(parent)/parent-home" });
+    expect(deepLink({ screen: "requests", student_id: 7 })).toEqual({
+      pathname: "/(parent)/requests",
+    });
   });
   it("ignores staff screens and bad ids", () => {
     expect(deepLink({ screen: "alert", alert_id: 3 })).toBeNull();

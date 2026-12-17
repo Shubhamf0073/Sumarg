@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/Shubhamf0073/previa-school-fleet/backend/platform/clock"
@@ -14,7 +15,7 @@ import (
 const pushLate = 10 * time.Minute
 
 // pushFacts is what the queued rows put in data (queries: QueueBoardingNotices, QueueDelayPush, QueueApproachPush,
-// QueueTripCancelled, QueueTripStarted*, QueueFromSchoolStarted, QueueArrivedSchool*, QueueAbsenceAck; staff alerts are English only and use the stored text).
+// QueueTripCancelled, QueueTripStarted*, QueueFromSchoolStarted, QueueArrivedSchool*, QueueAbsenceAck, QueueRequestUpdate; staff alerts are English only and use the stored text).
 type pushFacts struct {
 	At          *time.Time `json:"at"`
 	FirstName   string     `json:"first_name"`
@@ -27,6 +28,8 @@ type pushFacts struct {
 	Holiday     bool       `json:"holiday"`
 	Reason      *string    `json:"reason"`
 	Direction   string     `json:"direction"`
+	Kind        string     `json:"kind"`
+	Decision    string     `json:"decision"`
 }
 
 // pushLang is one language's texts. Bus labels, stop and route names and a school's cancel reason stay as the
@@ -45,6 +48,8 @@ type pushLang struct {
 	cancelToday                                     func(busRoute, reason string) string
 	cancelOn                                        func(busRoute, date, reason string) string
 	holiday, cancelled, delayed                     string
+	// request: a parent request approved (ok) or declined, by kind (stop_change, pickup_person, contact, other).
+	request func(name, kind string, ok bool) (title, body string)
 }
 
 var pushLangs = map[string]pushLang{
@@ -70,6 +75,8 @@ var pushLangs = map[string]pushLang{
 		cancelToday: func(br, r string) string { return br + " won't run today: " + r },
 		cancelOn:    func(br, d, r string) string { return br + " won't run on " + d + ": " + r },
 		holiday:     "school holiday", cancelled: "cancelled", delayed: " (delayed update)",
+		// request_update in English is the stored text (QueueRequestUpdate).
+		request: func(string, string, bool) (string, string) { return "", "" },
 	},
 	"gu": {
 		boardedT: "બસમાં બેઠા", alightedT: "બસમાંથી ઉતર્યા", delayT: "બસ મોડી છે", approachT: "બસ નજીક છે",
@@ -107,6 +114,14 @@ var pushLangs = map[string]pushLang{
 			return br + " " + d + " ના રોજ નહીં ચાલે: " + r
 		},
 		holiday: "શાળામાં રજા", cancelled: "રદ", delayed: " (મોડી માહિતી)",
+		request: func(n, k string, ok bool) (string, string) {
+			what := map[string]string{"stop_change": "સ્ટોપ બદલવાની", "pickup_person": "લેવા આવનાર વ્યક્તિ બદલવાની",
+				"contact": "સંપર્ક બદલવાની"}[k]
+			if ok {
+				return "વિનંતી મંજૂર", tidy(n + " માટેની " + what + " વિનંતી શાળાએ મંજૂર કરી.")
+			}
+			return "વિનંતી નામંજૂર", tidy(n + " માટેની " + what + " વિનંતી શાળાએ નામંજૂર કરી.")
+		},
 	},
 	"hi": {
 		boardedT: "बस में सवार", alightedT: "बस से उतरे", delayT: "बस देर से चल रही है", approachT: "बस पास है",
@@ -136,6 +151,14 @@ var pushLangs = map[string]pushLang{
 		cancelToday: func(br, r string) string { return br + " आज नहीं चलेगी: " + r },
 		cancelOn:    func(br, d, r string) string { return br + " " + d + " को नहीं चलेगी: " + r },
 		holiday:     "स्कूल की छुट्टी", cancelled: "रद्द", delayed: " (देर से मिली सूचना)",
+		request: func(n, k string, ok bool) (string, string) {
+			what := map[string]string{"stop_change": "स्टॉप बदलने का", "pickup_person": "लेने वाले व्यक्ति को बदलने का",
+				"contact": "संपर्क बदलने का"}[k]
+			if ok {
+				return "अनुरोध स्वीकार", tidy(n + " के लिए " + what + " अनुरोध स्कूल ने स्वीकार किया.")
+			}
+			return "अनुरोध अस्वीकार", tidy(n + " के लिए " + what + " अनुरोध स्कूल ने अस्वीकार किया.")
+		},
 	},
 }
 
@@ -208,6 +231,12 @@ func (l pushLang) render(event string, f pushFacts, now time.Time) (string, stri
 			return "", "", false
 		}
 		return l.absenceT, l.absence(f.FirstName, f.Direction, day.Format("2 Jan")), true
+	case "request_update":
+		if f.FirstName == "" || (f.Decision != "approved" && f.Decision != "rejected") {
+			return "", "", false
+		}
+		t, b := l.request(f.FirstName, f.Kind, f.Decision == "approved")
+		return t, b, t != ""
 	case "trip_cancelled":
 		day, err := time.ParseInLocation(time.DateOnly, f.ServiceDate, clock.IST)
 		if f.Bus == "" || err != nil {
@@ -231,6 +260,9 @@ func (l pushLang) render(event string, f pushFacts, now time.Time) (string, stri
 	}
 	return "", "", false
 }
+
+// tidy collapses runs of spaces (a template whose optional word is empty).
+func tidy(s string) string { return strings.Join(strings.Fields(s), " ") }
 
 // pushDataKeys: the only facts that go to the device, as the app's deep link (docs/07 §3: no names, no positions).
 var pushDataKeys = []string{"screen", "trip_id", "student_id", "stop_id", "alert_id"}

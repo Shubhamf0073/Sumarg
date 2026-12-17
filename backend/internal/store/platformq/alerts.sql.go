@@ -159,6 +159,20 @@ func (q *Queries) LateStartsStarted(ctx context.Context, since time.Time) (int64
 	return result.RowsAffected(), nil
 }
 
+const markSOSClearQueued = `-- name: MarkSOSClearQueued :execrows
+UPDATE alerts SET details = details || jsonb_build_object('clear_cmd_id', $1::bigint)
+WHERE tenant_id = $2::bigint AND id = $3::bigint AND NOT (details ? 'clear_cmd_id')
+`
+
+// Ingest → trip follow-up: the SOS_CLEAR command queued for the alert (once: a second round finds clear_cmd_id).
+func (q *Queries) MarkSOSClearQueued(ctx context.Context, cmdID int64, tenantID int64, iD int64) (int64, error) {
+	result, err := q.db.Exec(ctx, markSOSClearQueued, cmdID, tenantID, iD)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const openEpisodeAlert = `-- name: OpenEpisodeAlert :one
 SELECT source_key, at, details FROM alerts
 WHERE tenant_id = $1::bigint AND vehicle_id = $2::bigint AND kind = $3::text
@@ -618,6 +632,53 @@ func (q *Queries) SOSCleared(ctx context.Context, arg SOSClearedParams) (int64, 
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const sOSClearsDue = `-- name: SOSClearsDue :many
+SELECT a.tenant_id, a.id, u.id AS unit_id, (a.details->>'clear_requested_at')::timestamptz AS requested_at
+FROM alerts a
+JOIN bus_units u ON u.tenant_id = a.tenant_id AND u.vehicle_id = a.vehicle_id AND u.status = 'installed'
+WHERE a.kind = 'sos' AND a.source = 'unit' AND a.status <> 'resolved'
+  AND a.details ? 'clear_requested_at' AND NOT (a.details ? 'clear_cmd_id') AND NOT (a.details ? 'cleared_at')
+  AND (a.details->>'clear_requested_at')::timestamptz > $1::timestamptz
+ORDER BY (a.details->>'clear_requested_at')::timestamptz, a.id
+LIMIT 200
+FOR UPDATE OF a SKIP LOCKED
+`
+
+type SOSClearsDueRow struct {
+	TenantID    int64
+	ID          int64
+	UnitID      int64
+	RequestedAt time.Time
+}
+
+// Ingest → trip follow-up (M6.1): unit SOS alerts a portal user asked to clear at the unit (clear_requested_at
+// since @since) that ingest hasn't queued yet and the unit hasn't cleared, with the bus's installed unit — the
+// unit's own tenant and bus (invariant 1). Every school; oldest first.
+func (q *Queries) SOSClearsDue(ctx context.Context, since time.Time) ([]SOSClearsDueRow, error) {
+	rows, err := q.db.Query(ctx, sOSClearsDue, since)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []SOSClearsDueRow{}
+	for rows.Next() {
+		var i SOSClearsDueRow
+		if err := rows.Scan(
+			&i.TenantID,
+			&i.ID,
+			&i.UnitID,
+			&i.RequestedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const speedLimit = `-- name: SpeedLimit :one

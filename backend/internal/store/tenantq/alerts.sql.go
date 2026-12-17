@@ -54,6 +54,45 @@ func (q *Queries) AcknowledgeAlert(ctx context.Context, iD int64, scope *int64, 
 	return i, err
 }
 
+const alertInScope = `-- name: AlertInScope :one
+SELECT a.id, a.kind, a.source, a.status, a.details,
+       EXISTS (SELECT 1 FROM bus_units bu
+               WHERE bu.tenant_id = a.tenant_id AND bu.vehicle_id = a.vehicle_id AND bu.status = 'installed'
+       )::boolean AS has_unit
+FROM alerts a
+LEFT JOIN vehicles v ON v.tenant_id = a.tenant_id AND v.id = a.vehicle_id
+LEFT JOIN trips t    ON t.tenant_id = a.tenant_id AND t.id = a.trip_id
+LEFT JOIN routes r   ON r.tenant_id = t.tenant_id AND r.id = t.route_id
+WHERE a.id = $1::bigint
+  AND ($2::bigint IS NULL OR coalesce(r.campus_id, v.campus_id) = $2::bigint)
+FOR UPDATE OF a
+`
+
+type AlertInScopeRow struct {
+	ID      int64
+	Kind    string
+	Source  string
+	Status  string
+	Details []byte
+	HasUnit bool
+}
+
+// Portal → resolve / clear at the unit: the alert of the caller's scope, locked (no row → 404), with whether its bus
+// has an installed unit.
+func (q *Queries) AlertInScope(ctx context.Context, iD int64, scope *int64) (AlertInScopeRow, error) {
+	row := q.db.QueryRow(ctx, alertInScope, iD, scope)
+	var i AlertInScopeRow
+	err := row.Scan(
+		&i.ID,
+		&i.Kind,
+		&i.Source,
+		&i.Status,
+		&i.Details,
+		&i.HasUnit,
+	)
+	return i, err
+}
+
 const crewSOSByKey = `-- name: CrewSOSByKey :one
 SELECT id, at, trip_id, status FROM alerts WHERE source_key = $1::text AND kind = 'sos'
 `
@@ -109,6 +148,115 @@ func (q *Queries) CrewSOSTrip(ctx context.Context, tripID *int64, userID int64) 
 	var i CrewSOSTripRow
 	err := row.Scan(&i.ID, &i.VehicleID)
 	return i, err
+}
+
+const listAlerts = `-- name: ListAlerts :many
+SELECT a.id, a.kind, a.severity, a.status, a.at, a.source, a.vehicle_id, v.label AS bus_label, a.trip_id,
+       r.id AS route_id, r.code AS route_code, a.student_id, s.name AS student_name, a.lat, a.lon, a.details,
+       a.acknowledged_at, ua.name AS acknowledged_by, a.resolved_at, ur.name AS resolved_by, a.resolution,
+       (a.kind = 'sos' AND a.source = 'unit' AND a.status <> 'resolved' AND NOT (a.details ? 'cleared_at')
+        AND EXISTS (SELECT 1 FROM bus_units bu
+                    WHERE bu.tenant_id = a.tenant_id AND bu.vehicle_id = a.vehicle_id AND bu.status = 'installed')
+       )::boolean AS can_clear_unit
+FROM alerts a
+LEFT JOIN vehicles v ON v.tenant_id = a.tenant_id AND v.id = a.vehicle_id
+LEFT JOIN trips t    ON t.tenant_id = a.tenant_id AND t.id = a.trip_id
+LEFT JOIN routes r   ON r.tenant_id = t.tenant_id AND r.id = t.route_id
+LEFT JOIN students s ON s.tenant_id = a.tenant_id AND s.id = a.student_id
+LEFT JOIN users ua   ON ua.tenant_id = a.tenant_id AND ua.id = a.acknowledged_by
+LEFT JOIN users ur   ON ur.tenant_id = a.tenant_id AND ur.id = a.resolved_by
+WHERE CASE $1::text WHEN 'active' THEN a.status IN ('open', 'acknowledged') WHEN 'any' THEN true
+                         ELSE a.status = $1::text END
+  AND ($2::text IS NULL OR a.kind = $2::text)
+  AND ($3::bigint IS NULL OR a.id < $3::bigint)
+  AND ($4::bigint IS NULL OR coalesce(r.campus_id, v.campus_id) = $4::bigint)
+ORDER BY a.id DESC
+LIMIT $5::int
+`
+
+type ListAlertsParams struct {
+	Status string
+	Kind   *string
+	Before *int64
+	Scope  *int64
+	Lim    int32
+}
+
+type ListAlertsRow struct {
+	ID             int64
+	Kind           string
+	Severity       string
+	Status         string
+	At             time.Time
+	Source         string
+	VehicleID      *int64
+	BusLabel       *string
+	TripID         *int64
+	RouteID        *int64
+	RouteCode      *string
+	StudentID      *int64
+	StudentName    *string
+	Lat            *float64
+	Lon            *float64
+	Details        []byte
+	AcknowledgedAt *time.Time
+	AcknowledgedBy *string
+	ResolvedAt     *time.Time
+	ResolvedBy     *string
+	Resolution     *string
+	CanClearUnit   bool
+}
+
+// Portal → Alerts inbox (M6.1): alerts of the caller's scope, newest first, paged by id (before; limit+1). status:
+// 'active' = open + acknowledged, else one status; kind optional. can_clear_unit: a unit SOS not yet cleared at the
+// unit whose bus has an installed unit.
+func (q *Queries) ListAlerts(ctx context.Context, arg ListAlertsParams) ([]ListAlertsRow, error) {
+	rows, err := q.db.Query(ctx, listAlerts,
+		arg.Status,
+		arg.Kind,
+		arg.Before,
+		arg.Scope,
+		arg.Lim,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListAlertsRow{}
+	for rows.Next() {
+		var i ListAlertsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Kind,
+			&i.Severity,
+			&i.Status,
+			&i.At,
+			&i.Source,
+			&i.VehicleID,
+			&i.BusLabel,
+			&i.TripID,
+			&i.RouteID,
+			&i.RouteCode,
+			&i.StudentID,
+			&i.StudentName,
+			&i.Lat,
+			&i.Lon,
+			&i.Details,
+			&i.AcknowledgedAt,
+			&i.AcknowledgedBy,
+			&i.ResolvedAt,
+			&i.ResolvedBy,
+			&i.Resolution,
+			&i.CanClearUnit,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const openSOS = `-- name: OpenSOS :many
@@ -247,4 +395,51 @@ func (q *Queries) RaiseCrewSOS(ctx context.Context, arg RaiseCrewSOSParams) (int
 	var id int64
 	err := row.Scan(&id)
 	return id, err
+}
+
+const requestSOSClear = `-- name: RequestSOSClear :one
+WITH upd AS (
+    UPDATE alerts a
+    SET details = (a.details - 'clear_cmd_id')
+                  || jsonb_build_object('clear_requested_at', now(), 'clear_requested_by', $2::bigint)
+    WHERE a.id = $1::bigint AND (NOT (a.details ? 'clear_requested_at') OR a.details ? 'clear_cmd_id')
+    RETURNING a.id, (a.details->>'clear_requested_at')::timestamptz AS at
+)
+SELECT a.id, coalesce(upd.at, (a.details->>'clear_requested_at')::timestamptz)::timestamptz AS clear_requested_at,
+       (upd.id IS NOT NULL)::boolean AS changed
+FROM alerts a LEFT JOIN upd ON upd.id = a.id
+WHERE a.id = $1::bigint
+`
+
+type RequestSOSClearRow struct {
+	ID               int64
+	ClearRequestedAt time.Time
+	Changed          bool
+}
+
+// Portal → clear at the unit (M6.1): stamps clear_requested_at/by on a unit SOS (ingest queues SOS_CLEAR for the
+// bus's unit and sets clear_cmd_id). A request still waiting for ingest is kept as is (changed = false). Called
+// after AlertInScope and its checks.
+func (q *Queries) RequestSOSClear(ctx context.Context, iD int64, userID int64) (RequestSOSClearRow, error) {
+	row := q.db.QueryRow(ctx, requestSOSClear, iD, userID)
+	var i RequestSOSClearRow
+	err := row.Scan(&i.ID, &i.ClearRequestedAt, &i.Changed)
+	return i, err
+}
+
+const resolveAlert = `-- name: ResolveAlert :execrows
+UPDATE alerts
+SET status = 'resolved', resolved_by = $1::bigint, resolved_at = now(), resolution = $2::text,
+    acknowledged_by = coalesce(acknowledged_by, $1::bigint), acknowledged_at = coalesce(acknowledged_at, now())
+WHERE id = $3::bigint AND status IN ('open', 'acknowledged')
+`
+
+// Portal → resolve (M6.1): an open or acknowledged alert → resolved with the resolution; an open one is stamped
+// acknowledged by the same user. Called after AlertInScope; 0 rows → already resolved (409).
+func (q *Queries) ResolveAlert(ctx context.Context, userID int64, resolution string, iD int64) (int64, error) {
+	result, err := q.db.Exec(ctx, resolveAlert, userID, resolution, iD)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }

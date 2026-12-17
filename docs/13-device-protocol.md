@@ -90,7 +90,9 @@ driver starts/ends in the app, or a trip is ended by a new start; both fields re
 follow-up on NOTIFY `sf_trips`, once per unit and trip, `exp` 10 min after the start/end, and sent at once). The unit
 acks and ignores a `TRIP_END` for a trip it isn't running and a `TRIP_START` for the trip it already runs (e.g. the
 TRIP_END of a trip the unit's own start ended) and `SOS_CLEAR` (no `p`). Examples `command.v1.trip-start.json`,
-`…trip-end.json`, `…sos-clear.json`. Every command has `id`; the unit acks with `ack.v1` (`ok`/`err` + detail).
+`…trip-end.json`, `…sos-clear.json`. Every command has `id`; the unit acks with `ack.v1` (`ok`/`err` + detail). `SOS_CLEAR` is
+queued by the same follow-up when a portal user asks to clear a unit SOS (M6.1; once per request, `exp` 10 min after
+it).
 
 Queue (M3.5): `unit_commands` (platform-only). `ingest.EnqueueCommand` validates the command and requires `exp`
 (at most 7 days ahead). Ingest sends a unit's queued commands, oldest first, on its `cmd` topic within 10 s while it is

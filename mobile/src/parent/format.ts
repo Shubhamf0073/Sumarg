@@ -138,6 +138,9 @@ export function deepLink(
     }
     case "home":
       return { pathname: "/(parent)/parent-home" };
+    case "requests":
+      // A request approved or declined (M6.1): the list shows every child's requests.
+      return { pathname: "/(parent)/requests" };
     default:
       return null;
   }

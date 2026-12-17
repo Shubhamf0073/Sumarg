@@ -1,10 +1,11 @@
 // Package alerts is the portal's alert actions (docs/04 "School portal", docs/05 §4, §7): the open SOS alerts the
-// siren rings for, and acknowledging an alert (an SOS then stops repeating its staff pushes). The inbox with resolve
-// is M6.1.
+// siren rings for, acknowledging an alert (an SOS then stops repeating its staff pushes), and the inbox (M6.1): list,
+// resolve, and asking the bus's unit to clear its SOS.
 package alerts
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"time"
 
@@ -13,8 +14,11 @@ import (
 
 // Paths: the siren's list and an alert's acknowledge action.
 const (
-	PathSOS = "/api/school/alerts/sos"
-	PathAck = "/api/school/alerts/{id}/acknowledge"
+	PathSOS     = "/api/school/alerts/sos"
+	PathAck     = "/api/school/alerts/{id}/acknowledge"
+	PathList    = "/api/school/alerts"
+	PathResolve = "/api/school/alerts/{id}/resolve"
+	PathClear   = "/api/school/alerts/{id}/clear-unit"
 )
 
 // Register adds the portal's alert operations.
@@ -31,6 +35,113 @@ func Register(api huma.API) {
 			"or resolved → unchanged, 200",
 		Errors: []int{http.StatusUnauthorized, http.StatusForbidden, http.StatusNotFound, http.StatusLocked},
 	}, acknowledgeOp)
+	huma.Register(api, huma.Operation{
+		OperationID: "alerts-list", Method: http.MethodGet, Path: PathList, Tags: []string{"school"},
+		Summary: "Alerts inbox of my scope, newest first (paged by before)",
+		Errors:  []int{http.StatusUnauthorized, http.StatusForbidden},
+	}, listOp)
+	huma.Register(api, huma.Operation{
+		OperationID: "alerts-resolve", Method: http.MethodPost, Path: PathResolve, Tags: []string{"school"},
+		Summary: "Resolve an open or acknowledged alert with a resolution (an open one is acknowledged too)",
+		Errors: []int{http.StatusUnauthorized, http.StatusForbidden, http.StatusNotFound, http.StatusConflict,
+			http.StatusLocked},
+	}, resolveOp)
+	huma.Register(api, huma.Operation{
+		OperationID: "alerts-clear-unit", Method: http.MethodPost, Path: PathClear, Tags: []string{"school"},
+		Summary:       "Ask the bus's unit to clear a unit SOS (SOS_CLEAR, queued by ingest); doesn't acknowledge it",
+		DefaultStatus: http.StatusAccepted,
+		Errors: []int{http.StatusUnauthorized, http.StatusForbidden, http.StatusNotFound, http.StatusConflict,
+			http.StatusLocked},
+	}, clearOp)
+}
+
+// AlertRef is a named row an alert or incident points to.
+type AlertRef struct {
+	ID    int64  `json:"id"`
+	Label string `json:"label"`
+}
+
+// InboxAlert is one alert in the inbox.
+type InboxAlert struct {
+	ID             int64           `json:"id"`
+	Kind           string          `json:"kind"`
+	Severity       string          `json:"severity" enum:"critical,high,normal"`
+	Status         string          `json:"status" enum:"open,acknowledged,resolved"`
+	At             time.Time       `json:"at"`
+	Source         string          `json:"source" enum:"unit,driver_app,system,admin"`
+	Bus            *AlertRef       `json:"bus" doc:"label = the bus label"`
+	Route          *AlertRef       `json:"route" doc:"label = the route code"`
+	TripID         *int64          `json:"trip_id"`
+	Student        *AlertRef       `json:"student" doc:"label = the student's name"`
+	Lat            *float64        `json:"lat"`
+	Lon            *float64        `json:"lon"`
+	Details        json.RawMessage `json:"details" doc:"kind-specific facts (max km/h, ended_at, cleared_at …)"`
+	AcknowledgedBy *string         `json:"acknowledged_by"`
+	AcknowledgedAt *time.Time      `json:"acknowledged_at"`
+	ResolvedBy     *string         `json:"resolved_by"`
+	ResolvedAt     *time.Time      `json:"resolved_at"`
+	Resolution     *string         `json:"resolution"`
+	CanClearUnit   bool            `json:"can_clear_unit" doc:"a unit SOS not yet cleared at the unit, whose bus has an installed unit"`
+}
+
+type listIn struct {
+	Status string `query:"status" enum:"active,open,acknowledged,resolved" default:"active"`
+	Kind   string `query:"kind" enum:"sos,overspeed,route_deviation,late_start,delay,unit_offline,power_cut,tamper,not_dropped,unknown_card,inspection_failed"`
+	Before int64  `query:"before" minimum:"0" doc:"cursor from the previous page's next"`
+	Limit  int32  `query:"limit" minimum:"1" maximum:"200" default:"50"`
+}
+
+type listOut struct {
+	Body struct {
+		Items []InboxAlert `json:"items"`
+		Next  *int64       `json:"next" doc:"null on the last page"`
+	}
+}
+
+// AlertResolution is the resolve body.
+type AlertResolution struct {
+	Resolution string `json:"resolution" minLength:"1" maxLength:"500"`
+}
+
+type resolveIn struct {
+	ID   int64 `path:"id" minimum:"1"`
+	Body AlertResolution
+}
+
+type alertOut struct{ Body InboxAlert }
+
+// SOSClearRequest is the clear-unit answer.
+type SOSClearRequest struct {
+	ID               int64     `json:"id"`
+	ClearRequestedAt time.Time `json:"clear_requested_at"`
+}
+
+type clearOut struct{ Body SOSClearRequest }
+
+func listOp(ctx context.Context, in *listIn) (*listOut, error) {
+	items, next, err := list(ctx, in.Status, in.Kind, in.Before, in.Limit)
+	if err != nil {
+		return nil, err
+	}
+	out := &listOut{}
+	out.Body.Items, out.Body.Next = items, next
+	return out, nil
+}
+
+func resolveOp(ctx context.Context, in *resolveIn) (*alertOut, error) {
+	a, err := resolve(ctx, in.ID, in.Body.Resolution)
+	if err != nil {
+		return nil, err
+	}
+	return &alertOut{Body: *a}, nil
+}
+
+func clearOp(ctx context.Context, in *ackIn) (*clearOut, error) {
+	c, err := clearUnit(ctx, in.ID)
+	if err != nil {
+		return nil, err
+	}
+	return &clearOut{Body: *c}, nil
 }
 
 // SOS is one open SOS alert for the siren.

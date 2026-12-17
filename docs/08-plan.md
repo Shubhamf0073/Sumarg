@@ -509,7 +509,22 @@ and its host tests, Expo app config.
     (`DEMO_REVIEW_LOGIN`, docs/15 §8) is not built yet
 
 ### M6 — Portal (2 d, lane 2)
-- [ ] M6.1 Dashboard, live board, alerts inbox with ack/resolve, incidents, absences, requests, announcements
+- [x] M6.1 Dashboard, live board, alerts inbox with ack/resolve, incidents, absences, requests, announcements
+  (one session; human decisions 2026-12-17: approving a request records + pushes `request_update` to the child's
+  guardians, the change itself is made by hand; announcements push `announcement` to the guardians in reach and are
+  posted by the owner/admins only, school-wide only by an all-campus user; the portal's "clear SOS at the unit"
+  marks the alert and ingest's trip follow-up queues `SOS_CLEAR` (expires 10 min after the request), it doesn't
+  acknowledge; resolve from open/acknowledged with notes, incidents open → in progress → resolved with
+  `from_status`.) Done: `GET /school/dashboard`, `GET /school/alerts` + `…/resolve` + `…/clear-unit`,
+  `GET`/`PATCH /school/incidents`, `GET /school/absences`, `GET /school/requests` + approve/reject,
+  `GET`/`POST /school/announcements`; migration 00028 (`request_update` event); gu/hi push text; app deep link
+  `requests`; portal Dashboard, Alerts, Incidents, Absences, Requests, Announcements (live board was M4.1). Tests:
+  two-school integration `TestPortalInbox` (scope by campus, refusals, pushes, audits, ingest queues SOS_CLEAR once),
+  host tests (incident transitions, absence cursor, push text).
+  - [ ] Follow-ups (M6.1): portal screens not yet checked in a browser at 1280/360 px; a stop-change request shows
+    "New stop #id" (no stop name in its details); the gu/hi `request_update` wording wants a native speaker's check;
+    staff still aren't pushed about a new parent request; dashboard/inbox don't poll (frontend rule) — Refresh
+    button; incident photos aren't viewable in the portal yet
 - [ ] M6.2 Reports (CSV) and audit trail; students' data export for a parent request
 - [ ] M6.3 Admin: units (provision, allocate, install, command), firmware releases, subscriptions/invoices, agents/commissions **[review]**
 

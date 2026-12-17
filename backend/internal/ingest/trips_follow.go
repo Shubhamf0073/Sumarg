@@ -202,12 +202,55 @@ func (f *TripFollowUp) commands(ctx context.Context) (int, error) {
 			}
 			queued += int(n)
 		}
-		return nil
+		n, err := f.sosClears(ctx, q, now)
+		queued += n
+		return err
 	})
 	if err != nil {
 		return 0, fmt.Errorf("trip commands: %w", err)
 	}
 	return queued, nil
+}
+
+// sosClears queues SOS_CLEAR for the unit of each unit SOS a portal user asked to clear (M6.1, docs/05 §7), once:
+// the alert keeps the command's id (clear_cmd_id). The command expires tripCommandTTL after the request; a request
+// older than that is left (the user can ask again).
+func (f *TripFollowUp) sosClears(ctx context.Context, q *platformq.Queries, now time.Time) (int, error) {
+	due, err := q.SOSClearsDue(ctx, now.Add(-tripCommandTTL))
+	if err != nil {
+		return 0, err
+	}
+	queued := 0
+	for _, d := range due {
+		exp := d.RequestedAt.Add(tripCommandTTL)
+		if !exp.After(now) {
+			continue
+		}
+		body, err := sosClearCommand(exp)
+		if err != nil {
+			return queued, err
+		}
+		id, err := q.EnqueueUnitCommand(ctx, d.UnitID, body, nil)
+		if err != nil {
+			return queued, err
+		}
+		if _, err := q.MarkSOSClearQueued(ctx, id, d.TenantID, d.ID); err != nil {
+			return queued, err
+		}
+		queued++
+	}
+	return queued, nil
+}
+
+func sosClearCommand(exp time.Time) ([]byte, error) {
+	body, err := json.Marshal(protocol.Command{V: 1, Type: protocol.CmdSOSClear, Exp: exp.Unix()})
+	if err != nil {
+		return nil, err
+	}
+	if err := checkCommand(body); err != nil {
+		return nil, err
+	}
+	return body, nil
 }
 
 // recheck decides again, oldest first, the no_trip taps a started trip now takes — each in its own transaction

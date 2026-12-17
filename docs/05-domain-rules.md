@@ -128,6 +128,10 @@ and `unit_offline` on a started trip high (`late_start`, `unit_offline`: human d
 Overspeed: speed > `speed_limit_kmph` for ≥ 20 s (unit pre-filters, server confirms) — one alert per episode.
 Route deviation: > 300 m from the route polyline for ≥ 2 min during a trip. Unit offline: no message for 10 min
 during a trip window. Critical/high alerts push to owner/admin/transport manager; acknowledge + resolve with notes.
+Resolve (M6.1; human decision 2026-12-17): from open or acknowledged, with a resolution (1–500; an open one is stamped
+acknowledged too); resolved is final. Incidents: open → in progress → resolved (or open → resolved, resolution
+required), resolved is final; `from_status` guards a race (409 `incident_changed`). Announcements (human decision 2026-12-17): posted by
+the owner or an admin only (transport managers read them); school-wide only by an all-campus user; each pushes `announcement` to the guardians of the active students in scope.
 
 As built (M4.3a; human decisions 2026-12-08):
 - An alert whose condition clears **stays open** until staff resolve it; the clear time goes into its details
@@ -271,7 +275,11 @@ As built (M4.5; human decisions 2026-12-16):
   repeats for everyone.
 - **Clear at the unit** (`SOS_CLEAR`, key switch) records `cleared_at`/`cleared_by` on the bus's unit SOS alerts of
   the last day; the alert **stays open and keeps ringing** until a human acknowledges (a driver under duress can't
-  silence it). The admin's `SOS_CLEAR` command from the portal is M6.1.
+  silence it).
+- **Clear from the portal** (M6.1; human decision 2026-12-17): a `live` user asks the bus's installed unit to clear
+  a unit SOS (`POST /school/alerts/{id}/clear-unit` → `details.clear_requested_at/by`); ingest queues one `SOS_CLEAR`
+  command for it within ~10 s (expiring 10 min after the request) and the unit's `SOS_CLEAR` event records
+  `cleared_at` as above. Clearing does **not** acknowledge: only Acknowledge stops the siren and the repeats.
 - **Open (decide before the first school):** owners, admins and transport managers can't sign in to the app, so they
   have no push tokens and every staff push (SOS and other alerts) is skipped "no live push token" — today the portal
   siren is the only alarm, and only in an open tab. Options: SOS SMS/voice fallback to staff (needs a DLT template)
@@ -283,7 +291,9 @@ greyed in the driver's list; a tap still records a boarding. Parent rules (human
 30 days ahead; today's to-school or both-ways absence only before 06:00, from-school before 12:00 IST (a past day
 never); cancelling follows the same cutoff; no two absences overlap (same direction, or either is both-ways); each
 new absence pushes `absence_ack` to every active guardian of the child. Requests (stop change, pickup person,
-contact, other) → manager approves → change applied from the next day; audited. One open request per child per kind,
+contact, other) → a `live` user approves or rejects with a response (rejecting needs one); every active guardian of
+the child gets a `request_update` push; audited. Approving changes nothing by itself (human decision 2026-12-17):
+staff make the change on the student or guardian by hand. One open request per child per kind,
 whichever guardian sent it; every guardian of the child sees the child's requests (sender by name).
 
 ## 9. Retention (docs/07 §3)

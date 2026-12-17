@@ -884,9 +884,10 @@ CREATE TABLE notifications (                       -- outbox for push/SMS (worke
     user_id          bigint,
     event            text    NOT NULL CHECK (event IN ('boarded','alighted','approaching','delay','trip_started',
                              'arrived_school','sos','absence_ack','announcement','not_boarded','otp',
-                             'invite','trip_cancelled','alert')), -- invite: the portal's invite SMS, one per guardian per IST day;
+                             'invite','trip_cancelled','alert','request_update')), -- invite: the portal's invite SMS, one per guardian per IST day;
                                                          -- trip_cancelled: a scheduled trip cancelled (docs/05 §6);
                                                          -- alert: a critical/high alert, to staff (user_id; docs/05 §4)
+                                                         -- request_update: a parent request approved/rejected (M6.1)
     channel          text    NOT NULL CHECK (channel IN ('push','sms')),
     title            text    NOT NULL,
     body             text    NOT NULL,
@@ -897,6 +898,8 @@ CREATE TABLE notifications (                       -- outbox for push/SMS (worke
                                                      -- "approaching:<trip id>:<stop id>:<guardian id>"
                                                      -- "sos:<alert id>:<user id>:<round>" (staff; repeats until ack, M4.5)
                                                      -- "absence_ack:<absence id>:<guardian id>" (M5.1b)
+                                                     -- "request_update:<request id>:<guardian id>",
+                                                     -- "announcement:<announcement id>:<guardian id>" (M6.1)
     status           text    NOT NULL DEFAULT 'queued' CHECK (status IN ('queued','sent','failed','skipped')),
     attempts         smallint NOT NULL DEFAULT 0,
     next_attempt_at  timestamptz NOT NULL DEFAULT now(),

@@ -1,13 +1,19 @@
 import { createBrowserRouter, Navigate } from "react-router";
+import { AbsencesPage } from "./pages/absences";
 import { AccountPage } from "./pages/account";
+import { AlertsPage } from "./pages/alerts";
+import { AnnouncementsPage } from "./pages/announcements";
 import { CalendarPage } from "./pages/calendar";
 import { CampusesPage } from "./pages/campuses";
 import { CrewPage } from "./pages/crew";
+import { DashboardPage } from "./pages/dashboard";
 import { FleetPage } from "./pages/fleet";
 import { GuardiansPage } from "./pages/guardians";
+import { IncidentsPage } from "./pages/incidents";
 import { InvitePage } from "./pages/invite";
 import { Login } from "./pages/login";
 import { Placeholder } from "./pages/placeholder";
+import { RequestsPage } from "./pages/requests";
 import { RoutesPage } from "./pages/routes";
 import { SetPassword } from "./pages/set-password";
 import { StudentsPage } from "./pages/students";
@@ -27,6 +33,12 @@ const BUILT = new Set([
   "/guardians",
   "/trips",
   "/live",
+  "/dashboard",
+  "/alerts",
+  "/incidents",
+  "/absences",
+  "/requests",
+  "/announcements",
 ]);
 
 /** School portal at `/`, Previa superadmin at `/admin` (lazy chunk, own shell). */
@@ -40,6 +52,12 @@ export const router = createBrowserRouter([
     element: <Shell items={NAV} brand="School Transport" />,
     children: [
       { index: true, element: <Navigate to="/dashboard" replace /> },
+      { path: "dashboard", element: <DashboardPage /> },
+      { path: "alerts", element: <AlertsPage /> },
+      { path: "incidents", element: <IncidentsPage /> },
+      { path: "absences", element: <AbsencesPage /> },
+      { path: "requests", element: <RequestsPage /> },
+      { path: "announcements", element: <AnnouncementsPage /> },
       { path: "settings/campuses", element: <CampusesPage /> },
       { path: "routes", element: <RoutesPage /> },
       {

@@ -103,3 +103,68 @@ WITH target AS (
 SELECT target.id, target.kind, coalesce(upd.status, target.status)::text AS status,
        coalesce(upd.acknowledged_at, target.acknowledged_at) AS acknowledged_at, (upd.id IS NOT NULL)::boolean AS changed
 FROM target LEFT JOIN upd ON upd.id = target.id;
+
+-- name: ListAlerts :many
+-- Portal → Alerts inbox (M6.1): alerts of the caller's scope, newest first, paged by id (before; limit+1). status:
+-- 'active' = open + acknowledged, else one status; kind optional. can_clear_unit: a unit SOS not yet cleared at the
+-- unit whose bus has an installed unit.
+SELECT a.id, a.kind, a.severity, a.status, a.at, a.source, a.vehicle_id, v.label AS bus_label, a.trip_id,
+       r.id AS route_id, r.code AS route_code, a.student_id, s.name AS student_name, a.lat, a.lon, a.details,
+       a.acknowledged_at, ua.name AS acknowledged_by, a.resolved_at, ur.name AS resolved_by, a.resolution,
+       (a.kind = 'sos' AND a.source = 'unit' AND a.status <> 'resolved' AND NOT (a.details ? 'cleared_at')
+        AND EXISTS (SELECT 1 FROM bus_units bu
+                    WHERE bu.tenant_id = a.tenant_id AND bu.vehicle_id = a.vehicle_id AND bu.status = 'installed')
+       )::boolean AS can_clear_unit
+FROM alerts a
+LEFT JOIN vehicles v ON v.tenant_id = a.tenant_id AND v.id = a.vehicle_id
+LEFT JOIN trips t    ON t.tenant_id = a.tenant_id AND t.id = a.trip_id
+LEFT JOIN routes r   ON r.tenant_id = t.tenant_id AND r.id = t.route_id
+LEFT JOIN students s ON s.tenant_id = a.tenant_id AND s.id = a.student_id
+LEFT JOIN users ua   ON ua.tenant_id = a.tenant_id AND ua.id = a.acknowledged_by
+LEFT JOIN users ur   ON ur.tenant_id = a.tenant_id AND ur.id = a.resolved_by
+WHERE CASE @status::text WHEN 'active' THEN a.status IN ('open', 'acknowledged') WHEN 'any' THEN true
+                         ELSE a.status = @status::text END
+  AND (sqlc.narg(kind)::text IS NULL OR a.kind = sqlc.narg(kind)::text)
+  AND (sqlc.narg(before)::bigint IS NULL OR a.id < sqlc.narg(before)::bigint)
+  AND (sqlc.narg(scope)::bigint IS NULL OR coalesce(r.campus_id, v.campus_id) = sqlc.narg(scope)::bigint)
+ORDER BY a.id DESC
+LIMIT @lim::int;
+
+-- name: AlertInScope :one
+-- Portal → resolve / clear at the unit: the alert of the caller's scope, locked (no row → 404), with whether its bus
+-- has an installed unit.
+SELECT a.id, a.kind, a.source, a.status, a.details,
+       EXISTS (SELECT 1 FROM bus_units bu
+               WHERE bu.tenant_id = a.tenant_id AND bu.vehicle_id = a.vehicle_id AND bu.status = 'installed'
+       )::boolean AS has_unit
+FROM alerts a
+LEFT JOIN vehicles v ON v.tenant_id = a.tenant_id AND v.id = a.vehicle_id
+LEFT JOIN trips t    ON t.tenant_id = a.tenant_id AND t.id = a.trip_id
+LEFT JOIN routes r   ON r.tenant_id = t.tenant_id AND r.id = t.route_id
+WHERE a.id = @id::bigint
+  AND (sqlc.narg(scope)::bigint IS NULL OR coalesce(r.campus_id, v.campus_id) = sqlc.narg(scope)::bigint)
+FOR UPDATE OF a;
+
+-- name: ResolveAlert :execrows
+-- Portal → resolve (M6.1): an open or acknowledged alert → resolved with the resolution; an open one is stamped
+-- acknowledged by the same user. Called after AlertInScope; 0 rows → already resolved (409).
+UPDATE alerts
+SET status = 'resolved', resolved_by = @user_id::bigint, resolved_at = now(), resolution = @resolution::text,
+    acknowledged_by = coalesce(acknowledged_by, @user_id::bigint), acknowledged_at = coalesce(acknowledged_at, now())
+WHERE id = @id::bigint AND status IN ('open', 'acknowledged');
+
+-- name: RequestSOSClear :one
+-- Portal → clear at the unit (M6.1): stamps clear_requested_at/by on a unit SOS (ingest queues SOS_CLEAR for the
+-- bus's unit and sets clear_cmd_id). A request still waiting for ingest is kept as is (changed = false). Called
+-- after AlertInScope and its checks.
+WITH upd AS (
+    UPDATE alerts a
+    SET details = (a.details - 'clear_cmd_id')
+                  || jsonb_build_object('clear_requested_at', now(), 'clear_requested_by', @user_id::bigint)
+    WHERE a.id = @id::bigint AND (NOT (a.details ? 'clear_requested_at') OR a.details ? 'clear_cmd_id')
+    RETURNING a.id, (a.details->>'clear_requested_at')::timestamptz AS at
+)
+SELECT a.id, coalesce(upd.at, (a.details->>'clear_requested_at')::timestamptz)::timestamptz AS clear_requested_at,
+       (upd.id IS NOT NULL)::boolean AS changed
+FROM alerts a LEFT JOIN upd ON upd.id = a.id
+WHERE a.id = @id::bigint;

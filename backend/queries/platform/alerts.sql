@@ -345,3 +345,22 @@ ON CONFLICT (tenant_id, dedupe_key) DO NOTHING;
 UPDATE alerts SET details = details || @patch::jsonb
 WHERE tenant_id = @tenant_id::bigint AND vehicle_id = @vehicle_id::bigint AND kind = 'sos' AND source = 'unit'
   AND details->>'cleared_at' IS NULL AND at BETWEEN @since::timestamptz AND @cleared_at::timestamptz;
+
+-- name: SOSClearsDue :many
+-- Ingest → trip follow-up (M6.1): unit SOS alerts a portal user asked to clear at the unit (clear_requested_at
+-- since @since) that ingest hasn't queued yet and the unit hasn't cleared, with the bus's installed unit — the
+-- unit's own tenant and bus (invariant 1). Every school; oldest first.
+SELECT a.tenant_id, a.id, u.id AS unit_id, (a.details->>'clear_requested_at')::timestamptz AS requested_at
+FROM alerts a
+JOIN bus_units u ON u.tenant_id = a.tenant_id AND u.vehicle_id = a.vehicle_id AND u.status = 'installed'
+WHERE a.kind = 'sos' AND a.source = 'unit' AND a.status <> 'resolved'
+  AND a.details ? 'clear_requested_at' AND NOT (a.details ? 'clear_cmd_id') AND NOT (a.details ? 'cleared_at')
+  AND (a.details->>'clear_requested_at')::timestamptz > @since::timestamptz
+ORDER BY (a.details->>'clear_requested_at')::timestamptz, a.id
+LIMIT 200
+FOR UPDATE OF a SKIP LOCKED;
+
+-- name: MarkSOSClearQueued :execrows
+-- Ingest → trip follow-up: the SOS_CLEAR command queued for the alert (once: a second round finds clear_cmd_id).
+UPDATE alerts SET details = details || jsonb_build_object('clear_cmd_id', @cmd_id::bigint)
+WHERE tenant_id = @tenant_id::bigint AND id = @id::bigint AND NOT (details ? 'clear_cmd_id');

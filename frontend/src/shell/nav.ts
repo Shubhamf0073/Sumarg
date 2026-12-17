@@ -3,8 +3,13 @@ export type NavItem = { to: string; label: string; perms?: string[] };
 
 /** School nav; screens not yet built show a placeholder. */
 export const NAV: NavItem[] = [
-  { to: "/dashboard", label: "Dashboard" },
+  { to: "/dashboard", label: "Dashboard", perms: ["live"] },
   { to: "/live", label: "Live", perms: ["live"] },
+  { to: "/alerts", label: "Alerts", perms: ["live"] },
+  { to: "/incidents", label: "Incidents", perms: ["live"] },
+  { to: "/absences", label: "Absences", perms: ["live"] },
+  { to: "/requests", label: "Requests", perms: ["live"] },
+  { to: "/announcements", label: "Announcements", perms: ["live"] },
   { to: "/trips", label: "Trips", perms: ["transport", "live"] },
   { to: "/routes", label: "Routes", perms: ["transport"] },
   { to: "/students", label: "Students" },

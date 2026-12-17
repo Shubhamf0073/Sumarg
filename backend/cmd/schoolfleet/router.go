@@ -17,13 +17,18 @@ import (
 	"github.com/Shubhamf0073/previa-school-fleet/backend/internal/parent/actions"
 	"github.com/Shubhamf0073/previa-school-fleet/backend/internal/parent/family"
 	"github.com/Shubhamf0073/previa-school-fleet/backend/internal/shared/live"
+	"github.com/Shubhamf0073/previa-school-fleet/backend/internal/tenant/absences"
 	"github.com/Shubhamf0073/previa-school-fleet/backend/internal/tenant/alerts"
+	"github.com/Shubhamf0073/previa-school-fleet/backend/internal/tenant/announcements"
 	"github.com/Shubhamf0073/previa-school-fleet/backend/internal/tenant/auth"
 	"github.com/Shubhamf0073/previa-school-fleet/backend/internal/tenant/calendar"
 	"github.com/Shubhamf0073/previa-school-fleet/backend/internal/tenant/campuses"
 	"github.com/Shubhamf0073/previa-school-fleet/backend/internal/tenant/crew"
+	"github.com/Shubhamf0073/previa-school-fleet/backend/internal/tenant/dashboard"
 	"github.com/Shubhamf0073/previa-school-fleet/backend/internal/tenant/guardians"
+	"github.com/Shubhamf0073/previa-school-fleet/backend/internal/tenant/incidents"
 	livesvc "github.com/Shubhamf0073/previa-school-fleet/backend/internal/tenant/live"
+	"github.com/Shubhamf0073/previa-school-fleet/backend/internal/tenant/requests"
 	"github.com/Shubhamf0073/previa-school-fleet/backend/internal/tenant/routes"
 	"github.com/Shubhamf0073/previa-school-fleet/backend/internal/tenant/students"
 	"github.com/Shubhamf0073/previa-school-fleet/backend/internal/tenant/trips"
@@ -55,6 +60,11 @@ func registerAPI(api huma.API) {
 	crewmarks.Register(api)
 	crewincidents.Register(api)
 	alerts.Register(api)
+	dashboard.Register(api)
+	incidents.Register(api)
+	absences.Register(api)
+	requests.Register(api)
+	announcements.Register(api)
 	adminauth.Register(api)
 	schools.Register(api)
 }
