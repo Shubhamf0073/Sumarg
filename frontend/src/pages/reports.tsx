@@ -134,7 +134,8 @@ export function AuditPage() {
         </button>
       </form>
       {list.error && <p role="alert">{list.error.message}</p>}
-      <section className="card">
+      {/* The table scrolls sideways on a phone instead of widening the page. */}
+      <section className="card" style={{ overflowX: "auto" }}>
         <table className="tbl">
           <thead>
             <tr>
