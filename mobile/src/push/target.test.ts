@@ -1,0 +1,56 @@
+import { describe, expect, it } from "@jest/globals";
+import type { Session } from "../session/principal";
+import { pushData, tapTarget } from "./target";
+
+const parent: Session = { token: "1.a", principal: "parent" };
+const driver: Session = { token: "1.b", principal: "driver" };
+
+const req = (content: unknown, trigger: unknown = null) => ({
+  content: { data: content },
+  trigger,
+});
+
+describe("pushData", () => {
+  it("reads content.data, then Android's remoteMessage.data, then the iOS payload", () => {
+    expect(pushData(req({ screen: "home" }))).toEqual({ screen: "home" });
+    expect(
+      pushData(
+        req({}, { type: "push", remoteMessage: { data: { screen: "child", student_id: "4" } } }),
+      ),
+    ).toEqual({ screen: "child", student_id: "4" });
+    expect(
+      pushData(req(null, { type: "push", payload: { aps: {}, screen: "tracking", trip_id: "9" } })),
+    ).toEqual({ aps: {}, screen: "tracking", trip_id: "9" });
+  });
+
+  it("is null without a screen or for junk", () => {
+    expect(pushData(req({ event: "boarded" }))).toBeNull();
+    expect(pushData(null)).toBeNull();
+    expect(pushData("x")).toBeNull();
+    expect(pushData({ content: { data: [1] } })).toBeNull();
+  });
+});
+
+describe("tapTarget", () => {
+  it("opens the screen a parent push names", () => {
+    expect(tapTarget(req({ screen: "child", student_id: "7", trip_id: "3" }), parent)).toEqual({
+      pathname: "/(parent)/child/[id]",
+      params: { id: "7" },
+    });
+    expect(tapTarget(req({ screen: "tracking", trip_id: "3" }), parent)).toEqual({
+      pathname: "/(parent)/tracking",
+      params: { trip_id: "3" },
+    });
+    expect(tapTarget(req({ screen: "home" }), parent)).toEqual({
+      pathname: "/(parent)/parent-home",
+    });
+  });
+
+  it("opens nothing signed out, for a driver, on the PIN screen, or for a staff alert", () => {
+    const child = req({ screen: "child", student_id: "7" });
+    expect(tapTarget(child, null)).toBeNull();
+    expect(tapTarget(child, driver)).toBeNull();
+    expect(tapTarget(child, { ...driver, mustChangePin: true })).toBeNull();
+    expect(tapTarget(req({ screen: "alert", alert_id: "2" }), parent)).toBeNull();
+  });
+});

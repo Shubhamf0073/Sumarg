@@ -483,11 +483,22 @@ and its host tests, Expo app config.
     covered by code path only); an incident photo is written to disk before the commit — a rolled-back request that is
     never retried leaves an orphan file (no row); the driver Messages and More tabs are still stubs; Biome's native
     binary is still missing in `mobile/` and `frontend/` (app lint not run)
-- [ ] M5.3 Push handling (foreground/background, deep links), secure storage, session expiry, offline banners — iOS
+- [x] M5.3 Push handling (foreground/background, deep links), secure storage, session expiry, offline banners — iOS
   registers an **FCM** token on iOS too (Firebase iOS messaging SDK via `/add-dependency`, M4.4 decision 2026-12-16;
   today it sends the APNs device token, which FCM refuses — the sender marks those invalid) and creates the Android
   channels `trip`, `alerts`, `sos` (docs/05 §6)
+  (Done: `src/push/` — foreground banner without sound, channels created at start and renamed with the language, a
+  tapped push opens the notifications list's `deepLink` screen once, for a signed-in parent only (signed out, crew or
+  the PIN screen: dropped). iOS token via `@react-native-firebase/messaging` 26.4.2, linked on iOS only (docs/02 §2;
+  human decision 2026-12-17: v26 + static frameworks, not v27). Secure storage, 401 → login and offline banners were
+  already in place (M5.1c/M5.2). Not verifiable here — see M5.4.)
 - [ ] M5.4 EAS builds, internal testing tracks, store listings + privacy policy (accounts: docs/15 §2–§4; submission in M9.5)
+  — M5.3 checks that need a real build (nothing in `make test` builds the iPhone app): `GoogleService-Info.plist` as
+  an EAS file secret (the plugins fail without it); iOS builds with Firebase 26 + static frameworks next to
+  react-native-maps' Google Maps pods; on a real iPhone and Android phone a trip push arrives in the foreground and
+  background, tapping it opens the right screen (closed app too — `pushData` reads `content.data`, Android's
+  `remoteMessage.data` or the iOS payload), the iOS token is accepted by FCM (not marked invalid), and expo-notifications
+  still gets taps with Firebase messaging installed; Android shows the `trip`/`sos` channels
 
 ### M6 — Portal (2 d, lane 2)
 - [ ] M6.1 Dashboard, live board, alerts inbox with ack/resolve, incidents, absences, requests, announcements

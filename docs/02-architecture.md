@@ -85,6 +85,13 @@ passkeys; Cargo turned out to have none, M1.4a). Firmware libraries: ArduinoJson
 MFRC522 (or Adafruit PN532), U8g2, esp32-camera. App: see `.claude/approved-deps.txt`.
 Portal: `qrcode-generator` (MIT, no dependencies) for the printable school QR at `/guardians/qr` (M2.3c), in a lazy
 chunk; it encodes `https://sumarg.previasoftwares.com/i/<school code>`, the same link as the invite SMS.
+App: `@react-native-firebase/app` + `/messaging` 26.4.2 (Apache-2.0) only for the iOS FCM token (M5.3; FCM refuses
+the APNs token `expo-notifications` gives, and FCM HTTP v1 stays the one sender path, A10 — decision 2026-12-16).
+Pinned to 26 (CocoaPods, `disableSPM`) with `expo-build-properties` `ios.useFrameworks: "static"`: v27 needs
+Firebase's SPM-only Apple SDK 13 with dynamic frameworks and is tested on Expo 58, not our 54 (human decision
+2026-12-17); move to v27 with the Expo upgrade. Messaging is linked on iOS only (`mobile/react-native.config.js`):
+Android keeps expo-notifications' own token and messaging service. Display, channels and taps stay in
+expo-notifications.
 
 ## 3. Request flows
 

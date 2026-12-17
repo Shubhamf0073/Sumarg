@@ -135,19 +135,31 @@ export function useChangePin() {
 }
 
 /**
- * Registers this install's device token (FCM on Android, APNs on iOS) for the signed-in session. Never the Expo push
- * service (docs/02 A10). Silent on refusal or failure: the app works without push, and it is retried on next sign-in.
+ * This device's FCM token. Android's device token already is one. iOS's is an APNs token, which FCM refuses: getting
+ * it registers the app with APNs, then Firebase's iOS SDK (linked on iOS only, react-native.config.js) maps it to an
+ * FCM token (M4.4 decision 2026-12-16: FCM HTTP v1 is the only sender path).
+ */
+async function fcmToken(): Promise<string | null> {
+  const device = await Notifications.getDevicePushTokenAsync();
+  if (Platform.OS !== "ios") return typeof device.data === "string" ? device.data : null;
+  const { getMessaging, getToken } = await import("@react-native-firebase/messaging");
+  return await getToken(getMessaging());
+}
+
+/**
+ * Registers this install's FCM token for the signed-in session. Never the Expo push service (docs/02 A10). Silent on
+ * refusal or failure: the app works without push, and it is retried on next sign-in.
  */
 export async function registerPushToken(): Promise<void> {
   try {
     const perm = await Notifications.requestPermissionsAsync();
     if (!perm.granted) return;
-    const token = await Notifications.getDevicePushTokenAsync();
-    if (typeof token.data !== "string") return;
+    const token = await fcmToken();
+    if (!token) return;
     await api.POST("/api/auth/push-token", {
       body: {
         platform: Platform.OS === "ios" ? "ios" : "android",
-        fcm_token: token.data,
+        fcm_token: token,
         app_version: appJson.expo.version,
       },
     });

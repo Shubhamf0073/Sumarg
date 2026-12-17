@@ -1,7 +1,10 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { Redirect, Slot, useSegments } from "expo-router";
-import { useEffect } from "react";
+import * as Notifications from "expo-notifications";
+import { Redirect, router, Slot, useSegments } from "expo-router";
+import { useEffect, useRef } from "react";
 import { initLang, useLang } from "../src/i18n";
+import { createChannels, initPushHandler } from "../src/push/setup";
+import { tapTarget } from "../src/push/target";
 import { homeGroup, LANDING } from "../src/session/principal";
 import { loadSession, useSession } from "../src/session/store";
 
@@ -10,16 +13,36 @@ const queryClient = new QueryClient({
 });
 
 initLang();
+initPushHandler();
 
 /** The session's principal decides which group a signed-in user may be in. */
 function Gate() {
   const { ready, session } = useSession();
   const group = useSegments()[0];
   const lang = useLang();
+  const wanted = homeGroup(session);
+
+  // A tapped push (app in the background, or the tap that started it) opens the screen it names, once the Gate has
+  // put the user in their group. Each tap is followed once; a tap that opens nothing is dropped.
+  const tap = Notifications.useLastNotificationResponse();
+  const followed = useRef<string | null>(null);
+  useEffect(() => {
+    if (!ready || !tap || group !== wanted) return;
+    const id = tap.notification.request.identifier;
+    if (followed.current === id) return;
+    followed.current = id;
+    Notifications.clearLastNotificationResponse();
+    const link = tapTarget(tap.notification.request, session);
+    if (link) router.push(link as Parameters<typeof router.push>[0]);
+  }, [ready, tap, group, wanted, session]);
+
+  // biome-ignore lint/correctness/useExhaustiveDependencies: re-create the channels so their names follow the language
+  useEffect(() => {
+    void createChannels();
+  }, [lang]);
 
   if (!ready) return null;
 
-  const wanted = homeGroup(session);
   if (group !== wanted) {
     return <Redirect href={LANDING[wanted]} />;
   }

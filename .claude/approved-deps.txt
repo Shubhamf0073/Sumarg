@@ -67,3 +67,7 @@ pio miguelbalboa/MFRC522
 pio olikraus/U8g2
 pio espressif/esp32-camera
 npm qrcode-generator  # school QR for /i/<code> in the portal (M2.3c), verified by Shubham, 2026-11-28
+npm @react-native-firebase/app  # iOS FCM token (M5.3; APNs tokens are refused by FCM), verified by Shubham, 2026-12-17
+npm @react-native-firebase/messaging  # iOS FCM token via getToken (M5.3), verified by Shubham, 
+  2026-12-17
+npm expo-build-properties  # static iOS frameworks the Firebase iOS SDK needs (M5.3), verified by Shubham, 2026-12-17
