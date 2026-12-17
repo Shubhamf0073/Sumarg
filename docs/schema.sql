@@ -978,6 +978,7 @@ CREATE TABLE audit_log (
     request_id     text
 );
 CREATE INDEX audit_entity ON audit_log (tenant_id, entity, entity_id, at);
+CREATE INDEX audit_tenant_id ON audit_log (tenant_id, id);   -- portal audit trail, newest first (M6.2)
 CREATE TRIGGER audit_log_append_only BEFORE UPDATE OR DELETE ON audit_log
     FOR EACH ROW EXECUTE FUNCTION forbid_update_delete();
 

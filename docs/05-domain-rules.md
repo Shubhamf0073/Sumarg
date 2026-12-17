@@ -91,6 +91,10 @@ user). The last active owner can't be demoted or deactivated (409 `last_owner`; 
 `FOR UPDATE` first, so two owners demoting each other at once can't both succeed). Users are never deleted:
 deactivation ends their sessions and spends their links in the same transaction.
 Parent access is always through `student_guardians`; any id outside the guardian's children → 404.
+Reports and audit (M6.2, human decision 2026-12-18): a campus user's reports hold their campus's rows; their audit
+trail shows only entries made by users of their campus (`audit_log` has no campus column; entries by all-campus
+staff, guardians and Previa support are seen by all-campus users only). A student's data export (a parent's rights
+request, docs/07 §3) needs `reports` and is itself audited (`student.exported`).
 
 ## 3. Attendance (boardings)
 - RFID tap → server recomputes direction from the student's last boarding on the trip before the tap: none →

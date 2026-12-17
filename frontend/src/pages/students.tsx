@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { useMe } from "../api/auth";
 import { useCampuses } from "../api/campuses";
+import { useExportStudent } from "../api/reports";
 import { useRouteStops, useRoutes } from "../api/routes";
 import {
   type Student,
@@ -30,6 +31,9 @@ export function StudentsPage() {
   const [cardOf, setCardOf] = useState<Student | null>(null);
   const perms = new Set(me.data?.permissions ?? []);
   const canEdit = can(perms, "transport") && !me.data?.read_only;
+  // A parent's request for their child's records (docs/07 §3): `reports`, audited by the API.
+  const canExport = can(perms, "reports") && !me.data?.read_only;
+  const exportData = useExportStudent();
   const campusName = new Map((campuses.data ?? []).map((c) => [c.id, c.code]));
   const routeCode = new Map((routes.data ?? []).map((r) => [r.id, r.code]));
   const rows = students.data?.pages.flatMap((p) => p.items) ?? [];
@@ -90,6 +94,7 @@ export function StudentsPage() {
         </select>
       </div>
       {students.error && <p role="alert">{students.error.message}</p>}
+      {exportData.error && <p role="alert">{exportData.error.message}</p>}
       {students.data && (
         <section className="card">
           <table className="tbl">
@@ -102,13 +107,13 @@ export function StudentsPage() {
                 <th>Morning</th>
                 <th>Afternoon</th>
                 <th>Status</th>
-                {canEdit && <th />}
+                {(canEdit || canExport) && <th />}
               </tr>
             </thead>
             <tbody>
               {rows.length === 0 && (
                 <tr>
-                  <td colSpan={canEdit ? 8 : 7} className="mut">
+                  <td colSpan={canEdit || canExport ? 8 : 7} className="mut">
                     No students{filter.q.trim() ? " match" : " yet"}.
                   </td>
                 </tr>
@@ -142,30 +147,45 @@ export function StudentsPage() {
                       </span>
                     )}
                   </td>
-                  {canEdit && (
+                  {(canEdit || canExport) && (
                     <td>
                       <div className="row" style={{ gap: 6 }}>
-                        <button
-                          className="btn btn-sm btn-outline"
-                          type="button"
-                          onClick={() => setEditing(s)}
-                        >
-                          Edit
-                        </button>
-                        <button
-                          className="btn btn-sm btn-outline"
-                          type="button"
-                          onClick={() => setGuardiansOf(s)}
-                        >
-                          Guardians
-                        </button>
-                        <button
-                          className="btn btn-sm btn-outline"
-                          type="button"
-                          onClick={() => setCardOf(s)}
-                        >
-                          Card
-                        </button>
+                        {canEdit && (
+                          <>
+                            <button
+                              className="btn btn-sm btn-outline"
+                              type="button"
+                              onClick={() => setEditing(s)}
+                            >
+                              Edit
+                            </button>
+                            <button
+                              className="btn btn-sm btn-outline"
+                              type="button"
+                              onClick={() => setGuardiansOf(s)}
+                            >
+                              Guardians
+                            </button>
+                            <button
+                              className="btn btn-sm btn-outline"
+                              type="button"
+                              onClick={() => setCardOf(s)}
+                            >
+                              Card
+                            </button>
+                          </>
+                        )}
+                        {canExport && (
+                          <button
+                            className="btn btn-sm btn-outline"
+                            type="button"
+                            title="Boardings with trip times, for a parent's request (recorded in the audit trail)"
+                            disabled={exportData.isPending}
+                            onClick={() => exportData.mutate(s.id)}
+                          >
+                            Export data
+                          </button>
+                        )}
                       </div>
                     </td>
                   )}

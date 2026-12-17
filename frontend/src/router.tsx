@@ -39,6 +39,8 @@ const BUILT = new Set([
   "/absences",
   "/requests",
   "/announcements",
+  "/reports",
+  "/audit",
 ]);
 
 /** School portal at `/`, Previa superadmin at `/admin` (lazy chunk, own shell). */
@@ -89,6 +91,21 @@ export const router = createBrowserRouter([
         lazy: async () => {
           const m = await import("./pages/live");
           return { Component: m.LivePage };
+        },
+      },
+      {
+        // Reports and the audit trail are a lazy chunk (frontend rules: reports stay out of the main chunk).
+        path: "reports",
+        lazy: async () => {
+          const m = await import("./pages/reports");
+          return { Component: m.ReportsPage };
+        },
+      },
+      {
+        path: "audit",
+        lazy: async () => {
+          const m = await import("./pages/reports");
+          return { Component: m.AuditPage };
         },
       },
       { path: "account", element: <AccountPage /> },

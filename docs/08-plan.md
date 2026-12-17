@@ -525,7 +525,7 @@ and its host tests, Expo app config.
     "New stop #id" (no stop name in its details); the gu/hi `request_update` wording wants a native speaker's check;
     staff still aren't pushed about a new parent request; dashboard/inbox don't poll (frontend rule) — Refresh
     button; incident photos aren't viewable in the portal yet
-- [ ] M6.2 Reports (CSV) and audit trail; students' data export for a parent request
+- [x] M6.2 Reports (CSV) and audit trail; students' data export for a parent request
 - [ ] M6.3 Admin: units (provision, allocate, install, command), firmware releases, subscriptions/invoices, agents/commissions **[review]**
 
 ### M7 — Firmware on the bench prototype (6 d, lane 3 from M0) **[hw]**
