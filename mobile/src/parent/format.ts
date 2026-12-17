@@ -57,7 +57,7 @@ export function tripStateKey(trip: TodayTrip): StringKey {
   return "trip.scheduled";
 }
 
-/** Error codes the parent screens show as one translated line; anything else is a network/server failure. */
+/** Error codes the app's screens (parent and crew) show as one translated line; anything else is a network/server failure. */
 const ERRORS: Record<string, StringKey> = {
   absence_cutoff: "err.absenceCutoff",
   absence_exists: "err.absenceExists",
@@ -68,6 +68,15 @@ const ERRORS: Record<string, StringKey> = {
   tenant_read_only: "err.readOnly",
   not_found: "err.notFound",
   no_trip: "live.noTrip",
+  trip_not_started: "err.tripNotStarted",
+  trip_not_today: "err.tripNotToday",
+  trip_not_scheduled: "err.tripNotScheduled",
+  inspection_required: "err.inspectionRequired",
+  inspection_failed: "err.inspectionFailed",
+  trip_running: "err.tripRunning",
+  not_on_roster: "err.notOnRoster",
+  qr_invalid: "err.qrInvalid",
+  photo_invalid: "err.photoInvalid",
 };
 
 export function errorKey(code: string | undefined): StringKey {

@@ -28,7 +28,7 @@ SELECT f.id, f.tenant_id, f.storage_key FROM files f
 JOIN jsonb_to_recordset($1::jsonb) AS r(tenant_id bigint, photo_cutoff timestamptz)
   ON r.tenant_id = f.tenant_id
 WHERE f.deleted_at IS NULL AND f.id > $2::bigint
-  AND (f.expires_at <= $3::timestamptz OR (f.kind = 'boarding_photo' AND f.created_at <= r.photo_cutoff))
+  AND (f.expires_at <= $3::timestamptz OR (f.kind IN ('boarding_photo', 'incident_photo') AND f.created_at <= r.photo_cutoff))
 ORDER BY f.id
 LIMIT $4
 `
@@ -39,8 +39,8 @@ type ExpiredFilesRow struct {
 	StorageKey string
 }
 
-// Worker → retention round: files past their expiry, and boarding photos older than their school's current
-// photo_retention_days (a school that shortens it gets the shorter one for the photos it already has); a page
+// Worker → retention round: files past their expiry, and boarding and incident photos (M5.2) older than their
+// school's current photo_retention_days (a school that shortens it gets the shorter one for the photos it already has); a page
 // after after_id, so a file that can't be removed doesn't hold back the rest.
 func (q *Queries) ExpiredFiles(ctx context.Context, schools []byte, afterID int64, now time.Time, rowLimit int32) ([]ExpiredFilesRow, error) {
 	rows, err := q.db.Query(ctx, expiredFiles,

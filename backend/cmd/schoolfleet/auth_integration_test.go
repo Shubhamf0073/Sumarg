@@ -130,7 +130,7 @@ func newAuthEnv(t *testing.T) (*authEnv, school, school) {
 	}
 	lm := live.NewMap()
 	mountAPI(r, auth.Deps{DB: db.Bind(app), Origins: []string{testOrigin}, OTP: keys, Device: device,
-		Limits: auth.NewLimits(fake)}, admin, routes.Deps{Router: router, BrowserKey: testMapsKey}, lm)
+		Limits: auth.NewLimits(fake)}, admin, routes.Deps{Router: router, BrowserKey: testMapsKey}, lm, t.TempDir())
 	env := &authEnv{h: r, clock: fake, keys: keys, plat: inPlat, router: router, live: lm, appDB: db.Bind(app)}
 	env.exec = func(t *testing.T, sql string, args ...any) {
 		t.Helper()
@@ -162,6 +162,7 @@ func testOTPKeys(t *testing.T) otp.Keys {
 type call struct {
 	method, path string
 	body         any
+	raw          string // a body sent as is (multipart); set Content-Type in headers
 	headers      map[string]string
 	cookies      []*http.Cookie
 	remote       string // the client's address; httptest's 192.0.2.1 by default
@@ -182,7 +183,7 @@ func (e *authEnv) do(t *testing.T, c call) resp {
 		b, _ := json.Marshal(c.body)
 		body = strings.NewReader(string(b))
 	} else {
-		body = strings.NewReader("")
+		body = strings.NewReader(c.raw)
 	}
 	req := httptest.NewRequest(c.method, c.path, body)
 	if c.remote != "" {

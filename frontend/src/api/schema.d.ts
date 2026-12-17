@@ -363,6 +363,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/crew/incidents": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Report an incident (driver or attendant) with up to 4 JPEG photos of at most 64 KB each. Once per Idempotency-Key (a retry → the same incident) */
+        post: operations["crew-incident"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/crew/me/pin": {
         parameters: {
             query?: never;
@@ -391,6 +408,40 @@ export interface paths {
         put?: never;
         /** SOS (driver or attendant): a critical alert for the school, pushed every minute and ringing the portal until acknowledged. Once per Idempotency-Key (a retry → the same alert) */
         post: operations["crew-sos"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/crew/today": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Today (driver or attendant): my trips dated today or still running, with stops and students per stop — one call */
+        get: operations["crew-today"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/crew/trips/{id}/boardings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Manual mark (driver or attendant) of a student on the running trip's roster, by hand or by the ID card's QR; the server decides board, alight or duplicate. Once per Idempotency-Key */
+        post: operations["crew-mark"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1482,6 +1533,27 @@ export interface components {
             /** Format: date */
             period_end: string;
         };
+        CrewIncident: {
+            /** Format: date-time */
+            at: string;
+            /** Format: int64 */
+            id: number;
+            kind: string;
+            /** Format: int64 */
+            photos: number;
+            /** @enum {string} */
+            status: "open" | "in_progress" | "resolved";
+            /** Format: int64 */
+            trip_id: number | null;
+        };
+        CrewLast: {
+            /** Format: date-time */
+            at: string;
+            /** @enum {string} */
+            kind: "board" | "alight";
+            /** @enum {string} */
+            method: "rfid" | "manual";
+        };
         CrewMember: {
             /**
              * Format: int64
@@ -1571,6 +1643,73 @@ export interface components {
              */
             id: number;
             name: string;
+        };
+        CrewRoute: {
+            code: string;
+            /** @enum {string} */
+            direction: "to_school" | "from_school";
+            /** Format: int64 */
+            id: number;
+            name: string;
+        };
+        CrewStop: {
+            /** Format: int64 */
+            id: number;
+            /** Format: double */
+            lat: number;
+            /** Format: double */
+            lon: number;
+            name: string;
+            /**
+             * Format: int32
+             * @description seconds after the route's planned start
+             */
+            planned_offset_s: number;
+            /** Format: int32 */
+            seq: number;
+            students: components["schemas"]["CrewStudent"][] | null;
+        };
+        CrewStudent: {
+            /** @description a parent said not travelling on this trip's day and direction */
+            absent: boolean;
+            class_name: string;
+            first_name: string;
+            has_photo: boolean;
+            /** Format: int64 */
+            id: number;
+            /** @description where the child is on this trip; none = not marked yet */
+            last?: components["schemas"]["CrewLast"];
+            section: string;
+            /** @description for the crew only */
+            special_needs_note?: string;
+        };
+        CrewToday: {
+            trips: components["schemas"]["CrewTrip"][] | null;
+        };
+        CrewTrip: {
+            bus: string;
+            cancel_reason?: string;
+            /** Format: date-time */
+            ended_at: string | null;
+            /** Format: int64 */
+            id: number;
+            /** @description the latest inspection passed; null = none yet */
+            inspection_ok: boolean | null;
+            inspection_overridden: boolean;
+            /** @description students on the roster with no active stop of this route */
+            off_stop: components["schemas"]["CrewStudent"][] | null;
+            /** @description HH:MM IST */
+            planned_start: string;
+            /** @enum {string} */
+            role: "driver" | "attendant";
+            route: components["schemas"]["CrewRoute"];
+            /** Format: date */
+            service_date: string;
+            /** Format: date-time */
+            started_at: string | null;
+            /** @enum {string} */
+            status: "scheduled" | "started" | "completed" | "cancelled";
+            stops: components["schemas"]["CrewStop"][] | null;
         };
         DaysInBody: {
             /** @description ISO weekdays, 1 = Monday */
@@ -1868,6 +2007,45 @@ export interface components {
             password_set: boolean;
             /** @enum {string} */
             role: "owner" | "admin";
+        };
+        MarkRequest: {
+            /**
+             * Format: double
+             * @description the phone's position, with lon: the stop
+             */
+            lat?: number;
+            /** Format: double */
+            lon?: number;
+            /** @description the ID card's QR: <school code>:<admission no>; required with reason qr */
+            qr?: string;
+            /** @enum {string} */
+            reason: "card_forgotten" | "reader_fault" | "qr";
+            /**
+             * Format: int64
+             * @description required unless reason is qr
+             */
+            student_id?: number;
+        };
+        MarkResult: {
+            /** @description the new boarding; for a duplicate, the student's latest on the trip */
+            boarding: components["schemas"]["MarkedBoarding"];
+            /** @enum {string} */
+            result: "board" | "alight" | "duplicate";
+        };
+        MarkedBoarding: {
+            /** Format: date-time */
+            at: string;
+            /** Format: int64 */
+            id: number;
+            /** @enum {string} */
+            kind: "board" | "alight";
+            /** @enum {string} */
+            method: "rfid" | "manual";
+            /**
+             * Format: int64
+             * @description null = off-stop
+             */
+            stop_id: number | null;
         };
         MeBody: {
             /** @enum {string} */
@@ -4721,6 +4899,96 @@ export interface operations {
             };
         };
     };
+    "crew-incident": {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "multipart/form-data": {
+                    description: string;
+                    /** @enum {string} */
+                    kind: "breakdown" | "accident" | "medical" | "student_issue" | "traffic" | "harassment" | "other";
+                    photos?: string[];
+                    /**
+                     * Format: int64
+                     * @description one of my trips today or still running; 0/omitted → as SOS
+                     */
+                    trip_id?: number;
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CrewIncident"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Locked */
+            423: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+        };
+    };
     "crew-me-pin": {
         parameters: {
             query?: never;
@@ -4841,6 +5109,144 @@ export interface operations {
             };
             /** @description Not Found */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Locked */
+            423: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+        };
+    };
+    "crew-today": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CrewToday"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+        };
+    };
+    "crew-mark": {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MarkRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MarkResult"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Conflict */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };

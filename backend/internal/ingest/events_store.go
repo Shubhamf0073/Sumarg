@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"os"
 	"path/filepath"
 	"strconv"
 	"time"
@@ -14,6 +13,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 
+	"github.com/Shubhamf0073/previa-school-fleet/backend/internal/shared/filestore"
 	"github.com/Shubhamf0073/previa-school-fleet/backend/internal/store/platformq"
 	"github.com/Shubhamf0073/previa-school-fleet/backend/platform/protocol"
 )
@@ -381,7 +381,7 @@ func (s DBPipeline) fileTapPhoto(ctx context.Context, q *platformq.Queries, u Un
 	if err != nil {
 		return false, 0, err
 	}
-	if err := writeFileDurably(filepath.Join(s.FilesDir, filepath.FromSlash(sk)), jpeg); err != nil {
+	if err := filestore.WriteDurably(filepath.Join(s.FilesDir, filepath.FromSlash(sk)), jpeg); err != nil {
 		return false, 0, err
 	}
 	n, err := q.AttachUnitPhoto(ctx, id, u.TenantID, key)
@@ -389,36 +389,6 @@ func (s DBPipeline) fileTapPhoto(ctx context.Context, q *platformq.Queries, u Un
 		return false, 0, err
 	}
 	return true, int(n), nil
-}
-
-// writeFileDurably writes b to path durably: a temp file in the same directory, fsync, rename.
-func writeFileDurably(path string, b []byte) error {
-	dir := filepath.Dir(path)
-	if err := os.MkdirAll(dir, 0o750); err != nil {
-		return err
-	}
-	f, err := os.CreateTemp(dir, ".photo-*")
-	if err != nil {
-		return err
-	}
-	tmp := f.Name()
-	defer os.Remove(tmp) //nolint:errcheck // gone after a successful rename
-	if _, err := f.Write(b); err != nil {
-		_ = f.Close()
-		return err
-	}
-	if err := f.Sync(); err != nil {
-		_ = f.Close()
-		return err
-	}
-	if err := f.Close(); err != nil {
-		return err
-	}
-	//nolint:gosec // G302: group-readable on purpose — host Nginx (web-server group) serves it via X-Accel
-	if err := os.Chmod(tmp, 0o640); err != nil {
-		return err
-	}
-	return os.Rename(tmp, path)
 }
 
 func (s DBPipeline) ReplayRejects(ctx context.Context, after int64, limit int) ([]ReplayRow, error) {

@@ -6,12 +6,14 @@ import (
 	"errors"
 	"log/slog"
 	"time"
+
+	"github.com/Shubhamf0073/previa-school-fleet/backend/internal/shared/locks"
 )
 
 // MinRideS is the shortest ride the server accepts (docs/05 §3): a tap within this of the student's last boarding
 // on the trip is a duplicate, not a change of direction. The config builder (M3.5) publishes the same value as
 // config.tap.minRideS.
-const MinRideS = 90
+const MinRideS = locks.MinRideS
 
 // Event is one telemetry event as StoreEvents takes it. Lat/Lon are nil when the unit had no fix.
 type Event struct {
@@ -58,7 +60,7 @@ type ReplayRow struct {
 }
 
 // tapLockKey is LockStudentTaps' key for a student (int4 space; collisions only serialise two students' taps).
-func tapLockKey(studentID int64) int32 { return int32(studentID % 2147483647) }
+func tapLockKey(studentID int64) int32 { return locks.StudentBoardings(studentID) }
 
 // photo stores a tap's JPEG before the PUBACK, so it is not lost once the unit deletes it. Anything that is not a
 // JPEG of at most 60 KB is dropped (acknowledged: it can never become valid, and it is not a tap).

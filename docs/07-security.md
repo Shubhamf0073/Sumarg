@@ -42,7 +42,7 @@ the app API · MDM-style app attestation (Play Integrity / App Attest) for drive
     uses bus data, not children's).
 - **Minimisation:** the unit holds first names only; the app shows a parent only their own children; crew see names,
   stop and special-needs notes for their own trip only.
-- **Retention:** photos 30 days, raw positions 30 days (both school-configurable within limits), boardings for the
+- **Retention:** photos 30 days (boarding and incident photos alike — human decision 2026-12-17), raw positions 30 days (both school-configurable within limits), boardings for the
   package + 1 year, left students anonymised after 1 year, login OTP challenges and code-SMS rows 24 h (docs/05 §9).
 - **Rights:** parents can ask the school for their child's records; the school exports them from the portal
   (Phase 1: CSV of boardings + trip times for that student).

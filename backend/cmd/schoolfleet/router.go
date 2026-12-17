@@ -9,7 +9,10 @@ import (
 
 	"github.com/Shubhamf0073/previa-school-fleet/backend/internal/admin/adminauth"
 	"github.com/Shubhamf0073/previa-school-fleet/backend/internal/admin/schools"
+	crewincidents "github.com/Shubhamf0073/previa-school-fleet/backend/internal/driver/incidents"
+	crewmarks "github.com/Shubhamf0073/previa-school-fleet/backend/internal/driver/marks"
 	crewsos "github.com/Shubhamf0073/previa-school-fleet/backend/internal/driver/sos"
+	crewtoday "github.com/Shubhamf0073/previa-school-fleet/backend/internal/driver/today"
 	crewtrips "github.com/Shubhamf0073/previa-school-fleet/backend/internal/driver/trips"
 	"github.com/Shubhamf0073/previa-school-fleet/backend/internal/parent/actions"
 	"github.com/Shubhamf0073/previa-school-fleet/backend/internal/parent/family"
@@ -48,6 +51,9 @@ func registerAPI(api huma.API) {
 	actions.Register(api)
 	crewtrips.Register(api)
 	crewsos.Register(api)
+	crewtoday.Register(api)
+	crewmarks.Register(api)
+	crewincidents.Register(api)
 	alerts.Register(api)
 	adminauth.Register(api)
 	schools.Register(api)
@@ -55,14 +61,14 @@ func registerAPI(api huma.API) {
 
 // mountAPI serves registerAPI's operations on r. main and the isolation walker both use it, so the walker tests
 // the real middleware. rt is the Routes API client and maps browser key (zero = not configured: stops save without a
-// path). lm is the api's live map (nil = empty: no positions).
+// path). lm is the api's live map (nil = empty: no positions). files is FILES_DIR (incident photos; "" = refused).
 //
 // Every operation runs signed in, inside one tenant transaction (db.RequestTx with the session resolver), unless
 // it is listed in gate: a new route is protected by default. /api/admin/* never gets a tenant transaction: it runs
 // behind the admin passkey session instead (adminauth.Middleware), and its services use the platform pool.
-func mountAPI(r chi.Router, d auth.Deps, a adminauth.Deps, rt routes.Deps, lm *live.Map) {
+func mountAPI(r chi.Router, d auth.Deps, a adminauth.Deps, rt routes.Deps, lm *live.Map, files string) {
 	r.Group(func(r chi.Router) {
-		r.Use(auth.Provide(d), routes.Provide(rt), livesvc.Provide(lm), gate(d, d.DB.RequestTx(d.Resolve), adminauth.Middleware(a)))
+		r.Use(auth.Provide(d), routes.Provide(rt), livesvc.Provide(lm), crewincidents.Provide(files), gate(d, d.DB.RequestTx(d.Resolve), adminauth.Middleware(a)))
 		registerAPI(httpx.NewAPI(r, apiTitle, apiVersion))
 	})
 }

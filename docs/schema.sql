@@ -720,7 +720,7 @@ CREATE TABLE boardings (                           -- attendance events: board /
     lon              double precision,
     photo_file_id    bigint,
     unit_id          bigint,
-    source_key       text    NOT NULL,              -- "<unit uid>:<seq>" or "app:<install_id>:<local id>" — idempotency
+    source_key       text    NOT NULL,              -- "<unit uid>:<seq>" or "app:<user id>:<Idempotency-Key>" — idempotency
     by_user_id       bigint,                         -- manual marks
     voided_at        timestamptz,
     void_reason      text,
@@ -869,11 +869,13 @@ CREATE TABLE incidents (                           -- reported by crew or admin 
     reported_by    bigint  NOT NULL,
     at             timestamptz NOT NULL DEFAULT now(),
     resolution     text,
+    source_key     text,                            -- driver app: "app-incident:<user id>:<Idempotency-Key>" (M5.2)
     UNIQUE (tenant_id, id),
     FOREIGN KEY (tenant_id, trip_id)     REFERENCES trips (tenant_id, id),
     FOREIGN KEY (tenant_id, vehicle_id)  REFERENCES vehicles (tenant_id, id),
     FOREIGN KEY (tenant_id, reported_by) REFERENCES users (tenant_id, id)
 );
+CREATE UNIQUE INDEX incidents_source ON incidents (tenant_id, source_key) WHERE source_key IS NOT NULL;
 
 CREATE TABLE notifications (                       -- outbox for push/SMS (worker sends; docs/05 §7)
     id               bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,

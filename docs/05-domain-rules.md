@@ -107,7 +107,10 @@ Parent access is always through `student_guardians`; any id outside the guardian
 - Each boarding stores trip, student, kind, time, nearest stop within its radius (else null = "off-stop", shown in
   amber), photo, unit, `source_key` = `<uid>:<seq>` (idempotent replays).
 - Manual mark (driver app) needs a reason (card forgotten / reader fault / QR) and is audited; QR on the ID card
-  encodes `<school code>:<admission no>` and is checked against the trip's roster.
+  encodes `<school code>:<admission no>` and is checked against the trip's roster. Human decisions 2026-12-17: the
+  driver or attendant marks only a student on the running trip's roster (absent ones too), the server decides
+  board/alight/duplicate by the tap rule above under the same per-student lock (the app sends no direction), and a
+  manual board/alight sends parents the same push as a tap.
 - Unknown card → `unknown_card` alert (normal severity) with the photo (`alerts.photo_file_id`). Every unit event
   (taps that make no boarding too) is kept in `unit_events`, once per `<uid>:<seq>`.
 - Card for a student not on this route → boarding accepted (child is on the bus), `route_mismatch` shown to the

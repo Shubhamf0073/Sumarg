@@ -205,8 +205,8 @@ and its host tests, Expo app config.
     trip started only at the unit are `no_trip` (the re-check above picks them up)
   - [x] M4.5: SOS raises the alert only; staff pushes, siren, repeat until ack; SOS_CLEAR resolves nothing yet
     (done in M4.5: SOS_CLEAR records `cleared_at`, resolves nothing — human decision 2026-12-16)
-  - [ ] M5.2: manual marks take the same per-student lock (`LockStudentTaps`, key space 1) and the same
-    board/alight/duplicate rule as taps
+  - [x] M5.2: manual marks take the same per-student lock (`LockStudentTaps`, key space 1) and the same
+    board/alight/duplicate rule as taps (done: `locks.StudentBoardings`, `locks.MinRideS`, shared with ingest)
   - [ ] M6.3: `boardings.unit_id` and `trips.unit_id` reference `bus_units (tenant_id, id)`: a unit with boardings
     or trips can't be moved to another school (FK error on the tenant change). Decide before allocation changes ship:
     drop those FKs like `unit_events.unit_id` (invariant 4 forbids a non-composite one), or keep a per-school unit
@@ -304,7 +304,7 @@ and its host tests, Expo app config.
     app); a TRIP_END is queued for a trip the unit never got TRIP_START for if it started and ended within one
     follow-up round (harmless: the unit ignores it); no host test drives the broker's `Wake` (integration and the
     simulator cover it); a re-checked tap is decided only against boardings before it (as M3.4's replay); `/crew/today`
-    (the driver's trip list) is still M5.2; startup logs a harmless `ensure position partitions` race (worker and
+    (the driver's trip list) is done in M5.2; startup logs a harmless `ensure position partitions` race (worker and
     ingest both create the day ahead — pre-existing). Review: no test races two starts on one bus (the advisory lock
     serialises them) nor replays a stale unit TRIP_START after the bus's newer trip (handled: ignored); a unit's
     own start that ends the bus's previous trip still gets that trip's TRIP_END (the unit ignores it, docs/13 §5)
@@ -463,7 +463,26 @@ and its host tests, Expo app config.
     test), the form sends `stop_id`, the note stays for a stop not listed
   - [ ] Follow-ups (M5.1c): not run on a device/emulator yet (Maps keys are EAS placeholders); gu/hi UI strings want
     a native speaker's check; Biome's native binary is still missing in `mobile/` and `frontend/` (app lint not run)
-- [ ] M5.2 Driver/attendant: today, inspection, start/end, stop list with students, manual mark + QR fallback, SOS, incidents with photos
+- [x] M5.2 Driver/attendant: today, inspection, start/end, stop list with students, manual mark + QR fallback, SOS, incidents with photos
+  (one session, human decision 2026-12-17; also: the server decides board/alight/duplicate — the app sends no `kind`;
+  marks only for the running trip's roster, absent ones too, else 422 `not_on_roster`; manual board/alight pushes
+  parents as a tap; incident photos stay ≤ 64 KB (S11, the app captures small) and expire with the school's
+  `photo_retention_days` like boarding photos (invariant 6); an incident is recorded and audited only, no alert or
+  push.) Done: `GET /crew/today` (`internal/driver/today`, three queries), `POST /crew/trips/{id}/boardings`
+  (`internal/driver/marks`, Idempotency-Key, QR `<school code>:<admission no>`, stop from the phone's position),
+  `POST /crew/incidents` (`internal/driver/incidents`, multipart, Idempotency-Key, files under FILES_DIR via
+  `internal/shared/filestore`, shared with ingest); migration 00027 `incidents.source_key`; retention purges incident
+  photos like boarding photos; two-school integration tests (`crew_app_integration_test.go`). App: `src/api/crew.ts`
+  (writes patch the today cache), `src/driver/` (logic with jest tests, SOS button with confirm, camera sheet for QR
+  and small photos, position only on a running trip), screens Home (SOS + trips), Trip (safety check, start with the
+  `trip_running` confirm, end confirm, stops with each child's state, mark sheet, QR scan), Incidents; en/gu/hi strings;
+  app.json camera/location texts. docs/04, 05 §3, 07 §3
+  - [ ] Follow-ups (M5.2): not run on a device/emulator (QR scan, the ≤ 64 KB capture loop and RN multipart upload are
+    unverified on real phones); student photo thumbnails for the crew (`has_photo` only — no crew photo endpoint yet);
+    gu/hi crew strings want a native speaker's check; no test races a manual mark against a unit tap (same lock key,
+    covered by code path only); an incident photo is written to disk before the commit — a rolled-back request that is
+    never retried leaves an orphan file (no row); the driver Messages and More tabs are still stubs; Biome's native
+    binary is still missing in `mobile/` and `frontend/` (app lint not run)
 - [ ] M5.3 Push handling (foreground/background, deep links), secure storage, session expiry, offline banners — iOS
   registers an **FCM** token on iOS too (Firebase iOS messaging SDK via `/add-dependency`, M4.4 decision 2026-12-16;
   today it sends the APNs device token, which FCM refuses — the sender marks those invalid) and creates the Android

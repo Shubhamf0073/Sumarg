@@ -788,6 +788,79 @@
         ],
         "type": "object"
       },
+      "CrewIncident": {
+        "additionalProperties": false,
+        "properties": {
+          "at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "id": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "photos": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "status": {
+            "enum": [
+              "open",
+              "in_progress",
+              "resolved"
+            ],
+            "type": "string"
+          },
+          "trip_id": {
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "at",
+          "kind",
+          "status",
+          "trip_id",
+          "photos"
+        ],
+        "type": "object"
+      },
+      "CrewLast": {
+        "additionalProperties": false,
+        "properties": {
+          "at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "board",
+              "alight"
+            ],
+            "type": "string"
+          },
+          "method": {
+            "enum": [
+              "rfid",
+              "manual"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "at",
+          "method"
+        ],
+        "type": "object"
+      },
       "CrewMember": {
         "additionalProperties": false,
         "properties": {
@@ -1003,6 +1076,246 @@
         "required": [
           "id",
           "name"
+        ],
+        "type": "object"
+      },
+      "CrewRoute": {
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "direction": {
+            "enum": [
+              "to_school",
+              "from_school"
+            ],
+            "type": "string"
+          },
+          "id": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "code",
+          "name",
+          "direction"
+        ],
+        "type": "object"
+      },
+      "CrewStop": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "lat": {
+            "format": "double",
+            "type": "number"
+          },
+          "lon": {
+            "format": "double",
+            "type": "number"
+          },
+          "name": {
+            "type": "string"
+          },
+          "planned_offset_s": {
+            "description": "seconds after the route's planned start",
+            "format": "int32",
+            "type": "integer"
+          },
+          "seq": {
+            "format": "int32",
+            "maximum": 32767,
+            "minimum": -32768,
+            "type": "integer"
+          },
+          "students": {
+            "items": {
+              "$ref": "#/components/schemas/CrewStudent"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "seq",
+          "name",
+          "lat",
+          "lon",
+          "planned_offset_s",
+          "students"
+        ],
+        "type": "object"
+      },
+      "CrewStudent": {
+        "additionalProperties": false,
+        "properties": {
+          "absent": {
+            "description": "a parent said not travelling on this trip's day and direction",
+            "type": "boolean"
+          },
+          "class_name": {
+            "type": "string"
+          },
+          "first_name": {
+            "type": "string"
+          },
+          "has_photo": {
+            "type": "boolean"
+          },
+          "id": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "last": {
+            "$ref": "#/components/schemas/CrewLast",
+            "description": "where the child is on this trip; none = not marked yet"
+          },
+          "section": {
+            "type": "string"
+          },
+          "special_needs_note": {
+            "description": "for the crew only",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "first_name",
+          "class_name",
+          "section",
+          "has_photo",
+          "absent"
+        ],
+        "type": "object"
+      },
+      "CrewToday": {
+        "additionalProperties": false,
+        "properties": {
+          "trips": {
+            "items": {
+              "$ref": "#/components/schemas/CrewTrip"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "trips"
+        ],
+        "type": "object"
+      },
+      "CrewTrip": {
+        "additionalProperties": false,
+        "properties": {
+          "bus": {
+            "type": "string"
+          },
+          "cancel_reason": {
+            "type": "string"
+          },
+          "ended_at": {
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "inspection_ok": {
+            "description": "the latest inspection passed; null = none yet",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "inspection_overridden": {
+            "type": "boolean"
+          },
+          "off_stop": {
+            "description": "students on the roster with no active stop of this route",
+            "items": {
+              "$ref": "#/components/schemas/CrewStudent"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "planned_start": {
+            "description": "HH:MM IST",
+            "type": "string"
+          },
+          "role": {
+            "enum": [
+              "driver",
+              "attendant"
+            ],
+            "type": "string"
+          },
+          "route": {
+            "$ref": "#/components/schemas/CrewRoute"
+          },
+          "service_date": {
+            "format": "date",
+            "type": "string"
+          },
+          "started_at": {
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "status": {
+            "enum": [
+              "scheduled",
+              "started",
+              "completed",
+              "cancelled"
+            ],
+            "type": "string"
+          },
+          "stops": {
+            "items": {
+              "$ref": "#/components/schemas/CrewStop"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "status",
+          "service_date",
+          "planned_start",
+          "role",
+          "route",
+          "bus",
+          "inspection_ok",
+          "inspection_overridden",
+          "started_at",
+          "ended_at",
+          "stops",
+          "off_stop"
         ],
         "type": "object"
       },
@@ -1940,6 +2253,112 @@
           "role",
           "password_set",
           "is_active"
+        ],
+        "type": "object"
+      },
+      "MarkRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "lat": {
+            "description": "the phone's position, with lon: the stop",
+            "format": "double",
+            "maximum": 90,
+            "minimum": -90,
+            "type": "number"
+          },
+          "lon": {
+            "format": "double",
+            "maximum": 180,
+            "minimum": -180,
+            "type": "number"
+          },
+          "qr": {
+            "description": "the ID card's QR: \u003cschool code\u003e:\u003cadmission no\u003e; required with reason qr",
+            "maxLength": 100,
+            "type": "string"
+          },
+          "reason": {
+            "enum": [
+              "card_forgotten",
+              "reader_fault",
+              "qr"
+            ],
+            "type": "string"
+          },
+          "student_id": {
+            "description": "required unless reason is qr",
+            "format": "int64",
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "reason"
+        ],
+        "type": "object"
+      },
+      "MarkResult": {
+        "additionalProperties": false,
+        "properties": {
+          "boarding": {
+            "$ref": "#/components/schemas/MarkedBoarding",
+            "description": "the new boarding; for a duplicate, the student's latest on the trip"
+          },
+          "result": {
+            "enum": [
+              "board",
+              "alight",
+              "duplicate"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "result",
+          "boarding"
+        ],
+        "type": "object"
+      },
+      "MarkedBoarding": {
+        "additionalProperties": false,
+        "properties": {
+          "at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "id": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "kind": {
+            "enum": [
+              "board",
+              "alight"
+            ],
+            "type": "string"
+          },
+          "method": {
+            "enum": [
+              "rfid",
+              "manual"
+            ],
+            "type": "string"
+          },
+          "stop_id": {
+            "description": "null = off-stop",
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "at",
+          "method",
+          "stop_id"
         ],
         "type": "object"
       },
@@ -7847,6 +8266,162 @@
         ]
       }
     },
+    "/api/crew/incidents": {
+      "post": {
+        "operationId": "crew-incident",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 64,
+              "minLength": 8,
+              "pattern": "^[A-Za-z0-9_-]+$",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "encoding": {
+                "description": {
+                  "contentType": "text/plain"
+                },
+                "kind": {
+                  "contentType": "text/plain"
+                },
+                "photos": {
+                  "contentType": "image/jpeg"
+                },
+                "trip_id": {
+                  "contentType": "text/plain"
+                }
+              },
+              "schema": {
+                "properties": {
+                  "description": {
+                    "maxLength": 1000,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "kind": {
+                    "enum": [
+                      "breakdown",
+                      "accident",
+                      "medical",
+                      "student_issue",
+                      "traffic",
+                      "harassment",
+                      "other"
+                    ],
+                    "type": "string"
+                  },
+                  "photos": {
+                    "items": {
+                      "contentEncoding": "binary",
+                      "contentMediaType": "application/octet-stream",
+                      "description": "0–4 JPEGs, each ≤ 64 KB",
+                      "format": "binary",
+                      "type": "string"
+                    },
+                    "type": "array"
+                  },
+                  "trip_id": {
+                    "description": "one of my trips today or still running; 0/omitted → as SOS",
+                    "format": "int64",
+                    "minimum": 0,
+                    "type": "integer"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "description"
+                ],
+                "type": "object"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CrewIncident"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "423": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Locked"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Report an incident (driver or attendant) with up to 4 JPEG photos of at most 64 KB each. Once per Idempotency-Key (a retry → the same incident)",
+        "tags": [
+          "crew"
+        ]
+      }
+    },
     "/api/crew/me/pin": {
       "post": {
         "operationId": "crew-me-pin",
@@ -8029,6 +8604,181 @@
           }
         },
         "summary": "SOS (driver or attendant): a critical alert for the school, pushed every minute and ringing the portal until acknowledged. Once per Idempotency-Key (a retry → the same alert)",
+        "tags": [
+          "crew"
+        ]
+      }
+    },
+    "/api/crew/today": {
+      "get": {
+        "operationId": "crew-today",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CrewToday"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Today (driver or attendant): my trips dated today or still running, with stops and students per stop — one call",
+        "tags": [
+          "crew"
+        ]
+      }
+    },
+    "/api/crew/trips/{id}/boardings": {
+      "post": {
+        "operationId": "crew-mark",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 64,
+              "minLength": 8,
+              "pattern": "^[A-Za-z0-9_-]+$",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MarkRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MarkResult"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "423": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Locked"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Manual mark (driver or attendant) of a student on the running trip's roster, by hand or by the ID card's QR; the server decides board, alight or duplicate. Once per Idempotency-Key",
         "tags": [
           "crew"
         ]

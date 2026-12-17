@@ -32,14 +32,14 @@ USING jsonb_to_recordset(@schools::jsonb) AS r(tenant_id bigint, cutoff timestam
 WHERE e.tenant_id = r.tenant_id AND e.at < r.cutoff AND e.at < @latest_cutoff::timestamptz;
 
 -- name: ExpiredFiles :many
--- Worker → retention round: files past their expiry, and boarding photos older than their school's current
--- photo_retention_days (a school that shortens it gets the shorter one for the photos it already has); a page
+-- Worker → retention round: files past their expiry, and boarding and incident photos (M5.2) older than their
+-- school's current photo_retention_days (a school that shortens it gets the shorter one for the photos it already has); a page
 -- after after_id, so a file that can't be removed doesn't hold back the rest.
 SELECT f.id, f.tenant_id, f.storage_key FROM files f
 JOIN jsonb_to_recordset(@schools::jsonb) AS r(tenant_id bigint, photo_cutoff timestamptz)
   ON r.tenant_id = f.tenant_id
 WHERE f.deleted_at IS NULL AND f.id > @after_id::bigint
-  AND (f.expires_at <= @now::timestamptz OR (f.kind = 'boarding_photo' AND f.created_at <= r.photo_cutoff))
+  AND (f.expires_at <= @now::timestamptz OR (f.kind IN ('boarding_photo', 'incident_photo') AND f.created_at <= r.photo_cutoff))
 ORDER BY f.id
 LIMIT @row_limit;
 

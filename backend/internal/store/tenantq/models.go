@@ -242,6 +242,7 @@ type Incident struct {
 	ReportedBy   int64
 	At           time.Time
 	Resolution   *string
+	SourceKey    *string
 }
 
 type Inspection struct {
