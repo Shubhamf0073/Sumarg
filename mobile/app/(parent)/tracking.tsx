@@ -1,7 +1,7 @@
 import { router, useLocalSearchParams } from "expo-router";
 import { useMemo } from "react";
 import { StyleSheet, Text, View } from "react-native";
-import MapView, { Marker, PROVIDER_GOOGLE, Polyline } from "react-native-maps";
+import MapView, { Marker, Polyline, PROVIDER_GOOGLE } from "react-native-maps";
 import { ApiError, useHome, useLive, useTrip } from "../../src/api/parent";
 import { t, tf } from "../../src/i18n";
 import { decodePolyline, istTime, minutesUntil } from "../../src/parent/format";
@@ -12,7 +12,10 @@ import { Button, Card, Chips, Empty, ErrorBanner, H, Line, Page, s } from "../..
 function useRunningRoutes() {
   const home = useHome();
   const routes = useMemo(() => {
-    const seen = new Map<number, { routeId: number; tripId: number | null; label: string; stopIds: number[] }>();
+    const seen = new Map<
+      number,
+      { routeId: number; tripId: number | null; label: string; stopIds: number[] }
+    >();
     for (const c of home.data?.children ?? []) {
       for (const trip of c.trips ?? []) {
         if (trip.status !== "started") continue;
@@ -47,7 +50,10 @@ export default function Tracking() {
   const live = useLive(routeId, active);
   const trip = useTrip(live.data?.trip_id ?? 0);
 
-  const line = useMemo(() => (trip.data?.polyline ? decodePolyline(trip.data.polyline) : []), [trip.data?.polyline]);
+  const line = useMemo(
+    () => (trip.data?.polyline ? decodePolyline(trip.data.polyline) : []),
+    [trip.data?.polyline],
+  );
   const myStops = (trip.data?.stops ?? []).filter((st) => wanted?.stopIds.includes(st.id));
   const pos = live.data?.position;
   const centre = pos ?? myStops[0] ?? trip.data?.stops?.[0];
@@ -91,7 +97,9 @@ export default function Tracking() {
                 longitudeDelta: 0.03,
               }}
             >
-              {line.length > 1 ? <Polyline coordinates={line} strokeColor="#1d4ed8" strokeWidth={4} /> : null}
+              {line.length > 1 ? (
+                <Polyline coordinates={line} strokeColor="#1d4ed8" strokeWidth={4} />
+              ) : null}
               {myStops.map((st) => (
                 <Marker
                   key={st.id}
@@ -116,7 +124,9 @@ export default function Tracking() {
           )}
 
           <View style={{ padding: 16, gap: 12 }}>
-            {live.isError && !noTrip ? <ErrorBanner error={live.error} cached={Boolean(live.data)} /> : null}
+            {live.isError && !noTrip ? (
+              <ErrorBanner error={live.error} cached={Boolean(live.data)} />
+            ) : null}
             {live.data ? (
               <Card>
                 <View style={s.row}>
@@ -134,12 +144,17 @@ export default function Tracking() {
                 {live.data.next_stop ? (
                   <Line tone="sub">{tf("live.nextStop", { stop: live.data.next_stop.name })}</Line>
                 ) : null}
-                {pos ? <Line tone="sub">{tf("live.updated", { time: istTime(pos.at) })}</Line> : null}
+                {pos ? (
+                  <Line tone="sub">{tf("live.updated", { time: istTime(pos.at) })}</Line>
+                ) : null}
                 <Button
                   kind="soft"
                   label="home.viewTrip"
                   onPress={() =>
-                    router.push({ pathname: "/(parent)/trip/[id]", params: { id: String(live.data?.trip_id) } })
+                    router.push({
+                      pathname: "/(parent)/trip/[id]",
+                      params: { id: String(live.data?.trip_id) },
+                    })
                   }
                 />
               </Card>

@@ -20,8 +20,9 @@ export default function TripScreen() {
               {trip.route.code} {trip.route.name}
             </H>
             <Line tone="sub">
-              {trip.service_date} · {t(trip.route.direction === "to_school" ? "dir.to_school" : "dir.from_school")}{" "}
-              · {trip.bus.label} {trip.bus.reg_no}
+              {trip.service_date} ·{" "}
+              {t(trip.route.direction === "to_school" ? "dir.to_school" : "dir.from_school")} ·{" "}
+              {trip.bus.label} {trip.bus.reg_no}
             </Line>
             <Line>
               {t(`tripStatus.${trip.status}`)}
@@ -33,14 +34,21 @@ export default function TripScreen() {
           <Section title="tripView.stops" />
           {(trip.stops ?? []).map((st) => {
             const events = (trip.children ?? []).flatMap((c) =>
-              (c.events ?? []).filter((e) => e.stop_id === st.id).map((e) => ({ ...e, child: c.name })),
+              (c.events ?? [])
+                .filter((e) => e.stop_id === st.id)
+                .map((e) => ({ ...e, child: c.name })),
             );
             const mine = (trip.children ?? []).some((c) => c.stop_id === st.id);
             const actual = st.arrived_at ?? st.departed_at;
             return (
               <Card key={st.id}>
                 <View style={s.row}>
-                  <Text style={[s.grow, { fontSize: 15, color: "#0f172a", fontWeight: mine ? "700" : "400" }]}>
+                  <Text
+                    style={[
+                      s.grow,
+                      { fontSize: 15, color: "#0f172a", fontWeight: mine ? "700" : "400" },
+                    ]}
+                  >
                     {st.seq}. {st.name}
                   </Text>
                   <Text style={{ color: "#475569" }}>{istTime(st.planned_at)}</Text>
@@ -55,7 +63,8 @@ export default function TripScreen() {
                 {events.map((e) => (
                   <View key={e.boarding_id}>
                     <Line tone={e.kind === "board" ? "green" : "blue"}>
-                      {e.child} · {t(e.kind === "board" ? "event.board" : "event.alight")} {istTime(e.at)}
+                      {e.child} · {t(e.kind === "board" ? "event.board" : "event.alight")}{" "}
+                      {istTime(e.at)}
                       {e.method === "manual" ? ` · ${t("event.manual")}` : ""}
                     </Line>
                     {e.has_photo ? <PhotoLink boardingId={e.boarding_id} /> : null}
@@ -74,7 +83,8 @@ export default function TripScreen() {
                   .map((e) => (
                     <Card key={e.boarding_id}>
                       <Line tone={e.kind === "board" ? "green" : "blue"}>
-                        {c.name} · {t(e.kind === "board" ? "event.board" : "event.alight")} {istTime(e.at)}
+                        {c.name} · {t(e.kind === "board" ? "event.board" : "event.alight")}{" "}
+                        {istTime(e.at)}
                       </Line>
                       {e.has_photo ? <PhotoLink boardingId={e.boarding_id} /> : null}
                     </Card>

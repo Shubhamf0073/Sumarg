@@ -79,8 +79,15 @@ describe("actions", () => {
   it("lets the driver inspect and start a checked trip, the attendant only mark", () => {
     expect(actions(trip(1))).toEqual({ inspect: true, start: false, end: false, mark: false });
     expect(actions(trip(1, { inspection_ok: true })).start).toBe(true);
-    expect(actions(trip(1, { inspection_ok: false, inspection_overridden: true })).start).toBe(true);
-    expect(actions(trip(1, { status: "started" }))).toEqual({ inspect: false, start: false, end: true, mark: true });
+    expect(actions(trip(1, { inspection_ok: false, inspection_overridden: true })).start).toBe(
+      true,
+    );
+    expect(actions(trip(1, { status: "started" }))).toEqual({
+      inspect: false,
+      start: false,
+      end: true,
+      mark: true,
+    });
     expect(actions(trip(1, { status: "started", role: "attendant" }))).toEqual({
       inspect: false,
       start: false,

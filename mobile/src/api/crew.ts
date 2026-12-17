@@ -41,7 +41,11 @@ export function useToday() {
 }
 
 /** Patches one trip of the cached today list. */
-function patchTrip(qc: ReturnType<typeof useQueryClient>, id: number, f: (t: CrewTrip) => CrewTrip) {
+function patchTrip(
+  qc: ReturnType<typeof useQueryClient>,
+  id: number,
+  f: (t: CrewTrip) => CrewTrip,
+) {
   qc.setQueryData<Today>(crewKeys.today, (d) =>
     d ? { ...d, trips: (d.trips ?? []).map((t) => (t.id === id ? f(t) : t)) } : d,
   );
@@ -89,7 +93,8 @@ export function useStartTrip(tripId: number) {
 export function useEndTrip(tripId: number) {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: () => call(api.POST("/api/crew/trips/{id}/end", { params: { path: { id: tripId } } })),
+    mutationFn: () =>
+      call(api.POST("/api/crew/trips/{id}/end", { params: { path: { id: tripId } } })),
     onSuccess: (s) => patchTrip(qc, tripId, (t) => applyState(t, s)),
   });
 }

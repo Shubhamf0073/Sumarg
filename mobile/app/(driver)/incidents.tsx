@@ -8,7 +8,15 @@ import { t, tf } from "../../src/i18n";
 import { errorKey } from "../../src/parent/format";
 import { Button, Card, Chips, H, Line, s } from "../../src/ui/kit";
 
-const KINDS = ["breakdown", "accident", "medical", "student_issue", "traffic", "harassment", "other"] as const;
+const KINDS = [
+  "breakdown",
+  "accident",
+  "medical",
+  "student_issue",
+  "traffic",
+  "harassment",
+  "other",
+] as const;
 type Kind = (typeof KINDS)[number];
 const MAX = 4;
 
@@ -53,14 +61,19 @@ export default function Incidents() {
       draft: {
         kind,
         description: text.trim(),
-        tripId: trip && (trip.status === "started" || trip.status === "scheduled") ? trip.id : undefined,
+        tripId:
+          trip && (trip.status === "started" || trip.status === "scheduled") ? trip.id : undefined,
         photos,
       },
     });
   };
 
   return (
-    <ScrollView style={s.page} contentContainerStyle={s.pageBody} keyboardShouldPersistTaps="handled">
+    <ScrollView
+      style={s.page}
+      contentContainerStyle={s.pageBody}
+      keyboardShouldPersistTaps="handled"
+    >
       <Card>
         <H>{t("incident.title")}</H>
         {trip ? (
@@ -69,7 +82,11 @@ export default function Incidents() {
           </Line>
         ) : null}
         <Text style={s.label}>{t("incident.kind")}</Text>
-        <Chips options={KINDS.map((k) => ({ value: k, label: t(`incident.kind.${k}`) }))} value={kind} onChange={setKind} />
+        <Chips
+          options={KINDS.map((k) => ({ value: k, label: t(`incident.kind.${k}`) }))}
+          value={kind}
+          onChange={setKind}
+        />
         <Text style={s.label}>{t("incident.description")}</Text>
         <TextInput
           style={[s.input, st.text]}
@@ -94,9 +111,16 @@ export default function Incidents() {
             </Pressable>
           ))}
         </View>
-        {photos.length < MAX ? <Button kind="soft" label="incident.addPhoto" onPress={() => setCamera(true)} /> : null}
+        {photos.length < MAX ? (
+          <Button kind="soft" label="incident.addPhoto" onPress={() => setCamera(true)} />
+        ) : null}
         {report.isError ? <Text style={s.error}>{t(errorKey(code))}</Text> : null}
-        <Button label="incident.submit" busy={report.isPending} disabled={!kind || !text.trim()} onPress={submit} />
+        <Button
+          label="incident.submit"
+          busy={report.isPending}
+          disabled={!kind || !text.trim()}
+          onPress={submit}
+        />
       </Card>
       <CameraSheet
         mode="photo"

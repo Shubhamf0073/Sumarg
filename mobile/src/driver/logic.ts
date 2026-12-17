@@ -45,7 +45,12 @@ export function tally(t: CrewTrip): { on: number; off: number; waiting: number; 
 }
 
 /** What the driver may do now on the trip (attendants mark and press SOS only; the server enforces it too). */
-export function actions(t: CrewTrip): { inspect: boolean; start: boolean; end: boolean; mark: boolean } {
+export function actions(t: CrewTrip): {
+  inspect: boolean;
+  start: boolean;
+  end: boolean;
+  mark: boolean;
+} {
   const driver = t.role === "driver";
   const scheduled = t.status === "scheduled";
   return {

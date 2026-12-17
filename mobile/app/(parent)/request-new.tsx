@@ -1,7 +1,13 @@
 import { router } from "expo-router";
 import { useState } from "react";
 import { ActivityIndicator, ScrollView, Text, TextInput, View } from "react-native";
-import { ApiError, type RequestFields, useChildStops, useHome, useSendRequest } from "../../src/api/parent";
+import {
+  ApiError,
+  type RequestFields,
+  useChildStops,
+  useHome,
+  useSendRequest,
+} from "../../src/api/parent";
 import { t } from "../../src/i18n";
 import { errorKey } from "../../src/parent/format";
 import { requestDetails } from "../../src/parent/request";
@@ -10,7 +16,14 @@ import { Button, Card, Chips, s } from "../../src/ui/kit";
 type Kind = RequestFields["kind"];
 type Relation = NonNullable<RequestFields["details"]["relation"]>;
 const KINDS: readonly Kind[] = ["stop_change", "pickup_person", "contact", "other"];
-const RELATIONS: readonly Relation[] = ["mother", "father", "guardian", "grandparent", "sibling", "other"];
+const RELATIONS: readonly Relation[] = [
+  "mother",
+  "father",
+  "guardian",
+  "grandparent",
+  "sibling",
+  "other",
+];
 
 /** New request to the school: one open per child per kind (the server says if one is already open). */
 export default function RequestNew() {
@@ -39,7 +52,11 @@ export default function RequestNew() {
   };
 
   return (
-    <ScrollView style={s.page} contentContainerStyle={s.pageBody} keyboardShouldPersistTaps="handled">
+    <ScrollView
+      style={s.page}
+      contentContainerStyle={s.pageBody}
+      keyboardShouldPersistTaps="handled"
+    >
       <Card>
         {children.length > 1 ? (
           <>
@@ -55,13 +72,20 @@ export default function RequestNew() {
           </>
         ) : null}
         <Text style={s.label}>{t("requests.kind")}</Text>
-        <Chips options={KINDS.map((k) => ({ value: k, label: t(`reqKind.${k}`) }))} value={kind} onChange={setKind} />
+        <Chips
+          options={KINDS.map((k) => ({ value: k, label: t(`reqKind.${k}`) }))}
+          value={kind}
+          onChange={setKind}
+        />
 
         {kind === "stop_change" ? (
           <>
             <Text style={s.label}>{t("absence.which")}</Text>
             <Chips
-              options={(["to_school", "from_school"] as const).map((d) => ({ value: d, label: t(`dir.${d}`) }))}
+              options={(["to_school", "from_school"] as const).map((d) => ({
+                value: d,
+                label: t(`dir.${d}`),
+              }))}
               value={direction}
               onChange={(d) => {
                 setDirection(d);
@@ -71,7 +95,9 @@ export default function RequestNew() {
             <Text style={s.label}>{t("requests.stop")}</Text>
             {stops.isPending ? <ActivityIndicator /> : null}
             {stops.isError ? <Text style={s.error}>{t("auth.err.network")}</Text> : null}
-            {stops.data && routes.length === 0 ? <Text style={{ color: "#475569" }}>{t("requests.noStops")}</Text> : null}
+            {stops.data && routes.length === 0 ? (
+              <Text style={{ color: "#475569" }}>{t("requests.noStops")}</Text>
+            ) : null}
             {routes.map((r) => (
               <View key={r.route.id} style={{ gap: 6 }}>
                 <Text style={{ color: "#475569", fontSize: 13 }}>
@@ -113,7 +139,15 @@ export default function RequestNew() {
           </>
         ) : null}
 
-        <Text style={s.label}>{t(kind === "stop_change" ? (stopId === null ? "requests.stopNote" : "requests.noteOptional") : "requests.note")}</Text>
+        <Text style={s.label}>
+          {t(
+            kind === "stop_change"
+              ? stopId === null
+                ? "requests.stopNote"
+                : "requests.noteOptional"
+              : "requests.note",
+          )}
+        </Text>
         <TextInput
           style={[s.input, { minHeight: 90, textAlignVertical: "top" }]}
           value={note}
@@ -122,7 +156,12 @@ export default function RequestNew() {
           multiline
         />
         {send.isError ? <Text style={s.error}>{t(errorKey(code))}</Text> : null}
-        <Button label="requests.send" busy={send.isPending} disabled={!child || !details} onPress={submit} />
+        <Button
+          label="requests.send"
+          busy={send.isPending}
+          disabled={!child || !details}
+          onPress={submit}
+        />
       </Card>
     </ScrollView>
   );

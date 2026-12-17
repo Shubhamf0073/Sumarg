@@ -81,7 +81,8 @@ export function useChild(id: number) {
 export function useChildStops(id: number | null, enabled: boolean) {
   return useQuery({
     queryKey: keys.childStops(id ?? 0),
-    queryFn: () => call(api.GET("/api/parent/children/{id}/stops", { params: { path: { id: id ?? 0 } } })),
+    queryFn: () =>
+      call(api.GET("/api/parent/children/{id}/stops", { params: { path: { id: id ?? 0 } } })),
     enabled: enabled && id !== null && id > 0,
     staleTime: 5 * 60_000,
   });
@@ -100,7 +101,9 @@ export function useLive(routeId: number | null, active: boolean) {
   return useQuery({
     queryKey: keys.live(routeId ?? 0),
     queryFn: () =>
-      call(api.GET("/api/parent/live/{route_id}", { params: { path: { route_id: routeId ?? 0 } } })),
+      call(
+        api.GET("/api/parent/live/{route_id}", { params: { path: { route_id: routeId ?? 0 } } }),
+      ),
     enabled: routeId !== null && active,
     refetchInterval: active ? 10_000 : false,
     staleTime: 0,
@@ -139,7 +142,9 @@ export function useMarkAbsent() {
         c
           ? {
               ...c,
-              absences: [...(c.absences ?? []), a].sort((x, y) => x.on_date.localeCompare(y.on_date)),
+              absences: [...(c.absences ?? []), a].sort((x, y) =>
+                x.on_date.localeCompare(y.on_date),
+              ),
             }
           : c,
       );

@@ -30,7 +30,9 @@ export default function Notifications() {
         return (
           <Card
             key={n.id}
-            onPress={link ? () => router.push(link as Parameters<typeof router.push>[0]) : undefined}
+            onPress={
+              link ? () => router.push(link as Parameters<typeof router.push>[0]) : undefined
+            }
           >
             {body}
           </Card>

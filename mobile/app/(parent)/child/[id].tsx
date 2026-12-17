@@ -28,7 +28,8 @@ export default function ChildScreen() {
           {(c.routes ?? []).map((r) => (
             <Card key={r.direction}>
               <Line>
-                {t(r.direction === "to_school" ? "dir.to_school" : "dir.from_school")} · {r.route.code} {r.route.name}
+                {t(r.direction === "to_school" ? "dir.to_school" : "dir.from_school")} ·{" "}
+                {r.route.code} {r.route.name}
               </Line>
               {r.stop ? (
                 <Line tone="sub">
@@ -63,7 +64,9 @@ export default function ChildScreen() {
           ))}
           <Button
             label="home.markAbsent"
-            onPress={() => router.push({ pathname: "/(parent)/absence", params: { student_id: String(c.id) } })}
+            onPress={() =>
+              router.push({ pathname: "/(parent)/absence", params: { student_id: String(c.id) } })
+            }
           />
 
           {(c.guardians ?? []).length ? <Section title="child.guardians" /> : null}
@@ -81,7 +84,9 @@ export default function ChildScreen() {
           {(c.boardings ?? []).map((b) => (
             <Card
               key={b.id}
-              onPress={() => router.push({ pathname: "/(parent)/trip/[id]", params: { id: String(b.trip_id) } })}
+              onPress={() =>
+                router.push({ pathname: "/(parent)/trip/[id]", params: { id: String(b.trip_id) } })
+              }
             >
               <View style={s.row}>
                 <Line tone={b.kind === "board" ? "green" : "blue"}>

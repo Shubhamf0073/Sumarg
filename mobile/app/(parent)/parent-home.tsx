@@ -24,8 +24,8 @@ function TripRow({ trip }: { trip: TodayTrip }) {
   return (
     <View style={{ gap: 4, paddingTop: 8, borderTopWidth: 1, borderTopColor: "#e2e8f0" }}>
       <Text style={{ fontSize: 13, color: "#475569" }}>
-        {t(trip.direction === "to_school" ? "dir.to_school" : "dir.from_school")} · {trip.route.code} ·{" "}
-        {trip.planned_start}
+        {t(trip.direction === "to_school" ? "dir.to_school" : "dir.from_school")} ·{" "}
+        {trip.route.code} · {trip.planned_start}
         {trip.stop ? ` · ${trip.stop.name}` : ""}
       </Text>
       <Line tone={key in TONE ? TONE[key as keyof typeof TONE] : undefined}>{t(key)}</Line>
@@ -33,13 +33,20 @@ function TripRow({ trip }: { trip: TodayTrip }) {
       {live ? (
         <Button
           label="home.trackBus"
-          onPress={() => router.push({ pathname: "/(parent)/tracking", params: { route_id: String(trip.route.id) } })}
+          onPress={() =>
+            router.push({
+              pathname: "/(parent)/tracking",
+              params: { route_id: String(trip.route.id) },
+            })
+          }
         />
       ) : trip.trip_id && trip.status !== "scheduled" ? (
         <Button
           kind="soft"
           label="home.viewTrip"
-          onPress={() => router.push({ pathname: "/(parent)/trip/[id]", params: { id: String(trip.trip_id) } })}
+          onPress={() =>
+            router.push({ pathname: "/(parent)/trip/[id]", params: { id: String(trip.trip_id) } })
+          }
         />
       ) : null}
     </View>
@@ -86,7 +93,9 @@ export default function ParentHome() {
           <Button
             kind="soft"
             label="home.markAbsent"
-            onPress={() => router.push({ pathname: "/(parent)/absence", params: { student_id: String(c.id) } })}
+            onPress={() =>
+              router.push({ pathname: "/(parent)/absence", params: { student_id: String(c.id) } })
+            }
           />
         </Card>
       ))}

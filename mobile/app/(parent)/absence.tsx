@@ -1,7 +1,7 @@
 import { router, useLocalSearchParams } from "expo-router";
 import { useState } from "react";
 import { ScrollView, Text, TextInput } from "react-native";
-import { ApiError, type AbsenceFields, useHome, useMarkAbsent } from "../../src/api/parent";
+import { type AbsenceFields, ApiError, useHome, useMarkAbsent } from "../../src/api/parent";
 import { t } from "../../src/i18n";
 import { absenceDates, errorKey } from "../../src/parent/format";
 import { Button, Card, Chips, Line, s } from "../../src/ui/kit";
@@ -29,18 +29,30 @@ export default function Absence() {
   const submit = () => {
     if (!chosen || !studentId) return;
     mark.mutate(
-      { student_id: studentId, date: chosen, direction, ...(reason.trim() ? { reason: reason.trim() } : {}) },
+      {
+        student_id: studentId,
+        date: chosen,
+        direction,
+        ...(reason.trim() ? { reason: reason.trim() } : {}),
+      },
       { onSuccess: () => router.back() },
     );
   };
 
   return (
-    <ScrollView style={s.page} contentContainerStyle={s.pageBody} keyboardShouldPersistTaps="handled">
+    <ScrollView
+      style={s.page}
+      contentContainerStyle={s.pageBody}
+      keyboardShouldPersistTaps="handled"
+    >
       <Card>
         {child ? <Line>{child.name}</Line> : null}
         <Text style={s.label}>{t("absence.date")}</Text>
         <Chips
-          options={shown.map((d, i) => ({ value: d, label: i === 0 ? t("absence.today") : d.slice(5) }))}
+          options={shown.map((d, i) => ({
+            value: d,
+            label: i === 0 ? t("absence.today") : d.slice(5),
+          }))}
           value={chosen}
           onChange={setDate}
         />
@@ -49,7 +61,10 @@ export default function Absence() {
         ) : null}
         <Text style={s.label}>{t("absence.which")}</Text>
         <Chips
-          options={(["both", "to_school", "from_school"] as const).map((d) => ({ value: d, label: t(`dir.${d}`) }))}
+          options={(["both", "to_school", "from_school"] as const).map((d) => ({
+            value: d,
+            label: t(`dir.${d}`),
+          }))}
           value={direction}
           onChange={setDirection}
         />
@@ -64,7 +79,12 @@ export default function Absence() {
           placeholderTextColor="#94a3b8"
         />
         {mark.isError ? <Text style={s.error}>{t(errorKey(code))}</Text> : null}
-        <Button label="absence.submit" busy={mark.isPending} disabled={!chosen || !studentId} onPress={submit} />
+        <Button
+          label="absence.submit"
+          busy={mark.isPending}
+          disabled={!chosen || !studentId}
+          onPress={submit}
+        />
       </Card>
     </ScrollView>
   );

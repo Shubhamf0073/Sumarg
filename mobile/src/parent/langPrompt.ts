@@ -9,7 +9,11 @@ const KEY = "sumarg.langAsked";
  * The language to offer once on this install (human decision 2026-12-17): the phone is in Gujarati or Hindi and the
  * saved language (the school's import, default English) differs. A phone in English never overrides a saved gu/hi.
  */
-export function langSuggestion(saved: Lang, device: string | null | undefined, asked: boolean): Lang | null {
+export function langSuggestion(
+  saved: Lang,
+  device: string | null | undefined,
+  asked: boolean,
+): Lang | null {
   if (asked) return null;
   const phone = pickLang(device);
   return phone !== "en" && phone !== saved ? phone : null;
@@ -27,6 +31,7 @@ export function useLangSuggestion(saved: Lang | undefined) {
     setAsked(true);
     void SecureStore.setItemAsync(KEY, "1").catch(() => undefined);
   }, []);
-  const offer = saved && asked === false ? langSuggestion(saved, getLocales()[0]?.languageCode, false) : null;
+  const offer =
+    saved && asked === false ? langSuggestion(saved, getLocales()[0]?.languageCode, false) : null;
   return { offer, done };
 }

@@ -49,7 +49,8 @@ function TripBody({ trip }: { trip: CrewTrip }) {
           {trip.route.code} · {trip.route.name}
         </H>
         <Line tone="sub">
-          {trip.bus} · {t(`dir.${trip.route.direction}`)} · {tf("crew.starts", { time: trip.planned_start })}
+          {trip.bus} · {t(`dir.${trip.route.direction}`)} ·{" "}
+          {tf("crew.starts", { time: trip.planned_start })}
         </Line>
         <Line tone={trip.status === "started" ? "green" : "sub"}>
           {t(`crew.status.${trip.status}`)} · {t(`crew.role.${trip.role}`)}
@@ -90,11 +91,19 @@ function InspectionCard({ trip }: { trip: CrewTrip }) {
   return (
     <Card>
       <H>{t("crew.inspection")}</H>
-      {state ? <Line tone={trip.inspection_ok === false && !trip.inspection_overridden ? "red" : "green"}>{t(state)}</Line> : null}
+      {state ? (
+        <Line tone={trip.inspection_ok === false && !trip.inspection_overridden ? "red" : "green"}>
+          {t(state)}
+        </Line>
+      ) : null}
       {CHECKS.map((c) => (
         <View key={c}>
           <Text style={s.label}>{t(`crew.inspect.${c}`)}</Text>
-          <Chips options={options} value={items[c]} onChange={(v) => setItems((x) => ({ ...x, [c]: v }))} />
+          <Chips
+            options={options}
+            value={items[c]}
+            onChange={(v) => setItems((x) => ({ ...x, [c]: v }))}
+          />
         </View>
       ))}
       <Text style={s.label}>{t("crew.inspect.notes")}</Text>
@@ -104,7 +113,9 @@ function InspectionCard({ trip }: { trip: CrewTrip }) {
         label="crew.inspect.submit"
         kind={trip.inspection_ok === null ? "primary" : "soft"}
         busy={save.isPending}
-        onPress={() => save.mutate({ items, ...(notes.trim() ? { notes: notes.trim() } : {}) } as Inspection)}
+        onPress={() =>
+          save.mutate({ items, ...(notes.trim() ? { notes: notes.trim() } : {}) } as Inspection)
+        }
       />
     </Card>
   );
@@ -118,13 +129,23 @@ function StartCard({ trip, enabled }: { trip: CrewTrip; enabled: boolean }) {
       {busy ? (
         <>
           <Line>{t("crew.runningOther")}</Line>
-          <Button kind="danger" label="crew.endAndStart" busy={start.isPending} onPress={() => start.mutate(true)} />
+          <Button
+            kind="danger"
+            label="crew.endAndStart"
+            busy={start.isPending}
+            onPress={() => start.mutate(true)}
+          />
           <Button kind="soft" label="crew.cancel" onPress={() => start.reset()} />
         </>
       ) : (
         <>
           {start.isError ? <Text style={s.error}>{t(errorKey(codeOf(start.error)))}</Text> : null}
-          <Button label="crew.start" disabled={!enabled} busy={start.isPending} onPress={() => start.mutate(false)} />
+          <Button
+            label="crew.start"
+            disabled={!enabled}
+            busy={start.isPending}
+            onPress={() => start.mutate(false)}
+          />
         </>
       )}
     </Card>
@@ -140,7 +161,12 @@ function EndCard({ trip }: { trip: CrewTrip }) {
       {confirm ? (
         <>
           <Line>{t("crew.endConfirm")}</Line>
-          <Button kind="danger" label="crew.endYes" busy={end.isPending} onPress={() => end.mutate()} />
+          <Button
+            kind="danger"
+            label="crew.endYes"
+            busy={end.isPending}
+            onPress={() => end.mutate()}
+          />
           <Button kind="soft" label="crew.cancel" onPress={() => setConfirm(false)} />
         </>
       ) : (
@@ -181,10 +207,17 @@ function Marking({ trip }: { trip: CrewTrip }) {
         <Line tone="sub">{t("crew.markHint")}</Line>
         <Button label="crew.scanQR" kind="soft" onPress={() => setScan(true)} />
         {mark.isSuccess && !who ? <Line tone="green">{t(RESULT[mark.data.result])}</Line> : null}
-        {mark.isError && !who ? <Text style={s.error}>{t(errorKey(codeOf(mark.error)))}</Text> : null}
+        {mark.isError && !who ? (
+          <Text style={s.error}>{t(errorKey(codeOf(mark.error)))}</Text>
+        ) : null}
         {mark.isError && !who && qr ? (
           // Retry the same scan with the same key: the server records it once.
-          <Button kind="soft" label="crew.mark" busy={mark.isPending} onPress={() => void send(qr.key, { reason: "qr", qr: qr.data })} />
+          <Button
+            kind="soft"
+            label="crew.mark"
+            busy={mark.isPending}
+            onPress={() => void send(qr.key, { reason: "qr", qr: qr.data })}
+          />
         ) : null}
       </Card>
       <Stops
@@ -195,7 +228,12 @@ function Marking({ trip }: { trip: CrewTrip }) {
         }}
       />
       <CameraSheet mode="qr" visible={scan} onClose={() => setScan(false)} onQR={onQR} />
-      <Modal visible={who !== null} transparent animationType="fade" onRequestClose={() => setWho(null)}>
+      <Modal
+        visible={who !== null}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setWho(null)}
+      >
         <View style={st.shade}>
           <View style={[s.card, st.sheet]}>
             <H>{who ? tf("crew.markTitle", { name: who.student.first_name }) : ""}</H>
@@ -213,10 +251,18 @@ function Marking({ trip }: { trip: CrewTrip }) {
               label="crew.mark"
               busy={mark.isPending}
               onPress={() =>
-                who && void send(who.key, { reason, student_id: who.student.id }, who.student.id, () => setWho(null))
+                who &&
+                void send(who.key, { reason, student_id: who.student.id }, who.student.id, () =>
+                  setWho(null),
+                )
               }
             />
-            <Button kind="soft" label="crew.cancel" disabled={mark.isPending} onPress={() => setWho(null)} />
+            <Button
+              kind="soft"
+              label="crew.cancel"
+              disabled={mark.isPending}
+              onPress={() => setWho(null)}
+            />
           </View>
         </View>
       </Modal>
@@ -224,7 +270,12 @@ function Marking({ trip }: { trip: CrewTrip }) {
   );
 }
 
-const PLACE_TONE: Record<Place, string> = { on: C.green, off: C.blue, absent: C.amber, waiting: C.sub };
+const PLACE_TONE: Record<Place, string> = {
+  on: C.green,
+  off: C.blue,
+  absent: C.amber,
+  waiting: C.sub,
+};
 
 function Stops({ trip, onPick }: { trip: CrewTrip; onPick?: (s: CrewStudent) => void }) {
   return (
@@ -256,7 +307,13 @@ function Stops({ trip, onPick }: { trip: CrewTrip; onPick?: (s: CrewStudent) => 
   );
 }
 
-function StudentRow({ student, onPick }: { student: CrewStudent; onPick?: (s: CrewStudent) => void }) {
+function StudentRow({
+  student,
+  onPick,
+}: {
+  student: CrewStudent;
+  onPick?: (s: CrewStudent) => void;
+}) {
   const place = placeOf(student);
   const body = (
     <View style={st.kid}>
@@ -272,7 +329,11 @@ function StudentRow({ student, onPick }: { student: CrewStudent; onPick?: (s: Cr
   );
   if (!onPick) return body;
   return (
-    <Pressable accessibilityRole="button" onPress={() => onPick(student)} style={({ pressed }) => pressed && s.pressed}>
+    <Pressable
+      accessibilityRole="button"
+      onPress={() => onPick(student)}
+      style={({ pressed }) => pressed && s.pressed}
+    >
       {body}
     </Pressable>
   );

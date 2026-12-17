@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Modal, Pressable, StyleSheet, Text, View } from "react-native";
-import { ApiError } from "../api/parent";
 import { useSOS } from "../api/crew";
+import { ApiError } from "../api/parent";
 import { t, tf } from "../i18n";
 import { errorKey, istTime } from "../parent/format";
 import { Button, C, s } from "../ui/kit";
@@ -43,13 +43,28 @@ export function SosButton({ tripId }: { tripId?: number }) {
       <Text style={st.hint}>
         {sos.isSuccess ? tf("sos.sent", { time: istTime(sos.data.at) }) : t("sos.hint")}
       </Text>
-      <Modal visible={key !== null} transparent animationType="fade" onRequestClose={() => setKey(null)}>
+      <Modal
+        visible={key !== null}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setKey(null)}
+      >
         <View style={st.shade}>
           <View style={[s.card, st.sheet]}>
             <Text style={s.h}>{t("sos.confirm")}</Text>
             {sos.isError ? <Text style={s.error}>{t(errorKey(code))}</Text> : null}
-            <Button kind="danger" label="sos.send" busy={sos.isPending} onPress={() => void send()} />
-            <Button kind="soft" label="crew.cancel" disabled={sos.isPending} onPress={() => setKey(null)} />
+            <Button
+              kind="danger"
+              label="sos.send"
+              busy={sos.isPending}
+              onPress={() => void send()}
+            />
+            <Button
+              kind="soft"
+              label="crew.cancel"
+              disabled={sos.isPending}
+              onPress={() => setKey(null)}
+            />
           </View>
         </View>
       </Modal>

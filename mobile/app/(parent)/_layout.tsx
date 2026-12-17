@@ -30,7 +30,11 @@ export default function ParentLayout() {
       <Tabs.Screen name="notifications" options={{ title: t("tab.notifications") }} />
       <Tabs.Screen name="parent-more" options={{ title: t("tab.more") }} />
       {HIDDEN.map((name) => (
-        <Tabs.Screen key={name} name={name} options={{ href: null, title: t(HIDDEN_TITLES[name]) }} />
+        <Tabs.Screen
+          key={name}
+          name={name}
+          options={{ href: null, title: t(HIDDEN_TITLES[name]) }}
+        />
       ))}
     </Tabs>
   );

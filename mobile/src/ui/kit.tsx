@@ -53,7 +53,9 @@ export function Page({
     <ScrollView
       style={s.page}
       contentContainerStyle={s.pageBody}
-      refreshControl={<RefreshControl refreshing={q.isRefetching} onRefresh={() => void q.refetch()} />}
+      refreshControl={
+        <RefreshControl refreshing={q.isRefetching} onRefresh={() => void q.refetch()} />
+      }
     >
       {q.isError ? <ErrorBanner error={q.error} cached={hasData} /> : null}
       {!hasData && q.isPending ? <Skeleton /> : null}
@@ -128,7 +130,12 @@ export function Button({
       accessibilityRole="button"
       disabled={off}
       onPress={onPress}
-      style={[s.button, kind === "soft" && s.buttonSoft, kind === "danger" && s.buttonDanger, off && s.buttonOff]}
+      style={[
+        s.button,
+        kind === "soft" && s.buttonSoft,
+        kind === "danger" && s.buttonDanger,
+        off && s.buttonOff,
+      ]}
     >
       {busy ? (
         <ActivityIndicator color={kind === "soft" ? C.blue : "#fff"} />
@@ -185,7 +192,12 @@ export function PhotoLink({ boardingId }: { boardingId: number }) {
           {failed ? (
             <Text style={s.photoGone}>{t("child.photoGone")}</Text>
           ) : src ? (
-            <Image source={src} style={s.photo} resizeMode="contain" onError={() => setFailed(true)} />
+            <Image
+              source={src}
+              style={s.photo}
+              resizeMode="contain"
+              onError={() => setFailed(true)}
+            />
           ) : (
             <ActivityIndicator color="#fff" />
           )}
@@ -205,7 +217,13 @@ export const s = StyleSheet.create({
   pressed: { opacity: 0.7 },
   skeleton: { height: 96, backgroundColor: "#e2e8f0" },
   h: { fontSize: 18, fontWeight: "700", color: C.ink },
-  section: { fontSize: 13, fontWeight: "700", color: C.sub, marginTop: 8, textTransform: "uppercase" },
+  section: {
+    fontSize: 13,
+    fontWeight: "700",
+    color: C.sub,
+    marginTop: 8,
+    textTransform: "uppercase",
+  },
   line: { fontSize: 15, color: C.ink },
   empty: { fontSize: 15, color: C.sub, textAlign: "center", paddingVertical: 24 },
   row: { flexDirection: "row", alignItems: "center", gap: 8 },

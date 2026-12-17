@@ -79,11 +79,7 @@ export function SosSiren({ enabled }: { enabled: boolean }) {
         <h2 id="sos-title" style={{ color: "#dc2626", marginTop: 0 }}>
           SOS — {items.length === 1 ? "a bus needs help" : `${items.length} buses need help`}
         </h2>
-        {blocked && (
-          <p className="mut">
-            Click anywhere on this page to turn the siren sound on.
-          </p>
-        )}
+        {blocked && <p className="mut">Click anywhere on this page to turn the siren sound on.</p>}
         {ack.error && <p role="alert">{ack.error.message}</p>}
         {items.map((s) => (
           <div

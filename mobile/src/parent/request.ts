@@ -29,7 +29,8 @@ export function requestDetails(kind: Fields["kind"], d: Draft): Details | null {
   switch (kind) {
     case "stop_change":
       // A stop from the picker, or (none fits) the stop wanted said in the note.
-      if (d.stopId !== null) return { direction: d.direction, stop_id: d.stopId, ...(note ? { note } : {}) };
+      if (d.stopId !== null)
+        return { direction: d.direction, stop_id: d.stopId, ...(note ? { note } : {}) };
       return note ? { direction: d.direction, note } : null;
     case "pickup_person": {
       const m = mobile10(d.mobile);

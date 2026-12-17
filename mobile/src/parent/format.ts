@@ -124,7 +124,9 @@ export function deepLink(
     case "tracking": {
       // Pushes name the trip; the tracking screen finds its route in today's trips.
       const trip = id("trip_id");
-      return trip ? { pathname: "/(parent)/tracking", params: { trip_id: trip } } : { pathname: "/(parent)/tracking" };
+      return trip
+        ? { pathname: "/(parent)/tracking", params: { trip_id: trip } }
+        : { pathname: "/(parent)/tracking" };
     }
     case "trip": {
       const trip = id("trip_id");

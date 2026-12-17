@@ -1,8 +1,8 @@
 import { router } from "expo-router";
 import { View } from "react-native";
 import { type CrewTrip, useToday } from "../../src/api/crew";
-import { SosButton } from "../../src/driver/SosButton";
 import { pickTrip, tally } from "../../src/driver/logic";
+import { SosButton } from "../../src/driver/SosButton";
 import { t, tf } from "../../src/i18n";
 import { Card, Empty, H, Line, Page, s } from "../../src/ui/kit";
 
@@ -39,7 +39,8 @@ function TripCard({ trip }: { trip: CrewTrip }) {
         <Line tone={TONE[trip.status]}>{t(`crew.status.${trip.status}`)}</Line>
       </View>
       <Line tone="sub">
-        {trip.bus} · {t(`dir.${trip.route.direction}`)} · {tf("crew.starts", { time: trip.planned_start })}
+        {trip.bus} · {t(`dir.${trip.route.direction}`)} ·{" "}
+        {tf("crew.starts", { time: trip.planned_start })}
       </Line>
       <Line tone="sub">{t(`crew.role.${trip.role}`)}</Line>
       {trip.status !== "cancelled" ? <Line>{tf("crew.tally", n)}</Line> : null}

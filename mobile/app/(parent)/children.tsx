@@ -13,7 +13,9 @@ export default function Children() {
       {children.map((c) => (
         <Card
           key={c.id}
-          onPress={() => router.push({ pathname: "/(parent)/child/[id]", params: { id: String(c.id) } })}
+          onPress={() =>
+            router.push({ pathname: "/(parent)/child/[id]", params: { id: String(c.id) } })
+          }
         >
           <H>{c.name}</H>
           <Text style={{ color: "#475569" }}>

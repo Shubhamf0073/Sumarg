@@ -61,7 +61,9 @@ export function CameraSheet(props: Props) {
         {!perm ? null : !perm.granted ? (
           <View style={[s.card, st.center]}>
             <Text style={s.line}>{t("crew.cameraDenied")}</Text>
-            {perm.canAskAgain ? <Button label="crew.allowCamera" onPress={() => void ask()} /> : null}
+            {perm.canAskAgain ? (
+              <Button label="crew.allowCamera" onPress={() => void ask()} />
+            ) : null}
           </View>
         ) : (
           <CameraView
