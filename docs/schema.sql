@@ -894,6 +894,7 @@ CREATE TABLE notifications (                       -- outbox for push/SMS (worke
                                                      -- a reopen pushes again), "delay:<trip id>:<stop id>:<guardian id>",
                                                      -- "approaching:<trip id>:<stop id>:<guardian id>"
                                                      -- "sos:<alert id>:<user id>:<round>" (staff; repeats until ack, M4.5)
+                                                     -- "absence_ack:<absence id>:<guardian id>" (M5.1b)
     status           text    NOT NULL DEFAULT 'queued' CHECK (status IN ('queued','sent','failed','skipped')),
     attempts         smallint NOT NULL DEFAULT 0,
     next_attempt_at  timestamptz NOT NULL DEFAULT now(),
@@ -925,6 +926,18 @@ CREATE TABLE announcements (
     FOREIGN KEY (tenant_id, created_by) REFERENCES users (tenant_id, id)
 );
 
+CREATE TABLE announcement_reads (                  -- a guardian has read an announcement (parent app; M5.1b, docs/04)
+    id               bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    tenant_id        bigint  NOT NULL REFERENCES tenants(id),
+    guardian_id      bigint  NOT NULL,
+    announcement_id  bigint  NOT NULL,
+    read_at          timestamptz NOT NULL DEFAULT now(),
+    UNIQUE (tenant_id, id),
+    UNIQUE (tenant_id, guardian_id, announcement_id),
+    FOREIGN KEY (tenant_id, guardian_id)     REFERENCES guardians (tenant_id, id),
+    FOREIGN KEY (tenant_id, announcement_id) REFERENCES announcements (tenant_id, id)
+);
+
 CREATE TABLE requests (                            -- parent → school (stop change, pickup change, other)
     id             bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     tenant_id      bigint  NOT NULL REFERENCES tenants(id),
@@ -942,6 +955,7 @@ CREATE TABLE requests (                            -- parent → school (stop ch
     FOREIGN KEY (tenant_id, guardian_id) REFERENCES guardians (tenant_id, id),
     FOREIGN KEY (tenant_id, handled_by)  REFERENCES users (tenant_id, id)
 );
+CREATE UNIQUE INDEX requests_one_open ON requests (tenant_id, student_id, kind) WHERE status = 'open';  -- one open per child per kind (M5.1b)
 
 CREATE TABLE audit_log (
     id             bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
@@ -1036,7 +1050,7 @@ GRANT SELECT ON tenants, subscriptions, platform_invoices, positions, vehicle_li
 -- bus_units: column grant, never secret_hash (the MQTT secret's argon2id hash is read by ingest only).
 GRANT SELECT (id, uid, hw_rev, imei, iccid, fw_version, fw_channel, tenant_id, vehicle_id, status,
               installed_at, last_seen_at, last_status, created_at) ON bus_units TO sf_app;
-GRANT SELECT, INSERT ON audit_log TO sf_app;
+GRANT SELECT, INSERT ON audit_log, announcement_reads TO sf_app;   -- append-only
 GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO sf_app;
 -- Deliberately NOT granted to sf_app: platform_*, agents, agent_commissions, firmware_releases, unit_commands, unit_rejects,
 -- system_state.

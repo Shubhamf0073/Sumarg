@@ -208,7 +208,7 @@ As built (M4.2b):
 | boarded / alighted | boarding row | "Aarav boarded Bus 12 at 7:42" / "Aarav got off at Maple Street at 2:51" |
 | arrived_school | to-school trip ends in campus geofence | "Bus 12 reached school at 8:05" |
 | delay | §1 | "Bus 12 is running ~12 min late" |
-| absence_ack | parent marked absent | "Noted: Aarav won't travel on 21 Nov" |
+| absence_ack | parent marked absent — to every active guardian of the child (M5.1b) | "Noted: Aarav won't travel on 21 Nov" (to/from school: "won't take the bus to school / home on 21 Nov") |
 | trip_cancelled | a scheduled trip is cancelled (Trips page, unless ticked "replaced", or a holiday for the day) — to the guardians (active links) of the active transport students on that route in its direction, once per guardian per trip; a trip brought back and cancelled again sends nothing more | "Bus 12 (R-03) won't run today: Bus breakdown" / "… on 3 Dec: school holiday" |
 Language per guardian (en/gu/hi). Delivered via FCM; dedupe key per event+guardian; late updates (> 10 min old)
 say "(delayed update)". SMS only if `sms_fallback` and the guardian has no push token (costs, docs/10). Rows are queued as `push` with
@@ -276,8 +276,12 @@ As built (M4.5; human decisions 2026-12-16):
 
 ## 8. Absences and requests
 Absence for a date/direction (until 06:00 for morning, 12:00 for afternoon, configurable later): the student is
-greyed in the driver's list; a tap still records a boarding. Requests (stop change, pickup person) → manager
-approves → change applied from the next day; audited.
+greyed in the driver's list; a tap still records a boarding. Parent rules (human decisions 2026-12-17): today up to
+30 days ahead; today's to-school or both-ways absence only before 06:00, from-school before 12:00 IST (a past day
+never); cancelling follows the same cutoff; no two absences overlap (same direction, or either is both-ways); each
+new absence pushes `absence_ack` to every active guardian of the child. Requests (stop change, pickup person,
+contact, other) → manager approves → change applied from the next day; audited. One open request per child per kind,
+whichever guardian sent it; every guardian of the child sees the child's requests (sender by name).
 
 ## 9. Retention (docs/07 §3)
 Boarding photos `photo_retention_days` (default 30; a shortened setting applies to photos already kept); raw

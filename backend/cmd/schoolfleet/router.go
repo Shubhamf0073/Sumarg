@@ -11,6 +11,7 @@ import (
 	"github.com/Shubhamf0073/previa-school-fleet/backend/internal/admin/schools"
 	crewsos "github.com/Shubhamf0073/previa-school-fleet/backend/internal/driver/sos"
 	crewtrips "github.com/Shubhamf0073/previa-school-fleet/backend/internal/driver/trips"
+	"github.com/Shubhamf0073/previa-school-fleet/backend/internal/parent/actions"
 	"github.com/Shubhamf0073/previa-school-fleet/backend/internal/parent/family"
 	"github.com/Shubhamf0073/previa-school-fleet/backend/internal/shared/live"
 	"github.com/Shubhamf0073/previa-school-fleet/backend/internal/tenant/alerts"
@@ -44,6 +45,7 @@ func registerAPI(api huma.API) {
 	trips.Register(api)
 	livesvc.Register(api)
 	family.Register(api)
+	actions.Register(api)
 	crewtrips.Register(api)
 	crewsos.Register(api)
 	alerts.Register(api)

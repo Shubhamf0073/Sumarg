@@ -53,11 +53,13 @@ LEFT JOIN boardings al ON al.tenant_id = t.tenant_id AND al.id = (
 ORDER BY k.name, k.id, l.direction DESC;
 
 -- name: ParentAnnouncements :many
--- Parent app → Home (M5.1a): the last 7 days' announcements for the whole school, or for a campus/route of one of
--- my active children; newest first, at most 20.
+-- Parent app → Home (M5.1b): the announcements of the last 30 days I haven't read (announcement_reads), for the
+-- whole school or for a campus/route of one of my active children; newest first, at most 20.
 SELECT a.id, a.title, a.body, a.created_at
 FROM announcements a
-WHERE a.created_at > now() - interval '7 days'
+WHERE a.created_at > now() - interval '30 days'
+  AND NOT EXISTS (SELECT 1 FROM announcement_reads ar
+                  WHERE ar.tenant_id = a.tenant_id AND ar.guardian_id = @guardian_id::bigint AND ar.announcement_id = a.id)
   AND ((a.campus_id IS NULL AND a.route_id IS NULL)
        OR EXISTS (SELECT 1
                   FROM student_guardians sg

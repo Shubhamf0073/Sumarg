@@ -85,6 +85,14 @@ type Announcement struct {
 	CreatedAt time.Time
 }
 
+type AnnouncementRead struct {
+	ID             int64
+	TenantID       int64
+	GuardianID     int64
+	AnnouncementID int64
+	ReadAt         time.Time
+}
+
 type AuditLog struct {
 	ID             int64
 	TenantID       int64

@@ -37,16 +37,19 @@ const (
 	Boarding Kind = "boarding"
 	Absence  Kind = "absence"
 	Request  Kind = "request"
+	// Announcement: a school notice a guardian sees (whole school, or a campus/route of one of their children).
+	Announcement Kind = "announcement"
 )
 
 // segmentKinds maps the path segment before an `{id}` to what the id names: /parent/children/{id} is a student.
 var segmentKinds = map[string]Kind{
 	"children": Student, "students": Student,
 	"routes": Route, "live": Route,
-	"trips":     Trip,
-	"boardings": Boarding,
-	"absences":  Absence,
-	"requests":  Request,
+	"trips":         Trip,
+	"boardings":     Boarding,
+	"absences":      Absence,
+	"requests":      Request,
+	"announcements": Announcement,
 }
 
 // IDs is one guardian's id of each kind.
@@ -243,7 +246,7 @@ func (w Walk) mapOp(doc *huma.OpenAPI, method, path string, o *huma.Operation) (
 func kindOfField(name string) (Kind, bool) {
 	k := Kind(strings.TrimSuffix(name, "_id"))
 	switch k {
-	case Student, Route, Trip, Boarding, Absence, Request:
+	case Student, Route, Trip, Boarding, Absence, Request, Announcement:
 		return k, true
 	}
 	return "", false

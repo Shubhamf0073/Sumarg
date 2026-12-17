@@ -12,6 +12,7 @@ import (
 	"os"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/jackc/pgx/v5"
@@ -20,6 +21,7 @@ import (
 	"github.com/Shubhamf0073/previa-school-fleet/backend/internal/isolation"
 	"github.com/Shubhamf0073/previa-school-fleet/backend/internal/tenant/auth"
 	"github.com/Shubhamf0073/previa-school-fleet/backend/internal/tenant/routes"
+	"github.com/Shubhamf0073/previa-school-fleet/backend/platform/clock"
 	"github.com/Shubhamf0073/previa-school-fleet/backend/platform/config"
 	"github.com/Shubhamf0073/previa-school-fleet/backend/platform/db"
 	"github.com/Shubhamf0073/previa-school-fleet/backend/platform/db/platformdb"
@@ -32,10 +34,24 @@ var parentNoIDs = map[string]string{
 	"parent-home": "every row is read through the caller's own active student_guardians links (ParentHomeLegs, " +
 		"ParentAnnouncements); TestParentReads checks B's child is never in A's answer",
 	"parent-notifications": "filtered by the caller's guardian_id; TestParentReads checks B's pushes never show for A",
+	"parent-requests": "read through the caller's own active student_guardians links (ParentRequests); " +
+		"TestParentWrites checks another family's and school's requests never show for A",
+	"parent-settings": "updates only the caller's own guardian row (id from the session); TestParentWrites checks " +
+		"B's language is untouched",
 }
 
 // parentBodies: sample bodies for parent operations whose JSON body carries ids.
-var parentBodies = map[string]isolation.Body{}
+var parentBodies = map[string]isolation.Body{
+	"parent-absence-create": {Kinds: []isolation.Kind{isolation.Student}, Make: func(ids isolation.IDs) any {
+		// three days ahead (IST): always before the cutoff, never overlapping the fixture's absence (tomorrow)
+		day := time.Now().In(clock.IST).AddDate(0, 0, 3).Format(time.DateOnly)
+		return map[string]any{"student_id": ids[isolation.Student], "date": day, "direction": "both"}
+	}},
+	"parent-request-create": {Kinds: []isolation.Kind{isolation.Student}, Make: func(ids isolation.IDs) any {
+		// 'other', not the fixture's open 'contact' request
+		return map[string]any{"student_id": ids[isolation.Student], "kind": "other", "details": map[string]any{"note": "walk"}}
+	}},
+}
 
 // parentOwnStatus: the expected status with the caller's own ids where that isn't 2xx (e.g. live → 409 no_trip).
 var parentOwnStatus = map[string]int{}
@@ -154,10 +170,10 @@ func seedSchool(ctx context.Context, tx pgx.Tx, code string) (tenant, campus, ve
 }
 
 // seedFamily: one guardian with one child on its own route, a started trip today, a boarding, an absence and a
-// request — one id of every parent-facing kind. n keeps codes unique inside the school.
+// request and an announcement for its route — one id of every parent-facing kind. n keeps codes unique inside the school.
 func seedFamily(ctx context.Context, tx pgx.Tx, name string, tenant, campus, vehicle int64, n int) (isolation.Principal, error) {
 	p := isolation.Principal{Name: name, Tenant: tenant, IDs: isolation.IDs{}}
-	var route, student, trip, boarding, absence, request int64
+	var route, student, trip, boarding, absence, request, announcement int64
 	steps := []struct {
 		what string
 		dst  *int64
@@ -188,6 +204,13 @@ func seedFamily(ctx context.Context, tx pgx.Tx, name string, tenant, campus, veh
 		{"request", &request, `INSERT INTO requests (tenant_id, student_id, guardian_id, kind, details)
 			VALUES ($1, $2, $3, 'contact', '{}') RETURNING id`,
 			[]any{tenant, &student, &p.Guardian}},
+		// a notice for this family's route only (created by a staff user of the school)
+		{"announcement", &announcement, `WITH u AS (
+				INSERT INTO users (tenant_id, name, mobile, role, password_hash)
+				VALUES ($1, 'Staff', $3, 'admin', 'x') RETURNING id)
+			INSERT INTO announcements (tenant_id, route_id, title, body, created_by)
+			SELECT $1, $2, 'Notice', 'b', id FROM u RETURNING id`,
+			[]any{tenant, &route, fmt.Sprintf("97000001%02d", n)}},
 	}
 	for _, s := range steps {
 		args := make([]any, len(s.args))
@@ -216,6 +239,7 @@ func seedFamily(ctx context.Context, tx pgx.Tx, name string, tenant, campus, veh
 	p.IDs = isolation.IDs{
 		isolation.Route: route, isolation.Student: student, isolation.Trip: trip,
 		isolation.Boarding: boarding, isolation.Absence: absence, isolation.Request: request,
+		isolation.Announcement: announcement,
 	}
 	return p, nil
 }

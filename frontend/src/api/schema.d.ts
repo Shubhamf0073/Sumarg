@@ -499,6 +499,57 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/parent/absences": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Mark my child absent for a day (today before the cutoff, up to 30 days ahead); pushes absence_ack to the child's guardians */
+        post: operations["parent-absence-create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/parent/absences/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Cancel my child's absence before its cutoff (the child travels after all) */
+        delete: operations["parent-absence-cancel"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/parent/announcements/{id}/read": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Mark one of my announcements read (again: no-op) */
+        post: operations["parent-announcement-read"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/parent/boardings/{id}/photo": {
         parameters: {
             query?: never;
@@ -540,7 +591,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Home: my children with today's trips, and the last 7 days' announcements — one call */
+        /** Home: my children with today's trips, and the unread announcements of the last 30 days — one call */
         get: operations["parent-home"];
         put?: never;
         post?: never;
@@ -582,6 +633,41 @@ export interface paths {
         options?: never;
         head?: never;
         patch?: never;
+        trace?: never;
+    };
+    "/api/parent/requests": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Requests to the school for my children (any of their guardians) of the last 90 days, newest first */
+        get: operations["parent-requests"];
+        put?: never;
+        /** Ask the school for a stop change, a pickup person, a contact change or something else */
+        post: operations["parent-request-create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/parent/settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Set my app and push language */
+        patch: operations["parent-settings"];
         trace?: never;
     };
     "/api/parent/trips/{id}": {
@@ -1849,6 +1935,21 @@ export interface components {
             on_date: string;
             reason: string;
         };
+        ParentAbsenceFields: {
+            /**
+             * Format: date
+             * @description IST date: today (before the cutoff) up to 30 days ahead
+             */
+            date: string;
+            /**
+             * @description today: to_school/both until 06:00, from_school until 12:00 IST
+             * @enum {string}
+             */
+            direction: "to_school" | "from_school" | "both";
+            reason?: string;
+            /** Format: int64 */
+            student_id: number;
+        };
         ParentAnnouncement: {
             body: string;
             /** Format: date-time */
@@ -1915,7 +2016,7 @@ export interface components {
             relation: string;
         };
         ParentHome: {
-            /** @description last 7 days, newest first, at most 20; read state is the app's */
+            /** @description the ones I have not read, of the last 30 days, newest first, at most 20 */
             announcements: components["schemas"]["ParentAnnouncement"][] | null;
             children: components["schemas"]["ParentHomeChild"][] | null;
             /** @description YYYY-MM-DD, IST */
@@ -1946,6 +2047,17 @@ export interface components {
             /** Format: int64 */
             trip_id: number;
         };
+        ParentMarkedAbsence: {
+            /** @enum {string} */
+            direction: "to_school" | "from_school" | "both";
+            /** Format: int64 */
+            id: number;
+            /** @description YYYY-MM-DD, IST */
+            on_date: string;
+            reason: string;
+            /** Format: int64 */
+            student_id: number;
+        };
         ParentNotification: {
             /** Format: date-time */
             at: string;
@@ -1958,6 +2070,59 @@ export interface components {
             /** Format: int64 */
             id: number;
             title: string;
+        };
+        ParentRequest: {
+            /** Format: date-time */
+            created_at: string;
+            /** @description the fields of its kind; stop_change adds stop_name */
+            details: {
+                [key: string]: unknown;
+            };
+            /** Format: date-time */
+            handled_at: string | null;
+            /** Format: int64 */
+            id: number;
+            /** @enum {string} */
+            kind: "stop_change" | "pickup_person" | "contact" | "other";
+            /** @description the school's answer */
+            response: string | null;
+            /** @description the guardian who sent it, name only */
+            sent_by: string;
+            /** @enum {string} */
+            status: "open" | "approved" | "rejected" | "closed";
+            /** Format: int64 */
+            student_id: number;
+            student_name?: string;
+        };
+        ParentRequestDetails: {
+            /**
+             * @description stop_change: required
+             * @enum {string}
+             */
+            direction?: "to_school" | "from_school";
+            /** @description pickup_person: required; contact: optional */
+            mobile?: string;
+            /** @description pickup_person: required */
+            name?: string;
+            /** @description contact, other: required; stop_change: required without stop_id */
+            note?: string;
+            /**
+             * @description pickup_person: required
+             * @enum {string}
+             */
+            relation?: "mother" | "father" | "guardian" | "grandparent" | "sibling" | "other";
+            /**
+             * Format: int64
+             * @description stop_change: the stop wanted, on the child's campus; or say it in note
+             */
+            stop_id?: number;
+        };
+        ParentRequestFields: {
+            details: components["schemas"]["ParentRequestDetails"];
+            /** @enum {string} */
+            kind: "stop_change" | "pickup_person" | "contact" | "other";
+            /** Format: int64 */
+            student_id: number;
         };
         ParentRouteRef: {
             code: string;
@@ -2145,6 +2310,10 @@ export interface components {
              * @description one of my trips, today's or still running (else 404); omitted → my running trip, else today's nearest
              */
             trip_id?: number;
+        };
+        RequestsOutBody: {
+            /** @description at most 100 */
+            items: components["schemas"]["ParentRequest"][] | null;
         };
         Route: {
             /**
@@ -2411,6 +2580,10 @@ export interface components {
              * @default 40
              */
             speed_limit_kmph: number;
+        };
+        SettingsInBody: {
+            /** @enum {string} */
+            language: "en" | "gu" | "hi";
         };
         StageInBody: {
             /**
@@ -5121,6 +5294,250 @@ export interface operations {
             };
         };
     };
+    "parent-absence-create": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ParentAbsenceFields"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ParentMarkedAbsence"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Locked */
+            423: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+        };
+    };
+    "parent-absence-cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Locked */
+            423: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+        };
+    };
+    "parent-announcement-read": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Locked */
+            423: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+        };
+    };
     "parent-boarding-photo": {
         parameters: {
             query?: never;
@@ -5404,6 +5821,207 @@ export interface operations {
             };
             /** @description Unprocessable Entity */
             422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+        };
+    };
+    "parent-requests": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RequestsOutBody"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+        };
+    };
+    "parent-request-create": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ParentRequestFields"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ParentRequest"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Locked */
+            423: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+        };
+    };
+    "parent-settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SettingsInBody"];
+            };
+        };
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Locked */
+            423: {
                 headers: {
                     [name: string]: unknown;
                 };

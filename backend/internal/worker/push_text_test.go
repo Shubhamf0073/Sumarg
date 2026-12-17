@@ -49,6 +49,13 @@ func TestRenderPush(t *testing.T) {
 		{"hi arrived school", "arrived_school", "hi",
 			`{"screen":"home","trip_id":4,"at":"2026-12-16T02:18:00+00:00","bus":"Bus 12"}`, recent,
 			"स्कूल पहुँची", "Bus 12 7:48 AM बजे स्कूल पहुँची"},
+		{"gu absence both ways", "absence_ack", "gu",
+			`{"screen":"child","student_id":7,"first_name":"Aarav","service_date":"2026-12-21","direction":"both",` +
+				`"at":"2026-12-16T02:19:00+00:00"}`, recent, "ગેરહાજરી નોંધી", "નોંધ્યું: Aarav 21 Dec ના રોજ બસમાં નહીં આવે"},
+		{"hi absence from school", "absence_ack", "hi",
+			`{"first_name":"Aarav","service_date":"2026-12-16","direction":"from_school","at":"2026-12-16T02:19:00+00:00"}`,
+			recent, "अनुपस्थिति दर्ज", "दर्ज किया: Aarav 16 Dec को घर आने के लिए बस में नहीं आएँगे"},
+		{"absence, no date → English", "absence_ack", "hi", `{"first_name":"Aarav"}`, recent, "STORED", "stored body"},
 		{"gu arrived, no time → English", "arrived_school", "gu", `{"bus":"Bus 12"}`, recent, "STORED", "stored body"},
 		{"staff alert: no template", "alert", "gu", `{"screen":"alert","alert_id":3}`, recent, "STORED", "stored body"},
 		{"missing fact → English", "delay", "gu", `{"bus":"Bus 12"}`, recent, "STORED", "stored body"},

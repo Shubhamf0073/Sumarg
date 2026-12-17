@@ -65,7 +65,7 @@ func (e *authEnv) parentReadsSchool(t *testing.T, s school) parentReadsSchool {
 		($1, NULL, $3, 'Route R-01 late', 'b', $2),
 		($1, NULL, $4, 'Route R-02 only', 'b', $2)`, s.id, s.ownerID, ps.route, ps.otherRoute)
 	e.exec(t, `INSERT INTO announcements (tenant_id, title, body, created_by, created_at)
-		VALUES ($1, 'Too old', 'b', $2, now() - interval '8 days')`, s.id, s.ownerID)
+		VALUES ($1, 'Too old', 'b', $2, now() - interval '31 days')`, s.id, s.ownerID)
 
 	push := func(g int64, key string) int64 {
 		var id int64
@@ -122,7 +122,7 @@ func TestParentReads(t *testing.T) {
 	}
 	if strings.Join(titles, "|") != "Route R-01 late|School closed Friday" &&
 		strings.Join(titles, "|") != "School closed Friday|Route R-01 late" {
-		t.Fatalf("home announcements = %v (want school-wide and my child's route, not R-02, not 8 days old, not school B's)", titles)
+		t.Fatalf("home announcements = %v (want school-wide and my child's route, not R-02, not 31 days old, not school B's)", titles)
 	}
 
 	// ── Child card ──

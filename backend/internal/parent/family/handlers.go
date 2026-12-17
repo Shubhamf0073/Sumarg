@@ -25,7 +25,7 @@ func Register(api huma.API) {
 	errs := []int{http.StatusUnauthorized, http.StatusForbidden, http.StatusNotFound}
 	huma.Register(api, huma.Operation{
 		OperationID: "parent-home", Method: http.MethodGet, Path: PathHome, Tags: []string{"parent"},
-		Summary: "Home: my children with today's trips, and the last 7 days' announcements — one call",
+		Summary: "Home: my children with today's trips, and the unread announcements of the last 30 days — one call",
 		Errors:  errs[:2],
 	}, home)
 	huma.Register(api, huma.Operation{
@@ -101,7 +101,7 @@ type ParentAnnouncement struct {
 type ParentHome struct {
 	Today         string               `json:"today" doc:"YYYY-MM-DD, IST"`
 	Children      []ParentHomeChild    `json:"children"`
-	Announcements []ParentAnnouncement `json:"announcements" doc:"last 7 days, newest first, at most 20; read state is the app's"`
+	Announcements []ParentAnnouncement `json:"announcements" doc:"the ones I have not read, of the last 30 days, newest first, at most 20"`
 }
 
 // ParentChildStop is the child's stop on a route.

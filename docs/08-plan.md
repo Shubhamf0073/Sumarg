@@ -437,13 +437,20 @@ and its host tests, Expo app config.
   per-parent notification toggles are open question V16; absence cutoffs fixed at 06:00 / 12:00 IST)
   - [x] M5.1a Parent read API: `GET /parent/home`, `/parent/children/{id}`, `/parent/trips/{id}`,
     `/parent/boardings/{id}/photo`, `/parent/notifications` — guardian scope, two-school tests, `make gen-api`
-  - [ ] M5.1b Parent write API: `POST`/`DELETE /parent/absences` (cutoffs), `GET`/`POST /parent/requests`,
+  - [x] M5.1b Parent write API: `POST`/`DELETE /parent/absences` (cutoffs), `GET`/`POST /parent/requests`,
     `PATCH /parent/settings` (language) — audited, two-school tests; **announcement reads on the server** (human
     decision 2026-12-17, replaces M5.1a's 7-day window + app-side read marks): new tenant table of
     (guardian, announcement) reads, a mark-read endpoint, `GET /parent/home` returns the announcements I haven't
     read (scope as now: school-wide or a campus/route of one of my active children), same on every phone
     (docs/04 to update with it). Confirmed 2026-12-17 (human): trip timeline limited to the last 14 days; a photo
-    with no `expires_at` counts as kept
+    with no `expires_at` counts as kept. Done: `internal/parent/actions`, migration 00026 (`announcement_reads`,
+    `requests_one_open`); human decisions 2026-12-17: absences today (before the cutoff) up to 30 days ahead, cancel
+    under the same cutoff, no overlap (409 `absence_exists`), `absence_ack` (en/gu/hi) to every active guardian of
+    the child; requests typed per kind, one open per child per kind, every guardian of the child sees the child's
+    requests (`sent_by`); unread announcements of the last 30 days, per-item mark-read; walker knows `announcement`
+  - [ ] Follow-ups (M5.1b): the gu/hi `absence_ack` wording wants a native speaker's check; staff aren't told of a new
+    parent request (portal inbox M6.1 only) — push/alert to the campus's transport manager?; cancelling an absence
+    sends no push to the co-guardians
   - [ ] M5.1c Parent screens: home, child, live map + ETA, trip timeline, notifications, absence, requests,
     settings/language (en/gu/hi), focus-aware 10 s polling on live only
 - [ ] M5.2 Driver/attendant: today, inspection, start/end, stop list with students, manual mark + QR fallback, SOS, incidents with photos
