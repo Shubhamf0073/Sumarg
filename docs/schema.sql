@@ -32,6 +32,18 @@ BEGIN
     RAISE EXCEPTION '% is append-only', TG_TABLE_NAME;
 END $$;
 
+-- trips/boardings.unit_id point at the physical unit (FK on bus_units.id; it may move school later, M6.3). A new or
+-- changed unit_id must be a unit of the row's school now; old rows keep theirs after the unit moves on.
+CREATE FUNCTION unit_of_row_tenant() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+    IF NEW.unit_id IS NOT NULL AND NOT EXISTS (
+        SELECT 1 FROM bus_units WHERE id = NEW.unit_id AND tenant_id = NEW.tenant_id) THEN
+        RAISE EXCEPTION 'unit % is not a unit of school %', NEW.unit_id, NEW.tenant_id
+            USING ERRCODE = 'foreign_key_violation';
+    END IF;
+    RETURN NEW;
+END $$;
+
 -- ═══════════════════════════════ Platform (Previa) ═══════════════════════════════
 
 CREATE TABLE platform_users (                   -- Previa staff; passkeys only (docs/02 A24)
@@ -201,6 +213,7 @@ CREATE TABLE platform_audit_log (
     request_id        text
 );
 CREATE INDEX platform_audit_at ON platform_audit_log (at);
+CREATE INDEX platform_audit_entity ON platform_audit_log (entity, entity_id, id);   -- a unit's history (M6.3)
 CREATE TRIGGER platform_audit_append_only BEFORE UPDATE OR DELETE ON platform_audit_log
     FOR EACH ROW EXECUTE FUNCTION forbid_update_delete();
 
@@ -670,7 +683,7 @@ CREATE TABLE trips (
     UNIQUE (tenant_id, route_id, service_date),
     FOREIGN KEY (tenant_id, route_id)          REFERENCES routes (tenant_id, id),
     FOREIGN KEY (tenant_id, vehicle_id)        REFERENCES vehicles (tenant_id, id),
-    FOREIGN KEY (tenant_id, unit_id)           REFERENCES bus_units (tenant_id, id),
+    CONSTRAINT trips_unit_id_fkey FOREIGN KEY (unit_id) REFERENCES bus_units (id), -- the physical unit; it may move school later (M6.3)
     FOREIGN KEY (tenant_id, driver_crew_id)    REFERENCES crew (tenant_id, id),
     FOREIGN KEY (tenant_id, attendant_crew_id) REFERENCES crew (tenant_id, id),
     FOREIGN KEY (tenant_id, inspection_override_by) REFERENCES users (tenant_id, id)
@@ -731,11 +744,15 @@ CREATE TABLE boardings (                           -- attendance events: board /
     FOREIGN KEY (tenant_id, student_id)    REFERENCES students (tenant_id, id),
     FOREIGN KEY (tenant_id, stop_id)       REFERENCES stops (tenant_id, id),
     FOREIGN KEY (tenant_id, photo_file_id) REFERENCES files (tenant_id, id),
-    FOREIGN KEY (tenant_id, unit_id)       REFERENCES bus_units (tenant_id, id),
+    CONSTRAINT boardings_unit_id_fkey FOREIGN KEY (unit_id) REFERENCES bus_units (id), -- as trips (M6.3)
     FOREIGN KEY (tenant_id, by_user_id)    REFERENCES users (tenant_id, id),
     CONSTRAINT boardings_manual_by CHECK (method <> 'manual' OR by_user_id IS NOT NULL)
 );
 CREATE INDEX boardings_trip ON boardings (tenant_id, trip_id, student_id, at);
+CREATE TRIGGER boardings_unit_of_tenant BEFORE INSERT OR UPDATE OF unit_id ON boardings
+    FOR EACH ROW EXECUTE FUNCTION unit_of_row_tenant();
+CREATE TRIGGER trips_unit_of_tenant BEFORE INSERT OR UPDATE OF unit_id ON trips
+    FOR EACH ROW EXECUTE FUNCTION unit_of_row_tenant();
 CREATE INDEX boardings_student ON boardings (tenant_id, student_id, at DESC);
 
 CREATE TABLE absences (                            -- parent says "not travelling" (driver skips the stop)

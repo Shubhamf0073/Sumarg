@@ -1,0 +1,533 @@
+import { type ReactNode, useState } from "react";
+import { Link, useParams } from "react-router";
+import { useAdminMe } from "../api/admin";
+import { useSchools } from "../api/schools";
+import {
+  type CommandType,
+  type UnitDetail,
+  type UnitFilter,
+  type UnitStatus,
+  useAllocateUnit,
+  useInstallUnit,
+  useProvisionUnit,
+  useReplaceUnit,
+  useRetireUnit,
+  useReturnUnit,
+  useSendCommand,
+  useUnit,
+  useUnits,
+} from "../api/units";
+import { formatDate, formatTime } from "../lib/dates";
+import { Field } from "../shell/field";
+
+const STATUS: Record<UnitStatus, [string, string]> = {
+  stock: ["Stock", "bd bd-gray"],
+  allocated: ["Allocated", "bd bd-blue"],
+  installed: ["Installed", "bd bd-green"],
+  repair: ["Repair", "bd bd-orange"],
+  retired: ["Retired", "bd bd-red"],
+};
+
+const COMMANDS: [CommandType, string][] = [
+  ["PING", "Ping"],
+  ["REQUEST_STATUS", "Ask for status"],
+  ["BUZZER_TEST", "Buzzer test"],
+  ["REBOOT", "Reboot"],
+];
+
+function when(iso: string | null | undefined): string {
+  return iso ? `${formatDate(iso)} ${formatTime(iso)}` : "—";
+}
+
+/** Who may do what (docs/04 "Admin" units); a UI hint, the API enforces. */
+function useRole() {
+  const me = useAdminMe();
+  const role = me.data?.role;
+  const sup = role === "superadmin";
+  return {
+    install: sup || role === "installer",
+    command: sup || role === "installer" || role === "support",
+    superadmin: sup,
+  };
+}
+
+/** `/admin/units`: every unit with its school and bus; register new ones from the provisioning station. */
+export function UnitsList() {
+  const can = useRole();
+  const [filter, setFilter] = useState<UnitFilter>({ status: "", q: "" });
+  const [adding, setAdding] = useState(false);
+  const list = useUnits(filter);
+  const rows = list.data?.pages.flatMap((p) => p.items ?? []) ?? [];
+  return (
+    <>
+      <div className="row" style={{ alignItems: "center", marginBottom: 16 }}>
+        <h1 className="fs20 b">Units</h1>
+        <span className="sp" style={{ flex: 1 }} />
+        {can.install && !adding && (
+          <button className="btn btn-primary" type="button" onClick={() => setAdding(true)}>
+            Register unit
+          </button>
+        )}
+      </div>
+      {adding && <ProvisionForm onDone={() => setAdding(false)} />}
+      <div className="row mb12" style={{ gap: 12, flexWrap: "wrap" }}>
+        <input
+          className="inp"
+          placeholder="uid, IMEI or ICCID"
+          maxLength={22}
+          value={filter.q}
+          onChange={(e) => setFilter({ ...filter, q: e.target.value.trim().toUpperCase() })}
+        />
+        <select
+          className="sel"
+          value={filter.status}
+          onChange={(e) => setFilter({ ...filter, status: e.target.value as UnitFilter["status"] })}
+        >
+          <option value="">All statuses</option>
+          {(Object.keys(STATUS) as UnitStatus[]).map((s) => (
+            <option key={s} value={s}>
+              {STATUS[s][0]}
+            </option>
+          ))}
+        </select>
+      </div>
+      {list.error && <p role="alert">{list.error.message}</p>}
+      <section className="card" style={{ overflowX: "auto" }}>
+        <table className="tbl">
+          <thead>
+            <tr>
+              <th>Unit</th>
+              <th>Status</th>
+              <th>School</th>
+              <th>Bus</th>
+              <th>Firmware</th>
+              <th>Last seen</th>
+            </tr>
+          </thead>
+          <tbody>
+            {list.data && rows.length === 0 && (
+              <tr>
+                <td colSpan={6} className="mut">
+                  No units here.
+                </td>
+              </tr>
+            )}
+            {rows.map((u) => (
+              <tr key={u.id}>
+                <td>
+                  <Link className="b" to={`/admin/units/${u.id}`}>
+                    {u.uid}
+                  </Link>
+                  <div className="fs12 mut">hw {u.hw_rev}</div>
+                </td>
+                <td>
+                  <span className={STATUS[u.status][1]}>{STATUS[u.status][0]}</span>
+                </td>
+                <td>{u.school?.label ?? "—"}</td>
+                <td>{u.bus?.label ?? "—"}</td>
+                <td>
+                  {u.fw_version ?? "—"} <span className="mut fs12">{u.fw_channel}</span>
+                </td>
+                <td className="nowrap">{when(u.last_seen_at)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        {list.hasNextPage && (
+          <div className="card-b">
+            <button
+              className="btn btn-outline"
+              type="button"
+              disabled={list.isFetchingNextPage}
+              onClick={() => void list.fetchNextPage()}
+            >
+              Load more
+            </button>
+          </div>
+        )}
+      </section>
+    </>
+  );
+}
+
+/** The station's registration (docs/12 §9): the secret is typed once and stored only as a hash. */
+function ProvisionForm({ onDone }: { onDone: () => void }) {
+  const save = useProvisionUnit();
+  const [f, setF] = useState({ uid: "", hw_rev: "R", imei: "", iccid: "", secret: "" });
+  return (
+    <section className="card mb12">
+      <form
+        className="card-b row"
+        style={{ gap: 12, flexWrap: "wrap", alignItems: "flex-end" }}
+        onSubmit={(e) => {
+          e.preventDefault();
+          save.mutate(
+            {
+              uid: f.uid,
+              hw_rev: f.hw_rev,
+              secret: f.secret,
+              ...(f.imei ? { imei: f.imei } : {}),
+              ...(f.iccid ? { iccid: f.iccid } : {}),
+            },
+            { onSuccess: onDone },
+          );
+        }}
+      >
+        <Field label="Unit id">
+          <input
+            className="inp"
+            required
+            pattern="SB-[0-9A-F]{6}"
+            placeholder="SB-1A2B3C"
+            value={f.uid}
+            onChange={(e) => setF({ ...f, uid: e.target.value.trim().toUpperCase() })}
+          />
+        </Field>
+        <Field label="Hardware rev">
+          <input
+            className="inp"
+            required
+            pattern="[A-Z0-9]{1,4}"
+            value={f.hw_rev}
+            onChange={(e) => setF({ ...f, hw_rev: e.target.value.trim().toUpperCase() })}
+          />
+        </Field>
+        <Field label="IMEI">
+          <input
+            className="inp"
+            inputMode="numeric"
+            pattern="[0-9]{15}"
+            value={f.imei}
+            onChange={(e) => setF({ ...f, imei: e.target.value.trim() })}
+          />
+        </Field>
+        <Field label="SIM ICCID">
+          <input
+            className="inp"
+            inputMode="numeric"
+            pattern="[0-9]{18,22}"
+            value={f.iccid}
+            onChange={(e) => setF({ ...f, iccid: e.target.value.trim() })}
+          />
+        </Field>
+        <Field label="Secret from the station">
+          <input
+            className="inp"
+            type="password"
+            autoComplete="off"
+            required
+            pattern="[A-Za-z0-9_\-]{32}"
+            value={f.secret}
+            onChange={(e) => setF({ ...f, secret: e.target.value.trim() })}
+          />
+        </Field>
+        <button className="btn btn-primary" type="submit" disabled={save.isPending}>
+          Register
+        </button>
+        <button className="btn btn-outline" type="button" onClick={onDone}>
+          Cancel
+        </button>
+        {save.error && <p role="alert">{save.error.message}</p>}
+      </form>
+    </section>
+  );
+}
+
+/** `/admin/units/:id`: the unit, the moves its status allows, commands and history (docs/05 §13). */
+export function UnitPage() {
+  const id = Number(useParams().id);
+  const unit = useUnit(id);
+  const u = unit.data;
+  return (
+    <>
+      <p className="mb12">
+        <Link to="/admin/units">← Units</Link>
+      </p>
+      {unit.error && <p role="alert">{unit.error.message}</p>}
+      {u && (
+        <>
+          <div className="row mb12" style={{ gap: 12, alignItems: "center", flexWrap: "wrap" }}>
+            <h1 className="fs20 b">{u.uid}</h1>
+            <span className={STATUS[u.status][1]}>{STATUS[u.status][0]}</span>
+          </div>
+          <section className="card mb12">
+            <div
+              className="card-b"
+              style={{
+                display: "grid",
+                gridTemplateColumns: "repeat(auto-fill, minmax(200px, 1fr))",
+                gap: 12,
+              }}
+            >
+              <Info label="School">{u.school?.label ?? "—"}</Info>
+              <Info label="Bus">{u.bus?.label ?? "—"}</Info>
+              <Info label="Hardware">{u.hw_rev}</Info>
+              <Info label="Firmware">
+                {u.fw_version ?? "—"} ({u.fw_channel})
+              </Info>
+              <Info label="IMEI">{u.imei ?? "—"}</Info>
+              <Info label="SIM ICCID">{u.iccid ?? "—"}</Info>
+              <Info label="Last seen">{when(u.last_seen_at)}</Info>
+              <Info label="Installed">{when(u.installed_at)}</Info>
+            </div>
+          </section>
+          <Actions unit={u} />
+          <Commands unit={u} />
+          <History unit={u} />
+        </>
+      )}
+    </>
+  );
+}
+
+function Info({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <div>
+      <div className="fs12 mut">{label}</div>
+      <div>{children}</div>
+    </div>
+  );
+}
+
+function Actions({ unit: u }: { unit: UnitDetail }) {
+  const can = useRole();
+  const schools = useSchools();
+  const allocate = useAllocateUnit(u.id);
+  const install = useInstallUnit(u.id);
+  const replace = useReplaceUnit(u.id);
+  const ret = useReturnUnit(u.id);
+  const retire = useRetireUnit(u.id);
+  const [pick, setPick] = useState(0);
+  const [secret, setSecret] = useState("");
+  const [reason, setReason] = useState("");
+  const error = [allocate, install, replace, ret, retire].find((m) => m.error)?.error;
+  if (!can.install && !can.superadmin) return null;
+  if (u.status === "retired") return null;
+  return (
+    <section className="card mb12">
+      <div className="card-b" style={{ display: "grid", gap: 12 }}>
+        {can.install && u.status === "stock" && (
+          <Row
+            label="Allocate to school"
+            onGo={() => allocate.mutate(pick)}
+            busy={allocate.isPending}
+            go="Allocate"
+          >
+            <select className="sel" value={pick} onChange={(e) => setPick(Number(e.target.value))}>
+              <option value={0}>Choose a school</option>
+              {(schools.data ?? [])
+                .filter((s) => s.status !== "cancelled")
+                .map((s) => (
+                  <option key={s.id} value={s.id}>
+                    {s.display_name} ({s.code})
+                  </option>
+                ))}
+            </select>
+          </Row>
+        )}
+        {can.install && u.status === "allocated" && (
+          <Row
+            label="Install on bus"
+            onGo={() => install.mutate(pick)}
+            busy={install.isPending}
+            go="Install"
+          >
+            <select className="sel" value={pick} onChange={(e) => setPick(Number(e.target.value))}>
+              <option value={0}>Choose a bus</option>
+              {(u.school_buses ?? []).map((b) => (
+                <option key={b.id} value={b.id} disabled={b.installed_uid != null}>
+                  {b.label}
+                  {b.installed_uid ? ` (has ${b.installed_uid})` : ""}
+                </option>
+              ))}
+            </select>
+          </Row>
+        )}
+        {can.install && u.status === "installed" && (
+          <Row
+            label="Replace with spare (this unit goes to repair; a running trip ends)"
+            onGo={() => replace.mutate(pick)}
+            busy={replace.isPending}
+            go="Replace"
+          >
+            <select className="sel" value={pick} onChange={(e) => setPick(Number(e.target.value))}>
+              <option value={0}>Choose a spare of this school</option>
+              {(u.spare_units ?? []).map((s) => (
+                <option key={s.id} value={s.id}>
+                  {s.label}
+                </option>
+              ))}
+            </select>
+          </Row>
+        )}
+        {can.install && (u.status === "allocated" || u.status === "repair") && (
+          <Row
+            label="Return to stock (re-provisioned)"
+            onGo={() => ret.mutate(secret)}
+            busy={ret.isPending}
+            go="Return"
+          >
+            <input
+              className="inp"
+              type="password"
+              autoComplete="off"
+              placeholder="New secret from the station"
+              pattern="[A-Za-z0-9_\-]{32}"
+              value={secret}
+              onChange={(e) => setSecret(e.target.value.trim())}
+            />
+          </Row>
+        )}
+        {can.superadmin && (
+          <Row
+            label="Retire (final: the unit can't connect again)"
+            onGo={() => retire.mutate(reason)}
+            busy={retire.isPending || reason.trim() === ""}
+            go="Retire"
+            danger
+          >
+            <input
+              className="inp"
+              maxLength={200}
+              placeholder="Reason, e.g. stolen"
+              value={reason}
+              onChange={(e) => setReason(e.target.value)}
+            />
+          </Row>
+        )}
+        {error && <p role="alert">{error.message}</p>}
+      </div>
+    </section>
+  );
+}
+
+function Row(props: {
+  label: string;
+  go: string;
+  busy: boolean;
+  danger?: boolean;
+  onGo: () => void;
+  children: ReactNode;
+}) {
+  return (
+    <form
+      className="row"
+      style={{ gap: 12, flexWrap: "wrap", alignItems: "flex-end" }}
+      onSubmit={(e) => {
+        e.preventDefault();
+        props.onGo();
+      }}
+    >
+      <Field label={props.label}>{props.children}</Field>
+      <button
+        className={props.danger ? "btn btn-outline" : "btn btn-primary"}
+        type="submit"
+        disabled={props.busy}
+      >
+        {props.go}
+      </button>
+    </form>
+  );
+}
+
+function Commands({ unit: u }: { unit: UnitDetail }) {
+  const can = useRole();
+  const send = useSendCommand(u.id);
+  const [armed, setArmed] = useState(false);
+  return (
+    <section className="card mb12" style={{ overflowX: "auto" }}>
+      <div className="card-h">
+        <span className="card-t">Commands</span>
+      </div>
+      {can.command && u.status !== "retired" && (
+        <div className="card-b row" style={{ gap: 8, flexWrap: "wrap" }}>
+          {COMMANDS.map(([type, label]) => (
+            <button
+              key={type}
+              className="btn btn-sm btn-outline"
+              type="button"
+              disabled={send.isPending}
+              onClick={() => send.mutate({ type })}
+            >
+              {label}
+            </button>
+          ))}
+          {can.superadmin && (
+            <button
+              className="btn btn-sm btn-outline"
+              type="button"
+              disabled={send.isPending}
+              onClick={() => {
+                if (!armed) {
+                  setArmed(true);
+                  return;
+                }
+                setArmed(false);
+                send.mutate({ type: "FACTORY_RESET", confirm: true });
+              }}
+            >
+              {armed ? "Confirm factory reset (wipes the journal)" : "Factory reset"}
+            </button>
+          )}
+          <span className="fs12 mut">Sent while the unit is online; dropped after 24 h.</span>
+          {send.error && <p role="alert">{send.error.message}</p>}
+        </div>
+      )}
+      <table className="tbl">
+        <thead>
+          <tr>
+            <th>Queued</th>
+            <th>Command</th>
+            <th>Status</th>
+            <th>Acked</th>
+          </tr>
+        </thead>
+        <tbody>
+          {(u.commands ?? []).length === 0 && (
+            <tr>
+              <td colSpan={4} className="mut">
+                No commands yet.
+              </td>
+            </tr>
+          )}
+          {(u.commands ?? []).map((c) => (
+            <tr key={c.id}>
+              <td className="nowrap">{when(c.created_at)}</td>
+              <td>{c.type}</td>
+              <td>{c.status}</td>
+              <td className="nowrap">{when(c.acked_at)}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </section>
+  );
+}
+
+function History({ unit: u }: { unit: UnitDetail }) {
+  return (
+    <section className="card" style={{ overflowX: "auto" }}>
+      <div className="card-h">
+        <span className="card-t">History</span>
+      </div>
+      <table className="tbl">
+        <thead>
+          <tr>
+            <th>When</th>
+            <th>By</th>
+            <th>What</th>
+          </tr>
+        </thead>
+        <tbody>
+          {(u.history ?? []).map((h) => (
+            <tr key={`${h.at}${h.action}`}>
+              <td className="nowrap">{when(h.at)}</td>
+              <td>{h.actor}</td>
+              <td>{h.summary}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </section>
+  );
+}

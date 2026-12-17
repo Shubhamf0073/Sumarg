@@ -244,6 +244,143 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/admin/units": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Units, newest first (paged by before): school, bus, firmware, last seen */
+        get: operations["units-list"];
+        put?: never;
+        /** Register a unit from the provisioning station into stock; the secret is stored only as argon2id */
+        post: operations["units-provision"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/units/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** One unit: details, last status, history (audit) and the last 50 commands */
+        get: operations["units-get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/units/{id}/allocate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** A stock unit joins a school (allocated) */
+        post: operations["units-allocate"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/units/{id}/commands": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Queue a command for the unit (sent while it is connected, expires after 24 h) */
+        post: operations["units-command"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/units/{id}/install": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** An allocated unit goes on a bus of its school that has no unit; the bus's open trips take it */
+        post: operations["units-install"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/units/{id}/replace": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Swap an installed unit for an allocated one of the same school; the old goes to repair, a running trip ends */
+        post: operations["units-replace"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/units/{id}/retire": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Retire a unit (final; connections refused); a running trip of its bus ends. Superadmin only */
+        post: operations["units-retire"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/units/{id}/return": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** An allocated or repaired unit back to stock with a new station secret (re-provisioned) */
+        post: operations["units-return"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/auth/app/otp": {
         parameters: {
             query?: never;
@@ -1620,6 +1757,10 @@ export interface components {
         AlertResolution: {
             resolution: string;
         };
+        AllocateInBody: {
+            /** Format: int64 */
+            school_id: number;
+        };
         Announcement: {
             body: string;
             /** @description label = the campus name; a route's campus too */
@@ -1835,6 +1976,31 @@ export interface components {
         ChildStopsOutBody: {
             /** @description to school first, by route code */
             items: components["schemas"]["ParentRouteStops"][] | null;
+        };
+        CommandIn: {
+            /** @description required true for FACTORY_RESET (superadmin only) */
+            confirm?: boolean;
+            /** @enum {string} */
+            type: "REBOOT" | "PING" | "BUZZER_TEST" | "REQUEST_STATUS" | "FACTORY_RESET";
+        };
+        CommandOutBody: {
+            /** Format: int64 */
+            id: number;
+        };
+        CommandRow: {
+            /** Format: date-time */
+            acked_at: string | null;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: int64 */
+            id: number;
+            /** @description the unit's ack, as received */
+            result: unknown;
+            /** Format: date-time */
+            sent_at: string | null;
+            /** @enum {string} */
+            status: "queued" | "sent" | "acked" | "failed" | "expired";
+            type: string;
         };
         CreateBody: {
             campuses: components["schemas"]["CampusIn"][] | null;
@@ -2213,6 +2379,15 @@ export interface components {
             /** Format: int32 */
             version: number;
         };
+        HistoryEntry: {
+            action: string;
+            actor: string;
+            /** Format: date-time */
+            at: string;
+            /** Format: int64 */
+            school_id: number | null;
+            summary: string;
+        };
         Holiday: {
             /** Format: int64 */
             id: number;
@@ -2339,6 +2514,10 @@ export interface components {
             /** Format: int32 */
             version: number;
         };
+        InstallInBody: {
+            /** Format: int64 */
+            vehicle_id: number;
+        };
         Invite: {
             /** @description the school's invite page, /i/<school code>, on the portal's own origin */
             path: string;
@@ -2425,6 +2604,14 @@ export interface components {
              */
             next: number | null;
             schools: components["schemas"]["SchoolRow"][] | null;
+        };
+        ListOutBody15: {
+            items: components["schemas"]["Unit"][] | null;
+            /**
+             * Format: int64
+             * @description null on the last page
+             */
+            next: number | null;
         };
         ListOutBody2: {
             items: components["schemas"]["CrewMember"][] | null;
@@ -3009,11 +3196,31 @@ export interface components {
             /** Format: double */
             speed_kmh: number | null;
         };
+        Provision: {
+            hw_rev: string;
+            iccid?: string;
+            imei?: string;
+            /** @description the station's 32-character secret; stored only as argon2id, never returned */
+            secret: string;
+            uid: string;
+        };
         PushTokenInBody: {
             app_version: string;
             fcm_token: string;
             /** @enum {string} */
             platform: "android" | "ios";
+        };
+        Ref: {
+            /** Format: int64 */
+            id: number;
+            label: string;
+        };
+        ReplaceInBody: {
+            /**
+             * Format: int64
+             * @description an allocated unit of the same school
+             */
+            new_unit_id: number;
         };
         Request: {
             /**
@@ -3049,6 +3256,13 @@ export interface components {
         RequestsOutBody: {
             /** @description at most 100 */
             items: components["schemas"]["ParentRequest"][] | null;
+        };
+        RetireInBody: {
+            reason: string;
+        };
+        ReturnInBody: {
+            /** @description the new secret from re-provisioning */
+            secret: string;
         };
         Route: {
             /**
@@ -3210,6 +3424,12 @@ export interface components {
             /** Format: int64 */
             id: number;
             name: string;
+        };
+        SchoolBus: {
+            /** Format: int64 */
+            id: number;
+            installed_uid: string | null;
+            label: string;
         };
         SchoolDetail: {
             /** Format: int64 */
@@ -3721,6 +3941,56 @@ export interface components {
             id: number;
             label: string;
             reg_no: string;
+        };
+        Unit: {
+            /** @description label = the bus label and registration */
+            bus: components["schemas"]["Ref"];
+            fw_channel: string;
+            fw_version: string | null;
+            hw_rev: string;
+            iccid: string | null;
+            /** Format: int64 */
+            id: number;
+            imei: string | null;
+            /** Format: date-time */
+            last_seen_at: string | null;
+            /** @description label = the school's display name */
+            school: components["schemas"]["Ref"];
+            /** @enum {string} */
+            status: "stock" | "allocated" | "installed" | "repair" | "retired";
+            uid: string;
+        };
+        UnitDetail: {
+            /** Format: date-time */
+            allocated_at: string | null;
+            /** @description label = the bus label and registration */
+            bus: components["schemas"]["Ref"];
+            commands: components["schemas"]["CommandRow"][] | null;
+            /** Format: date-time */
+            created_at: string;
+            fw_channel: string;
+            fw_version: string | null;
+            history: components["schemas"]["HistoryEntry"][] | null;
+            hw_rev: string;
+            iccid: string | null;
+            /** Format: int64 */
+            id: number;
+            imei: string | null;
+            /** Format: date-time */
+            installed_at: string | null;
+            /** Format: date-time */
+            last_seen_at: string | null;
+            /** @description the unit's last status/birth message (docs/13 §4) */
+            last_status: unknown;
+            /** @description label = the school's display name */
+            school: components["schemas"]["Ref"];
+            /** @description the school's buses (allocated unit: where it can go) */
+            school_buses: components["schemas"]["SchoolBus"][] | null;
+            /** @description the school's allocated units (installed unit: what can replace it) */
+            spare_units: components["schemas"]["Ref"][] | null;
+            /** @enum {string} */
+            status: "stock" | "allocated" | "installed" | "repair" | "retired";
+            uid: string;
         };
         User: {
             /**
@@ -4975,6 +5245,560 @@ export interface operations {
             };
             /** @description Conflict */
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+        };
+    };
+    "units-list": {
+        parameters: {
+            query?: {
+                /** @description cursor from the previous page's next */
+                before?: number;
+                status?: "stock" | "allocated" | "installed" | "repair" | "retired";
+                school?: number;
+                /** @description start of the uid, IMEI or ICCID (uppercase) */
+                q?: string;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ListOutBody15"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+        };
+    };
+    "units-provision": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Provision"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UnitDetail"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+        };
+    };
+    "units-get": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UnitDetail"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+        };
+    };
+    "units-allocate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AllocateInBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UnitDetail"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+        };
+    };
+    "units-command": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CommandIn"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CommandOutBody"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+        };
+    };
+    "units-install": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["InstallInBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UnitDetail"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+        };
+    };
+    "units-replace": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReplaceInBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UnitDetail"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+        };
+    };
+    "units-retire": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RetireInBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UnitDetail"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+        };
+    };
+    "units-return": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReturnInBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UnitDetail"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };

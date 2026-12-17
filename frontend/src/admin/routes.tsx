@@ -5,6 +5,7 @@ import { AdminLogin } from "./login";
 import { SchoolWizard } from "./school-new";
 import { SchoolPage, SchoolsBoard } from "./schools";
 import { AdminShell } from "./shell";
+import { UnitPage, UnitsList } from "./units";
 
 const ADMIN_NAV = [
   { to: "/admin/schools", label: "Schools" },
@@ -23,7 +24,9 @@ export function AdminRoutes() {
         <Route path="schools" element={<SchoolsBoard />} />
         <Route path="schools/new" element={<SchoolWizard />} />
         <Route path="schools/:id" element={<SchoolPage />} />
-        {ADMIN_NAV.filter((n) => n.to !== "/admin/schools").map((n) => (
+        <Route path="units" element={<UnitsList />} />
+        <Route path="units/:id" element={<UnitPage />} />
+        {ADMIN_NAV.filter((n) => n.to !== "/admin/schools" && n.to !== "/admin/units").map((n) => (
           <Route
             key={n.to}
             path={n.to.replace("/admin/", "")}

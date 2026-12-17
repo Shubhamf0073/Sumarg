@@ -321,6 +321,7 @@ FROM (
     FROM trips t
     JOIN bus_units u ON u.tenant_id = t.tenant_id AND u.vehicle_id = t.vehicle_id AND u.status = 'installed'
     WHERE t.ended_at > $1::timestamptz AND t.status = 'completed' AND t.ended_by IS DISTINCT FROM 'unit'
+      AND (t.unit_id IS NULL OR t.unit_id = u.id) -- a unit swapped in after the trip ended never ran it (M6.3)
 ) x
 WHERE NOT EXISTS (SELECT 1 FROM unit_commands c
                   WHERE c.unit_id = x.unit_id AND c.cmd->>'type' = x.type AND c.cmd->'p'->>'trip' = x.trip_id::text)

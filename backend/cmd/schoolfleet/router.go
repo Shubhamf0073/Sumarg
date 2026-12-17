@@ -9,6 +9,7 @@ import (
 
 	"github.com/Shubhamf0073/previa-school-fleet/backend/internal/admin/adminauth"
 	"github.com/Shubhamf0073/previa-school-fleet/backend/internal/admin/schools"
+	"github.com/Shubhamf0073/previa-school-fleet/backend/internal/admin/units"
 	crewincidents "github.com/Shubhamf0073/previa-school-fleet/backend/internal/driver/incidents"
 	crewmarks "github.com/Shubhamf0073/previa-school-fleet/backend/internal/driver/marks"
 	crewsos "github.com/Shubhamf0073/previa-school-fleet/backend/internal/driver/sos"
@@ -69,6 +70,7 @@ func registerAPI(api huma.API) {
 	reports.Register(api)
 	adminauth.Register(api)
 	schools.Register(api)
+	units.Register(api)
 }
 
 // mountAPI serves registerAPI's operations on r. main and the isolation walker both use it, so the walker tests

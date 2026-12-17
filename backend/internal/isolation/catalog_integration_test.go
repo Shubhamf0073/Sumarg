@@ -24,6 +24,14 @@ var noCompositeKey = map[string]string{
 	"agent_commissions":  "platform-only (no sf_app grant); never a FK target",
 }
 
+// FKs between tenant tables allowed without tenant_id on both sides (each reviewed; keep this list short).
+var fkWithoutTenant = map[string]string{
+	"trips.trips_unit_id_fkey": "bus_units.tenant_id is the unit's current school; a unit moves school " +
+		"(docs/05 §13, M6.3) and history must keep naming it. Trigger unit_of_row_tenant checks the school " +
+		"whenever unit_id is set or changed",
+	"boardings.boardings_unit_id_fkey": "as trips_unit_id_fkey",
+}
+
 // The only SECURITY DEFINER functions allowed (rules/sql.md; adding one needs an ADR line in docs/02).
 var securityDefiners = []string{"drop_old_position_partitions", "ensure_position_partitions", "tenant_by_code"}
 
@@ -230,6 +238,9 @@ func TestCompositeKeys(t *testing.T) {
 		       OR NOT EXISTS (SELECT 1 FROM pg_attribute a
 		                   WHERE a.attrelid = k.confrelid AND a.attnum = ANY (k.confkey) AND a.attname = 'tenant_id'))
 		ORDER BY 1, 2`) {
+		if _, ok := fkWithoutTenant[r[0]+"."+r[1]]; ok {
+			continue
+		}
 		t.Errorf("%s.%s → %s: FK between tenant tables without tenant_id on both sides", r[0], r[1], r[2])
 	}
 	// The exemption above holds only while nothing references those tables.

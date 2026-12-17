@@ -267,6 +267,20 @@
         ],
         "type": "object"
       },
+      "AllocateInBody": {
+        "additionalProperties": false,
+        "properties": {
+          "school_id": {
+            "format": "int64",
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "school_id"
+        ],
+        "type": "object"
+      },
       "Announcement": {
         "additionalProperties": false,
         "properties": {
@@ -967,6 +981,95 @@
         },
         "required": [
           "items"
+        ],
+        "type": "object"
+      },
+      "CommandIn": {
+        "additionalProperties": false,
+        "properties": {
+          "confirm": {
+            "description": "required true for FACTORY_RESET (superadmin only)",
+            "type": "boolean"
+          },
+          "type": {
+            "enum": [
+              "REBOOT",
+              "PING",
+              "BUZZER_TEST",
+              "REQUEST_STATUS",
+              "FACTORY_RESET"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "type"
+        ],
+        "type": "object"
+      },
+      "CommandOutBody": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "type": "object"
+      },
+      "CommandRow": {
+        "additionalProperties": false,
+        "properties": {
+          "acked_at": {
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "created_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "id": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "result": {
+            "description": "the unit's ack, as received"
+          },
+          "sent_at": {
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "status": {
+            "enum": [
+              "queued",
+              "sent",
+              "acked",
+              "failed",
+              "expired"
+            ],
+            "type": "string"
+          },
+          "type": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "type",
+          "status",
+          "created_at",
+          "sent_at",
+          "acked_at",
+          "result"
         ],
         "type": "object"
       },
@@ -2085,6 +2188,39 @@
         ],
         "type": "object"
       },
+      "HistoryEntry": {
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "type": "string"
+          },
+          "actor": {
+            "type": "string"
+          },
+          "at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "school_id": {
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "summary": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "at",
+          "actor",
+          "action",
+          "summary",
+          "school_id"
+        ],
+        "type": "object"
+      },
       "Holiday": {
         "additionalProperties": false,
         "properties": {
@@ -2497,6 +2633,20 @@
         ],
         "type": "object"
       },
+      "InstallInBody": {
+        "additionalProperties": false,
+        "properties": {
+          "vehicle_id": {
+            "format": "int64",
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "vehicle_id"
+        ],
+        "type": "object"
+      },
       "Invite": {
         "additionalProperties": false,
         "properties": {
@@ -2798,6 +2948,33 @@
         },
         "required": [
           "schools",
+          "next"
+        ],
+        "type": "object"
+      },
+      "ListOutBody15": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/Unit"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "next": {
+            "description": "null on the last page",
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "items",
           "next"
         ],
         "type": "object"
@@ -4653,6 +4830,38 @@
         ],
         "type": "object"
       },
+      "Provision": {
+        "additionalProperties": false,
+        "properties": {
+          "hw_rev": {
+            "pattern": "^[A-Z0-9]{1,4}$",
+            "type": "string"
+          },
+          "iccid": {
+            "pattern": "^[0-9]{18,22}$",
+            "type": "string"
+          },
+          "imei": {
+            "pattern": "^[0-9]{15}$",
+            "type": "string"
+          },
+          "secret": {
+            "description": "the station's 32-character secret; stored only as argon2id, never returned",
+            "pattern": "^[A-Za-z0-9_-]{32}$",
+            "type": "string"
+          },
+          "uid": {
+            "pattern": "^SB-[0-9A-F]{6}$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "uid",
+          "hw_rev",
+          "secret"
+        ],
+        "type": "object"
+      },
       "PushTokenInBody": {
         "additionalProperties": false,
         "properties": {
@@ -4678,6 +4887,38 @@
           "platform",
           "fcm_token",
           "app_version"
+        ],
+        "type": "object"
+      },
+      "Ref": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "label": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "label"
+        ],
+        "type": "object"
+      },
+      "ReplaceInBody": {
+        "additionalProperties": false,
+        "properties": {
+          "new_unit_id": {
+            "description": "an allocated unit of the same school",
+            "format": "int64",
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "new_unit_id"
         ],
         "type": "object"
       },
@@ -4779,6 +5020,34 @@
         },
         "required": [
           "items"
+        ],
+        "type": "object"
+      },
+      "RetireInBody": {
+        "additionalProperties": false,
+        "properties": {
+          "reason": {
+            "maxLength": 200,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "reason"
+        ],
+        "type": "object"
+      },
+      "ReturnInBody": {
+        "additionalProperties": false,
+        "properties": {
+          "secret": {
+            "description": "the new secret from re-provisioning",
+            "pattern": "^[A-Za-z0-9_-]{32}$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "secret"
         ],
         "type": "object"
       },
@@ -5203,6 +5472,30 @@
           "id",
           "code",
           "name"
+        ],
+        "type": "object"
+      },
+      "SchoolBus": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "installed_uid": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "label": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "label",
+          "installed_uid"
         ],
         "type": "object"
       },
@@ -6758,6 +7051,223 @@
           "id",
           "label",
           "reg_no"
+        ],
+        "type": "object"
+      },
+      "Unit": {
+        "additionalProperties": false,
+        "properties": {
+          "bus": {
+            "$ref": "#/components/schemas/Ref",
+            "description": "label = the bus label and registration"
+          },
+          "fw_channel": {
+            "type": "string"
+          },
+          "fw_version": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "hw_rev": {
+            "type": "string"
+          },
+          "iccid": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "imei": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "last_seen_at": {
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "school": {
+            "$ref": "#/components/schemas/Ref",
+            "description": "label = the school's display name"
+          },
+          "status": {
+            "enum": [
+              "stock",
+              "allocated",
+              "installed",
+              "repair",
+              "retired"
+            ],
+            "type": "string"
+          },
+          "uid": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "uid",
+          "hw_rev",
+          "imei",
+          "iccid",
+          "fw_version",
+          "fw_channel",
+          "status",
+          "last_seen_at",
+          "school",
+          "bus"
+        ],
+        "type": "object"
+      },
+      "UnitDetail": {
+        "additionalProperties": false,
+        "properties": {
+          "allocated_at": {
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "bus": {
+            "$ref": "#/components/schemas/Ref",
+            "description": "label = the bus label and registration"
+          },
+          "commands": {
+            "items": {
+              "$ref": "#/components/schemas/CommandRow"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "created_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "fw_channel": {
+            "type": "string"
+          },
+          "fw_version": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "history": {
+            "items": {
+              "$ref": "#/components/schemas/HistoryEntry"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "hw_rev": {
+            "type": "string"
+          },
+          "iccid": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "imei": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "installed_at": {
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "last_seen_at": {
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "last_status": {
+            "description": "the unit's last status/birth message (docs/13 §4)"
+          },
+          "school": {
+            "$ref": "#/components/schemas/Ref",
+            "description": "label = the school's display name"
+          },
+          "school_buses": {
+            "description": "the school's buses (allocated unit: where it can go)",
+            "items": {
+              "$ref": "#/components/schemas/SchoolBus"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "spare_units": {
+            "description": "the school's allocated units (installed unit: what can replace it)",
+            "items": {
+              "$ref": "#/components/schemas/Ref"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "status": {
+            "enum": [
+              "stock",
+              "allocated",
+              "installed",
+              "repair",
+              "retired"
+            ],
+            "type": "string"
+          },
+          "uid": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "allocated_at",
+          "installed_at",
+          "created_at",
+          "last_status",
+          "history",
+          "commands",
+          "school_buses",
+          "spare_units",
+          "id",
+          "uid",
+          "hw_rev",
+          "imei",
+          "iccid",
+          "fw_version",
+          "fw_channel",
+          "status",
+          "last_seen_at",
+          "school",
+          "bus"
         ],
         "type": "object"
       },
@@ -8693,6 +9203,770 @@
         "summary": "Reactivate a deactivated owner/admin login: old password dropped, a new one-time link returned",
         "tags": [
           "admin-schools"
+        ]
+      }
+    },
+    "/api/admin/units": {
+      "get": {
+        "operationId": "units-list",
+        "parameters": [
+          {
+            "description": "cursor from the previous page's next",
+            "explode": false,
+            "in": "query",
+            "name": "before",
+            "schema": {
+              "description": "cursor from the previous page's next",
+              "format": "int64",
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          {
+            "explode": false,
+            "in": "query",
+            "name": "status",
+            "schema": {
+              "enum": [
+                "stock",
+                "allocated",
+                "installed",
+                "repair",
+                "retired"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "explode": false,
+            "in": "query",
+            "name": "school",
+            "schema": {
+              "format": "int64",
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "start of the uid, IMEI or ICCID (uppercase)",
+            "explode": false,
+            "in": "query",
+            "name": "q",
+            "schema": {
+              "description": "start of the uid, IMEI or ICCID (uppercase)",
+              "maxLength": 22,
+              "pattern": "^[A-Z0-9-]*$",
+              "type": "string"
+            }
+          },
+          {
+            "explode": false,
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "default": 200,
+              "format": "int32",
+              "maximum": 200,
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ListOutBody15"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Units, newest first (paged by before): school, bus, firmware, last seen",
+        "tags": [
+          "admin-units"
+        ]
+      },
+      "post": {
+        "operationId": "units-provision",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Provision"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnitDetail"
+                }
+              }
+            },
+            "description": "Created"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Register a unit from the provisioning station into stock; the secret is stored only as argon2id",
+        "tags": [
+          "admin-units"
+        ]
+      }
+    },
+    "/api/admin/units/{id}": {
+      "get": {
+        "operationId": "units-get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnitDetail"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "One unit: details, last status, history (audit) and the last 50 commands",
+        "tags": [
+          "admin-units"
+        ]
+      }
+    },
+    "/api/admin/units/{id}/allocate": {
+      "post": {
+        "operationId": "units-allocate",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AllocateInBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnitDetail"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "A stock unit joins a school (allocated)",
+        "tags": [
+          "admin-units"
+        ]
+      }
+    },
+    "/api/admin/units/{id}/commands": {
+      "post": {
+        "operationId": "units-command",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CommandIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommandOutBody"
+                }
+              }
+            },
+            "description": "Created"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Queue a command for the unit (sent while it is connected, expires after 24 h)",
+        "tags": [
+          "admin-units"
+        ]
+      }
+    },
+    "/api/admin/units/{id}/install": {
+      "post": {
+        "operationId": "units-install",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/InstallInBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnitDetail"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "An allocated unit goes on a bus of its school that has no unit; the bus's open trips take it",
+        "tags": [
+          "admin-units"
+        ]
+      }
+    },
+    "/api/admin/units/{id}/replace": {
+      "post": {
+        "operationId": "units-replace",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReplaceInBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnitDetail"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Swap an installed unit for an allocated one of the same school; the old goes to repair, a running trip ends",
+        "tags": [
+          "admin-units"
+        ]
+      }
+    },
+    "/api/admin/units/{id}/retire": {
+      "post": {
+        "operationId": "units-retire",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RetireInBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnitDetail"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Retire a unit (final; connections refused); a running trip of its bus ends. Superadmin only",
+        "tags": [
+          "admin-units"
+        ]
+      }
+    },
+    "/api/admin/units/{id}/return": {
+      "post": {
+        "operationId": "units-return",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReturnInBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnitDetail"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "An allocated or repaired unit back to stock with a new station secret (re-provisioned)",
+        "tags": [
+          "admin-units"
         ]
       }
     },
