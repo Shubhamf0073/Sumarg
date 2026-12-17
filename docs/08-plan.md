@@ -442,7 +442,7 @@ and its host tests, Expo app config.
     decision 2026-12-17, replaces M5.1a's 7-day window + app-side read marks): new tenant table of
     (guardian, announcement) reads, a mark-read endpoint, `GET /parent/home` returns the announcements I haven't
     read (scope as now: school-wide or a campus/route of one of my active children), same on every phone
-    (docs/04 to update with it). Still to confirm with the human: trip timeline limited to the last 14 days; a photo
+    (docs/04 to update with it). Confirmed 2026-12-17 (human): trip timeline limited to the last 14 days; a photo
     with no `expires_at` counts as kept
   - [ ] M5.1c Parent screens: home, child, live map + ETA, trip timeline, notifications, absence, requests,
     settings/language (en/gu/hi), focus-aware 10 s polling on live only
