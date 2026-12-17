@@ -48,7 +48,7 @@ func GetHome(ctx context.Context) (*ParentHome, error) {
 	if err != nil {
 		return nil, err
 	}
-	today, err := q.ParentToday(ctx)
+	today, err := q.ParentToday(ctx, p.GuardianID)
 	if err != nil {
 		return nil, fmt.Errorf("parent home: today: %w", err)
 	}
@@ -60,13 +60,48 @@ func GetHome(ctx context.Context) (*ParentHome, error) {
 	if err != nil {
 		return nil, fmt.Errorf("parent home: announcements: %w", err)
 	}
-	out := &ParentHome{Today: today.Time.Format(time.DateOnly), Children: homeChildren(legs),
+	out := &ParentHome{Today: today.Today.Time.Format(time.DateOnly), Language: today.Language, Children: homeChildren(legs),
 		Announcements: make([]ParentAnnouncement, 0, len(ann))}
 	for _, a := range ann {
 		out.Announcements = append(out.Announcements, ParentAnnouncement{ID: a.ID, Title: a.Title, Body: a.Body,
 			CreatedAt: a.CreatedAt})
 	}
 	return out, nil
+}
+
+// ChildStops lists the stops my active child may ask to change to (the set POST /parent/requests accepts), grouped
+// by route: two statements.
+func ChildStops(ctx context.Context, id int64) ([]ParentRouteStops, error) {
+	p, q, err := start(ctx)
+	if err != nil {
+		return nil, err
+	}
+	c, err := q.ParentRequestChild(ctx, id, p.GuardianID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, errChildNotFound
+	}
+	if err != nil {
+		return nil, fmt.Errorf("parent child stops: child: %w", err)
+	}
+	rows, err := q.ParentCampusStops(ctx, c.CampusID)
+	if err != nil {
+		return nil, fmt.Errorf("parent child stops: %w", err)
+	}
+	return routeStops(rows), nil
+}
+
+// routeStops groups the stops (ordered by route) into routes.
+func routeStops(rows []tenantq.ParentCampusStopsRow) []ParentRouteStops {
+	out := []ParentRouteStops{}
+	for _, r := range rows {
+		if len(out) == 0 || out[len(out)-1].Route.ID != r.RouteID {
+			out = append(out, ParentRouteStops{Direction: r.Direction,
+				Route: ParentRouteRef{ID: r.RouteID, Code: r.RouteCode, Name: r.RouteName}, Stops: []ParentStopOption{}})
+		}
+		last := &out[len(out)-1]
+		last.Stops = append(last.Stops, ParentStopOption{ID: r.ID, Name: r.Name})
+	}
+	return out
 }
 
 // homeChildren groups the legs (ordered by child, to school first) into children.

@@ -195,5 +195,18 @@ ORDER BY n.id DESC
 LIMIT @lim::int;
 
 -- name: ParentToday :one
--- Parent app → Home (M5.1a): today's date in IST, by the database's clock (the same one the other home queries use).
-SELECT (now() AT TIME ZONE 'Asia/Kolkata')::date AS today;
+-- Parent app → Home (M5.1a): today's date in IST, by the database's clock (the same one the other home queries use),
+-- and my app/push language (M5.1c: the app shows and applies it on every phone).
+SELECT (now() AT TIME ZONE 'Asia/Kolkata')::date AS today, g.language
+FROM guardians g
+WHERE g.id = @guardian_id;
+
+-- name: ParentCampusStops :many
+-- Parent app → new stop-change request (M5.1c picker): the stops my child may ask for, the same set
+-- POST /parent/requests accepts (active stops on active routes of the child's campus); to school first, by route
+-- code, in route order. After ParentRequestChild (scope).
+SELECT r.direction, r.id AS route_id, r.code AS route_code, r.name AS route_name, s.id, s.name
+FROM routes r
+JOIN stops s ON s.tenant_id = r.tenant_id AND s.route_id = r.id
+WHERE r.campus_id = @campus_id::bigint AND r.is_active AND s.is_active
+ORDER BY r.direction = 'from_school', r.code, s.seq;

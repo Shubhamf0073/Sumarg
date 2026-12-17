@@ -1,10 +1,16 @@
 import { getLocales } from "expo-localization";
+import { useSyncExternalStore } from "react";
 import en from "./en.json";
 import gu from "./gu.json";
 import hi from "./hi.json";
 
 export type StringKey = keyof typeof en;
 export type Lang = "en" | "gu" | "hi";
+
+export const LANGS: readonly Lang[] = ["en", "gu", "hi"];
+
+/** Language names in their own script, whatever the app's language. */
+export const LANG_NAMES: Record<Lang, string> = { en: "English", gu: "ગુજરાતી", hi: "हिन्दी" };
 
 const TABLES: Record<Lang, Record<string, string>> = { en, gu, hi };
 
@@ -13,12 +19,38 @@ export function pickLang(code: string | null | undefined): Lang {
 }
 
 let lang: Lang = "en";
+const listeners = new Set<() => void>();
 
-/** Device language by default; call with a profile choice once one exists. */
+/** Device language by default; the parent's saved language (from `/parent/home`) once it is known. */
 export function initLang(override?: Lang): void {
-  lang = override ?? pickLang(getLocales()[0]?.languageCode);
+  const next = override ?? pickLang(getLocales()[0]?.languageCode);
+  if (next === lang) return;
+  lang = next;
+  for (const l of listeners) l();
+}
+
+export function currentLang(): Lang {
+  return lang;
+}
+
+/** Re-renders on a language change; the root layout keys the screens by it so every `t()` is read again. */
+export function useLang(): Lang {
+  return useSyncExternalStore(
+    (l) => {
+      listeners.add(l);
+      return () => {
+        listeners.delete(l);
+      };
+    },
+    () => lang,
+  );
 }
 
 export function t(key: StringKey): string {
   return TABLES[lang][key] ?? en[key];
+}
+
+/** `t()` with `{name}` placeholders filled in. */
+export function tf(key: StringKey, vars: Record<string, string | number>): string {
+  return t(key).replace(/\{(\w+)\}/g, (m, k: string) => (k in vars ? String(vars[k]) : m));
 }

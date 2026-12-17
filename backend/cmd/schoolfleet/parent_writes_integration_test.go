@@ -123,6 +123,38 @@ func TestParentWrites(t *testing.T) {
 		wantCode(t, "cancel today's from-school after 12:00", r, http.StatusConflict, "absence_cutoff")
 	}
 
+	// ── Stops a child may ask for (M5.1c picker): active stops on active routes of the child's campus ──
+	e.exec(t, `INSERT INTO stops (tenant_id, route_id, seq, name, lat, lon, planned_offset_s, is_active)
+		VALUES ($1, $2, 3, 'Closed Gate', 23.02, 72.52, 1200, false)`, a.id, pa.route)
+	stopNames := func(call func(string, string, any) resp, student, route int64) (string, int) {
+		r := call(http.MethodGet, idPath(family.PathChildStops, student), nil)
+		if r.code != http.StatusOK {
+			return "", r.code
+		}
+		for _, it := range r.body["items"].([]any) {
+			m := it.(map[string]any)
+			if int64(m["route"].(map[string]any)["id"].(float64)) != route {
+				continue
+			}
+			var names []string
+			for _, st := range m["stops"].([]any) {
+				names = append(names, st.(map[string]any)["name"].(string))
+			}
+			return m["direction"].(string) + ":" + strings.Join(names, "|"), r.code
+		}
+		return "", r.code
+	}
+	if got, code := stopNames(me, pa.student, pa.route); got != "to_school:Gate 1|Gate 2" {
+		t.Fatalf("child stops: %q (%d)", got, code)
+	}
+	if got, code := stopNames(co, pa.student, pa.route); got != "to_school:Gate 1|Gate 2" {
+		t.Fatalf("child stops (co-guardian): %q (%d)", got, code)
+	}
+	wantCode(t, "child stops: another family's child", me(http.MethodGet, idPath(family.PathChildStops, pa.otherStudent), nil),
+		http.StatusNotFound, "not_found")
+	wantCode(t, "child stops: other school's child", me(http.MethodGet, idPath(family.PathChildStops, pb.student), nil),
+		http.StatusNotFound, "not_found")
+
 	// ── Requests ──
 	stopChange := map[string]any{"student_id": pa.student, "kind": "stop_change",
 		"details": map[string]any{"direction": "to_school", "stop_id": pa.stop2, "note": "moved house"}}
@@ -179,6 +211,13 @@ func TestParentWrites(t *testing.T) {
 	e.q(t, `SELECT count(*) FROM audit_log WHERE action = 'guardian.language_changed' AND guardian_id = $1`, &audited, pa.guardian)
 	if lang(pa.guardian) != "gu" || lang(second) != "en" || lang(pa.otherGuardian) != "en" || audited != 1 {
 		t.Fatalf("language: me %s, co %s, other %s, audit rows %d", lang(pa.guardian), lang(second), lang(pa.otherGuardian), audited)
+	}
+	// Home carries my own language (M5.1c: the app applies it on every phone), not a co-guardian's.
+	homeLang := func(call func(string, string, any) resp) any {
+		return call(http.MethodGet, family.PathHome, nil).body["language"]
+	}
+	if me, c, o := homeLang(me), homeLang(co), homeLang(other); me != "gu" || c != "en" || o != "en" {
+		t.Fatalf("home language: me %v, co %v, other %v", me, c, o)
 	}
 
 	// ── Announcement reads ──

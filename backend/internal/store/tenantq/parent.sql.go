@@ -146,6 +146,53 @@ func (q *Queries) ParentBoardingPhoto(ctx context.Context, iD int64, guardianID 
 	return i, err
 }
 
+const parentCampusStops = `-- name: ParentCampusStops :many
+SELECT r.direction, r.id AS route_id, r.code AS route_code, r.name AS route_name, s.id, s.name
+FROM routes r
+JOIN stops s ON s.tenant_id = r.tenant_id AND s.route_id = r.id
+WHERE r.campus_id = $1::bigint AND r.is_active AND s.is_active
+ORDER BY r.direction = 'from_school', r.code, s.seq
+`
+
+type ParentCampusStopsRow struct {
+	Direction string
+	RouteID   int64
+	RouteCode string
+	RouteName string
+	ID        int64
+	Name      string
+}
+
+// Parent app → new stop-change request (M5.1c picker): the stops my child may ask for, the same set
+// POST /parent/requests accepts (active stops on active routes of the child's campus); to school first, by route
+// code, in route order. After ParentRequestChild (scope).
+func (q *Queries) ParentCampusStops(ctx context.Context, campusID int64) ([]ParentCampusStopsRow, error) {
+	rows, err := q.db.Query(ctx, parentCampusStops, campusID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ParentCampusStopsRow{}
+	for rows.Next() {
+		var i ParentCampusStopsRow
+		if err := rows.Scan(
+			&i.Direction,
+			&i.RouteID,
+			&i.RouteCode,
+			&i.RouteName,
+			&i.ID,
+			&i.Name,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const parentChild = `-- name: ParentChild :one
 SELECT st.id, st.name, st.class_name, st.section,
        tr.id AS to_route_id, tr.code AS to_route_code, tr.name AS to_route_name, tr.planned_start AS to_planned_start,
@@ -503,15 +550,23 @@ func (q *Queries) ParentNotifications(ctx context.Context, guardianID int64, aft
 }
 
 const parentToday = `-- name: ParentToday :one
-SELECT (now() AT TIME ZONE 'Asia/Kolkata')::date AS today
+SELECT (now() AT TIME ZONE 'Asia/Kolkata')::date AS today, g.language
+FROM guardians g
+WHERE g.id = $1
 `
 
-// Parent app → Home (M5.1a): today's date in IST, by the database's clock (the same one the other home queries use).
-func (q *Queries) ParentToday(ctx context.Context) (pgtype.Date, error) {
-	row := q.db.QueryRow(ctx, parentToday)
-	var today pgtype.Date
-	err := row.Scan(&today)
-	return today, err
+type ParentTodayRow struct {
+	Today    pgtype.Date
+	Language string
+}
+
+// Parent app → Home (M5.1a): today's date in IST, by the database's clock (the same one the other home queries use),
+// and my app/push language (M5.1c: the app shows and applies it on every phone).
+func (q *Queries) ParentToday(ctx context.Context, guardianID int64) (ParentTodayRow, error) {
+	row := q.db.QueryRow(ctx, parentToday, guardianID)
+	var i ParentTodayRow
+	err := row.Scan(&i.Today, &i.Language)
+	return i, err
 }
 
 const parentTrip = `-- name: ParentTrip :one

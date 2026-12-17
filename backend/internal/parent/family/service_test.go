@@ -60,3 +60,19 @@ func TestTripChildren(t *testing.T) {
 		t.Fatalf("tripChildren = %+v", got)
 	}
 }
+
+func TestRouteStops(t *testing.T) {
+	rows := []tenantq.ParentCampusStopsRow{
+		{Direction: "to_school", RouteID: 10, RouteCode: "R-01", RouteName: "East", ID: 1, Name: "Gate 1"},
+		{Direction: "to_school", RouteID: 10, RouteCode: "R-01", RouteName: "East", ID: 2, Name: "Gate 2"},
+		{Direction: "from_school", RouteID: 11, RouteCode: "R-01", RouteName: "East PM", ID: 3, Name: "Gate 1"},
+	}
+	got := routeStops(rows)
+	if len(got) != 2 || got[0].Route.ID != 10 || len(got[0].Stops) != 2 || got[0].Stops[1].ID != 2 ||
+		got[1].Direction != "from_school" || len(got[1].Stops) != 1 {
+		t.Fatalf("routeStops = %+v", got)
+	}
+	if empty := routeStops(nil); empty == nil || len(empty) != 0 {
+		t.Fatalf("no stops must be an empty list, got %#v", empty)
+	}
+}

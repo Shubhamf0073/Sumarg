@@ -657,6 +657,25 @@
         ],
         "type": "object"
       },
+      "ChildStopsOutBody": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "description": "to school first, by route code",
+            "items": {
+              "$ref": "#/components/schemas/ParentRouteStops"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "type": "object"
+      },
       "CreateBody": {
         "additionalProperties": false,
         "properties": {
@@ -2466,6 +2485,15 @@
               "null"
             ]
           },
+          "language": {
+            "description": "my app and push language (PATCH /parent/settings)",
+            "enum": [
+              "en",
+              "gu",
+              "hi"
+            ],
+            "type": "string"
+          },
           "today": {
             "description": "YYYY-MM-DD, IST",
             "type": "string"
@@ -2473,6 +2501,7 @@
         },
         "required": [
           "today",
+          "language",
           "children",
           "announcements"
         ],
@@ -2792,6 +2821,53 @@
         "required": [
           "id",
           "code",
+          "name"
+        ],
+        "type": "object"
+      },
+      "ParentRouteStops": {
+        "additionalProperties": false,
+        "properties": {
+          "direction": {
+            "enum": [
+              "to_school",
+              "from_school"
+            ],
+            "type": "string"
+          },
+          "route": {
+            "$ref": "#/components/schemas/ParentRouteRef"
+          },
+          "stops": {
+            "items": {
+              "$ref": "#/components/schemas/ParentStopOption"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "direction",
+          "route",
+          "stops"
+        ],
+        "type": "object"
+      },
+      "ParentStopOption": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
           "name"
         ],
         "type": "object"
@@ -8945,6 +9021,79 @@
           }
         },
         "summary": "Child card: routes and stops, other guardians (names only), absences ahead, 14 days of boardings",
+        "tags": [
+          "parent"
+        ]
+      }
+    },
+    "/api/parent/children/{id}/stops": {
+      "get": {
+        "operationId": "parent-child-stops",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChildStopsOutBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Stops my child may ask to change to: active stops on active routes of the child's campus, by route",
         "tags": [
           "parent"
         ]

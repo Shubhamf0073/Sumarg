@@ -3,7 +3,7 @@ import { installId } from "../session/install";
 import { clearSession, currentToken, setMustChangePin } from "../session/store";
 import type { paths } from "./schema";
 
-const BASE_URL = process.env.EXPO_PUBLIC_API_URL ?? "https://sumarg.previasoftwares.com";
+export const BASE_URL = process.env.EXPO_PUBLIC_API_URL ?? "https://sumarg.previasoftwares.com";
 
 const auth: Middleware = {
   async onRequest({ request }) {

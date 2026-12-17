@@ -1,7 +1,7 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { Redirect, Slot, useSegments } from "expo-router";
 import { useEffect } from "react";
-import { initLang } from "../src/i18n";
+import { initLang, useLang } from "../src/i18n";
 import { homeGroup, LANDING } from "../src/session/principal";
 import { loadSession, useSession } from "../src/session/store";
 
@@ -15,6 +15,7 @@ initLang();
 function Gate() {
   const { ready, session } = useSession();
   const group = useSegments()[0];
+  const lang = useLang();
 
   if (!ready) return null;
 
@@ -22,7 +23,8 @@ function Gate() {
   if (group !== wanted) {
     return <Redirect href={LANDING[wanted]} />;
   }
-  return <Slot />;
+  // A language change re-renders every screen so each `t()` is read again.
+  return <Slot key={lang} />;
 }
 
 export default function RootLayout() {

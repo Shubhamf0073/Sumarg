@@ -432,7 +432,7 @@ and its host tests, Expo app config.
     missing in `frontend/` and `mobile/` node_modules here (portal/app lint not run; `tsc` passes).
 
 ### M5 — Mobile app (3 d, lane 2 from M1)
-- [ ] M5.1 Parent: home, child, live map (react-native-maps, Google), ETA, trip timeline, notifications, absence, requests, settings, language
+- [x] M5.1 Parent: home, child, live map (react-native-maps, Google), ETA, trip timeline, notifications, absence, requests, settings, language
   (split 2026-12-17, human decision: a = read API, b = write API, c = screens; settings = language only in Phase 1,
   per-parent notification toggles are open question V16; absence cutoffs fixed at 06:00 / 12:00 IST)
   - [x] M5.1a Parent read API: `GET /parent/home`, `/parent/children/{id}`, `/parent/trips/{id}`,
@@ -451,8 +451,18 @@ and its host tests, Expo app config.
   - [ ] Follow-ups (M5.1b): the gu/hi `absence_ack` wording wants a native speaker's check; staff aren't told of a new
     parent request (portal inbox M6.1 only) — push/alert to the campus's transport manager?; cancelling an absence
     sends no push to the co-guardians
-  - [ ] M5.1c Parent screens: home, child, live map + ETA, trip timeline, notifications, absence, requests,
-    settings/language (en/gu/hi), focus-aware 10 s polling on live only
+  - [x] M5.1c Parent screens: home, child, live map + ETA, trip timeline, notifications, absence, requests,
+    settings/language (en/gu/hi), focus-aware 10 s polling on live only. Done: `app/(parent)/*` (tabs + hidden
+    `child/[id]`, `trip/[id]`, `absence`, `requests`, `request-new`), hooks `src/api/parent.ts` (writes update the
+    cache), `src/parent/` (IST format, polyline decode, deep links, request details, `useScreenActive`) with jest
+    tests, `src/ui/kit.tsx`; language reactive (`useLang`, screens re-keyed); human decision 2026-12-17:
+    `GET /parent/home` returns my `language` (two-school integration check), the app applies it on load; a phone in
+    gu/hi whose saved language differs gets a one-time Home card ("Use ગુજરાતી for the app and notifications?" →
+    `PATCH /parent/settings`, or keep), once per install, an English phone never overrides a saved gu/hi; stop-change
+    picker: new `GET /parent/children/{id}/stops` (the set `POST /parent/requests` accepts; scope-walked, two-school
+    test), the form sends `stop_id`, the note stays for a stop not listed
+  - [ ] Follow-ups (M5.1c): not run on a device/emulator yet (Maps keys are EAS placeholders); gu/hi UI strings want
+    a native speaker's check; Biome's native binary is still missing in `mobile/` and `frontend/` (app lint not run)
 - [ ] M5.2 Driver/attendant: today, inspection, start/end, stop list with students, manual mark + QR fallback, SOS, incidents with photos
 - [ ] M5.3 Push handling (foreground/background, deep links), secure storage, session expiry, offline banners — iOS
   registers an **FCM** token on iOS too (Firebase iOS messaging SDK via `/add-dependency`, M4.4 decision 2026-12-16;

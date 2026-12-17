@@ -15,6 +15,7 @@ import (
 const (
 	PathHome          = "/api/parent/home"
 	PathChild         = "/api/parent/children/{id}"
+	PathChildStops    = "/api/parent/children/{id}/stops"
 	PathTrip          = "/api/parent/trips/{id}"
 	PathPhoto         = "/api/parent/boardings/{id}/photo"
 	PathNotifications = "/api/parent/notifications"
@@ -33,6 +34,11 @@ func Register(api huma.API) {
 		Summary: "Child card: routes and stops, other guardians (names only), absences ahead, 14 days of boardings",
 		Errors:  errs,
 	}, child)
+	huma.Register(api, huma.Operation{
+		OperationID: "parent-child-stops", Method: http.MethodGet, Path: PathChildStops, Tags: []string{"parent"},
+		Summary: "Stops my child may ask to change to: active stops on active routes of the child's campus, by route",
+		Errors:  errs,
+	}, childStops)
 	huma.Register(api, huma.Operation{
 		OperationID: "parent-trip", Method: http.MethodGet, Path: PathTrip, Tags: []string{"parent"},
 		Summary: "Trip timeline: stops passed and my children's board/alight (a trip of the last 14 days)",
@@ -100,6 +106,7 @@ type ParentAnnouncement struct {
 // ParentHome is the parent app's home screen.
 type ParentHome struct {
 	Today         string               `json:"today" doc:"YYYY-MM-DD, IST"`
+	Language      string               `json:"language" enum:"en,gu,hi" doc:"my app and push language (PATCH /parent/settings)"`
 	Children      []ParentHomeChild    `json:"children"`
 	Announcements []ParentAnnouncement `json:"announcements" doc:"the ones I have not read, of the last 30 days, newest first, at most 20"`
 }
@@ -250,6 +257,35 @@ func child(ctx context.Context, in *idIn) (*childOut, error) {
 		return nil, err
 	}
 	return &childOut{*c}, nil
+}
+
+// ParentStopOption is a stop a parent may ask for.
+type ParentStopOption struct {
+	ID   int64  `json:"id"`
+	Name string `json:"name"`
+}
+
+// ParentRouteStops is one active route of the child's campus with its active stops in route order.
+type ParentRouteStops struct {
+	Direction string             `json:"direction" enum:"to_school,from_school"`
+	Route     ParentRouteRef     `json:"route"`
+	Stops     []ParentStopOption `json:"stops"`
+}
+
+type childStopsOut struct {
+	Body struct {
+		Items []ParentRouteStops `json:"items" doc:"to school first, by route code"`
+	}
+}
+
+func childStops(ctx context.Context, in *idIn) (*childStopsOut, error) {
+	rs, err := ChildStops(ctx, in.ID)
+	if err != nil {
+		return nil, err
+	}
+	out := &childStopsOut{}
+	out.Body.Items = rs
+	return out, nil
 }
 
 type tripOut struct{ Body ParentTrip }

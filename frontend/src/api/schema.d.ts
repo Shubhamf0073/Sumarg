@@ -584,6 +584,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/parent/children/{id}/stops": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Stops my child may ask to change to: active stops on active routes of the child's campus, by route */
+        get: operations["parent-child-stops"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/parent/home": {
         parameters: {
             query?: never;
@@ -1431,6 +1448,10 @@ export interface components {
             current_password: string;
             new_password: string;
         };
+        ChildStopsOutBody: {
+            /** @description to school first, by route code */
+            items: components["schemas"]["ParentRouteStops"][] | null;
+        };
         CreateBody: {
             campuses: components["schemas"]["CampusIn"][] | null;
             owner: components["schemas"]["OwnerIn"];
@@ -2019,6 +2040,11 @@ export interface components {
             /** @description the ones I have not read, of the last 30 days, newest first, at most 20 */
             announcements: components["schemas"]["ParentAnnouncement"][] | null;
             children: components["schemas"]["ParentHomeChild"][] | null;
+            /**
+             * @description my app and push language (PATCH /parent/settings)
+             * @enum {string}
+             */
+            language: "en" | "gu" | "hi";
             /** @description YYYY-MM-DD, IST */
             today: string;
         };
@@ -2126,6 +2152,17 @@ export interface components {
         };
         ParentRouteRef: {
             code: string;
+            /** Format: int64 */
+            id: number;
+            name: string;
+        };
+        ParentRouteStops: {
+            /** @enum {string} */
+            direction: "to_school" | "from_school";
+            route: components["schemas"]["ParentRouteRef"];
+            stops: components["schemas"]["ParentStopOption"][] | null;
+        };
+        ParentStopOption: {
             /** Format: int64 */
             id: number;
             name: string;
@@ -5615,6 +5652,64 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ParentChild"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+        };
+    };
+    "parent-child-stops": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChildStopsOutBody"];
                 };
             };
             /** @description Unauthorized */
