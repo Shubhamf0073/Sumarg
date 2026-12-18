@@ -28,7 +28,7 @@ export DB_OWNER_PASSWORD ?= $(DEV_PW)
 SQLC_VERSION := v1.31.1
 GOLANGCI_VERSION := v2.15.0
 
-.PHONY: help tools dev-db dev-db-down migrate seed run web app sim test test-integration fw-test fw-build lint fmt sqlc gen-api schema-diff e2e staging-up staging-down staging-logs staging-seed staging-sim
+.PHONY: help tools dev-db dev-db-down migrate seed run web app sim test test-integration fw-test fw-build lint fmt sqlc gen-api schema-diff e2e staging-up staging-down staging-logs staging-seed staging-sim staging-schedule
 
 help: ## List targets
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  %-17s %s\n", $$1, $$2}'
@@ -131,3 +131,6 @@ staging-seed: ## Staging demo school + a week of history (after staging-up; a no
 
 staging-sim: ## A fresh trip today on a staging demo route, driven by the simulator (ROUTE=R-01)
 	bash infra/staging/staging.sh sim $${ROUTE:-R-01}
+
+staging-schedule: ## Weekday demo trips on staging at 06:50 and 13:20 via launchd (ACTION=install|remove|status)
+	bash infra/staging/staging.sh schedule $${ACTION:-status}

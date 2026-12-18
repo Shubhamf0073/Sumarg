@@ -138,7 +138,14 @@ wipe the volume (Stop, below), then run `up` and `seed`. The seed refuses unless
 carries the staging marker, and no live (non-demo) school exists. For a fresh trip today, run
 `make staging-sim ROUTE=R-02` (default `R-01`). The simulator installs a simulator unit on that route's bus, starts
 today's trip and taps every rider on and off over MQTT. It then checks the trip's boardings and the bus's live
-position, and retires the unit. Each route runs once a day; a run that would cross midnight IST is refused. It
+position, and retires the unit. Each route runs once a day; a run that would cross midnight IST is refused.
+On school days the worker schedules all 8 routes at 00:30, and a trip not started 10 minutes after its planned
+time raises a `late_start` alert. `make staging-schedule ACTION=install` stops those alerts piling up. It installs
+a launchd agent of your user (`com.previa.sumarg-staging-sim`, no sudo) that runs `staging.sh sim-day` Mon–Fri at
+06:50, for the morning routes, and at 13:20, for the afternoon routes. The log is
+`~/Library/Logs/com.previa.sumarg-staging-sim.log`. Use `ACTION=status` to check it and `ACTION=remove` to remove
+it. The Mac must be awake and staging up at those times: launchd runs a missed job once on wake, which may be too
+late to stop the alerts. It
 needs Go on the Mac and reaches staging's Postgres on `127.0.0.1:5433` and MQTT on `127.0.0.1:1884` (loopback
 only).
 

@@ -7,6 +7,8 @@
 #   infra/staging/staging.sh init    once: write the two env files from the examples with fresh secrets (never printed)
 #   infra/staging/staging.sh seed    M11.2: load the demo school and a week of its history (a no-op once loaded)
 #   infra/staging/staging.sh sim [R-01]  M11.2: a fresh trip today on a demo route, driven by the simulator
+#   infra/staging/staging.sh sim-day     the four morning routes (before noon) or the four afternoon ones
+#   infra/staging/staging.sh schedule install|remove|status   run sim-day on weekdays at 06:50 and 13:20 (launchd)
 # Refuses to run unless infra/staging/.env says APP_ENV=staging. Never use it against production.
 set -euo pipefail
 
@@ -67,6 +69,24 @@ ensure_demo_logins() {
       log "set DEMO_PIN in infra/staging/.env (not shown)"
       ;;
   esac
+}
+
+schedule_label="com.previa.sumarg-staging-sim"
+
+# Drives one route of the demo school with the simulator, on this Mac (Go toolchain), against staging's
+# loopback-only Postgres and MQTT ports. The platform password goes in the environment only.
+run_sim() {
+  local route="$1" plat_pw db_name db_port mqtt_port
+  plat_pw="$(getvar "$here/.env" DB_PLATFORM_PASSWORD)"
+  [ -n "$plat_pw" ] || die "DB_PLATFORM_PASSWORD missing in infra/staging/.env"
+  db_name="$(getvar "$here/.env" DB_NAME)"
+  db_port="$(getvar "$here/.env" DB_HOST_PORT)"
+  mqtt_port="$(getvar "$here/.env" MQTT_PLAIN_PORT)"
+  log "$(date '+%F %T') driving route $route of the demo school"
+  (
+    export SIM_DATABASE_URL="postgres://sf_platform:${plat_pw}@127.0.0.1:${db_port:-5433}/${db_name:-schoolfleet}?sslmode=disable"
+    cd "$infra/../tools/simulator" && go run ./cmd/sim --attach demo --route "$route" --broker "127.0.0.1:${mqtt_port:-1884}"
+  )
 }
 
 check_files() {
@@ -145,19 +165,68 @@ case "${1:-}" in
     unset DATABASE_URL DEMO_PASSWORD DEMO_PIN
     ;;
   sim)
-    # The simulator runs on this Mac (Go toolchain) against staging's loopback-only Postgres and MQTT ports.
     check_files
-    route="${2:-R-01}"
-    plat_pw="$(getvar "$here/.env" DB_PLATFORM_PASSWORD)"
-    [ -n "$plat_pw" ] || die "DB_PLATFORM_PASSWORD missing in infra/staging/.env"
-    db_name="$(getvar "$here/.env" DB_NAME)"
-    db_port="$(getvar "$here/.env" DB_HOST_PORT)"
-    mqtt_port="$(getvar "$here/.env" MQTT_PLAIN_PORT)"
-    SIM_DATABASE_URL="postgres://sf_platform:${plat_pw}@127.0.0.1:${db_port:-5433}/${db_name:-schoolfleet}?sslmode=disable"
-    export SIM_DATABASE_URL
-    unset plat_pw
-    log "driving route $route of the demo school"
-    (cd "$infra/../tools/simulator" && go run ./cmd/sim --attach demo --route "$route" --broker "127.0.0.1:${mqtt_port:-1884}")
+    run_sim "${2:-R-01}"
+    ;;
+  sim-day)
+    # The weekday schedule's job (staging.sh schedule install): before noon the four morning routes, after it the
+    # four afternoon ones, each driven before its late_start alert (planned start + 10 min) would fire. A route
+    # that fails doesn't stop the others; the exit status says whether all passed.
+    check_files
+    suffix=""
+    [ "$(date +%H)" -lt 12 ] || suffix="P"
+    failed=0
+    for n in 1 2 3 4; do
+      run_sim "R-0$n$suffix" || { failed=1; log "route R-0$n$suffix failed"; }
+    done
+    [ "$failed" -eq 0 ] || die "sim-day: a route failed (see above)"
+    log "sim-day: all routes driven"
+    ;;
+  schedule)
+    # A launchd agent of this user (no sudo) that runs sim-day at 06:50 and 13:20, Monday to Friday (Mac local time,
+    # IST), so the demo school's daily trips run instead of raising late_start alerts. Needs the Mac awake then;
+    # launchd runs a missed job once on wake, which may be too late to prevent the alert.
+    plist="$HOME/Library/LaunchAgents/$schedule_label.plist"
+    case "${2:-status}" in
+      install)
+        go_bin="$(command -v go || true)"
+        [ -n "$go_bin" ] || die "go not found in PATH: install Go first"
+        mkdir -p "$HOME/Library/LaunchAgents" "$HOME/Library/Logs"
+        {
+          printf '<?xml version="1.0" encoding="UTF-8"?>\n'
+          printf '<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">\n'
+          printf '<plist version="1.0"><dict>\n'
+          printf '  <key>Label</key><string>%s</string>\n' "$schedule_label"
+          printf '  <key>ProgramArguments</key><array><string>/bin/bash</string><string>%s</string><string>sim-day</string></array>\n' "$here/staging.sh"
+          printf '  <key>EnvironmentVariables</key><dict><key>PATH</key><string>%s:/usr/local/bin:/opt/homebrew/bin:/usr/bin:/bin</string></dict>\n' "$(dirname "$go_bin")"
+          printf '  <key>StandardOutPath</key><string>%s</string>\n' "$HOME/Library/Logs/$schedule_label.log"
+          printf '  <key>StandardErrorPath</key><string>%s</string>\n' "$HOME/Library/Logs/$schedule_label.log"
+          printf '  <key>StartCalendarInterval</key><array>\n'
+          for wd in 1 2 3 4 5; do
+            printf '    <dict><key>Weekday</key><integer>%d</integer><key>Hour</key><integer>6</integer><key>Minute</key><integer>50</integer></dict>\n' "$wd"
+            printf '    <dict><key>Weekday</key><integer>%d</integer><key>Hour</key><integer>13</integer><key>Minute</key><integer>20</integer></dict>\n' "$wd"
+          done
+          printf '  </array>\n</dict></plist>\n'
+        } > "$plist"
+        plutil -lint "$plist" >/dev/null || die "the generated plist is invalid: $plist"
+        launchctl bootout "gui/$(id -u)/$schedule_label" 2>/dev/null || true
+        launchctl bootstrap "gui/$(id -u)" "$plist"
+        log "installed $plist: sim-day at 06:50 and 13:20, Mon–Fri; log ~/Library/Logs/$schedule_label.log"
+        ;;
+      remove)
+        launchctl bootout "gui/$(id -u)/$schedule_label" 2>/dev/null || true
+        rm -f "$plist"
+        log "removed the weekday schedule"
+        ;;
+      status)
+        if launchctl print "gui/$(id -u)/$schedule_label" >/dev/null 2>&1; then
+          log "the weekday schedule is installed ($plist)"
+        else
+          log "the weekday schedule is not installed (staging.sh schedule install)"
+        fi
+        ;;
+      *) die "usage: staging.sh schedule install|remove|status" ;;
+    esac
     ;;
   down)
     dc down
@@ -176,6 +245,6 @@ case "${1:-}" in
     log "compose files are valid"
     ;;
   *)
-    die "usage: staging.sh init|up|seed|sim [route]|down|logs [service]|ps|config"
+    die "usage: staging.sh init|up|seed|sim [route]|sim-day|schedule install|remove|status|down|logs [service]|ps|config"
     ;;
 esac
