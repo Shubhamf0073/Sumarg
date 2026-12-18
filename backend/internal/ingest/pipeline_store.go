@@ -24,6 +24,9 @@ type InPlatform func(ctx context.Context, fn func(pgx.Tx) error) error
 type DBPipeline struct {
 	DB       InPlatform
 	FilesDir string // FILES_DIR: tap photos go under <tenant_id>/boarding_photo/… (docs/02 A11)
+	// NoSOS: a unit SOS is stored as an event (result ignored) but raises no alert and no push — SOS is off for every
+	// school in Phase 1 (config SOS_ENABLED=false, human decision 2026-12-18, docs/05 §7). Zero value: SOS on.
+	NoSOS bool
 }
 
 // pgNoPartition is what Postgres raises for a row with no positions partition for its day.

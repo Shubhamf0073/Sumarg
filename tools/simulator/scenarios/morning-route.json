@@ -1,6 +1,6 @@
 {
   "name": "morning-route",
-  "description": "Tap path on a morning route: two riders board and alight, a quick second tap (duplicate), an unknown card with a photo, an SOS pressed and cleared at the key.",
+  "description": "Tap path on a morning route: two riders board and alight, a quick second tap (duplicate), an unknown card with a photo, an SOS pressed and cleared at the key — Phase 1 has SOS off (SOS_ENABLED=false, human decision 2026-12-18), so it is kept as an event and raises no alert.",
   "route": {
     "code": "R-01",
     "direction": "to_school",
@@ -37,11 +37,9 @@
     ],
     "tap_results": { "board": 2, "alight": 2, "duplicate": 1, "unknown_card": 1 },
     "alerts": [
-      { "kind": "unknown_card", "severity": "normal", "photo": true },
-      { "kind": "sos", "severity": "critical", "photo": false }
+      { "kind": "unknown_card", "severity": "normal", "photo": true }
     ],
     "photos": 5,
-    "sos": { "staff_pushed": true, "cleared": true, "status": "open" },
     "live": true
   }
 }

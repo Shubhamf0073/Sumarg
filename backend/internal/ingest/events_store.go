@@ -75,7 +75,11 @@ func (s DBPipeline) StoreEvents(ctx context.Context, u Unit, evs []Event, receiv
 				case protocol.KindTap:
 					err = tap(ctx, q, ev, &res)
 				case protocol.KindSOS:
-					err = sos(ctx, q, ev, &res)
+					if s.NoSOS {
+						err = q.SetEventOutcome(ctx, resultIgnored, nil, ev.tenant, ev.id)
+					} else {
+						err = sos(ctx, q, ev, &res)
+					}
 				case protocol.KindSOSClear:
 					err = sosClear(ctx, q, ev)
 				case protocol.KindTripStart, protocol.KindTripEnd:

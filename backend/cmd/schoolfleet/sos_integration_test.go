@@ -246,4 +246,27 @@ func TestSOS(t *testing.T) {
 	if slices.Contains(sirenIDs(oa), bAlert) || !slices.Contains(sirenIDs(ob), bAlert) {
 		t.Fatal("B's SOS on the wrong siren")
 	}
+
+	// ── SOS off (Phase 1, SOS_ENABLED=false → NoSOS): a unit SOS is kept as an event, result ignored, and raises no
+	// alert and no push (human decision 2026-12-18). ──
+	off := ingest.DBPipeline{DB: ingest.InPlatform(e.plat), FilesDir: t.TempDir(), NoSOS: true}
+	alertsBefore := e.count(t, `SELECT count(*) FROM alerts WHERE tenant_id = $1 AND kind = 'sos'`, a.id)
+	pushesBefore := e.count(t, `SELECT count(*) FROM notifications WHERE tenant_id = $1 AND event = 'sos'`, a.id)
+	offEv := ingest.Event{Seq: 90, At: time.Now().Add(-time.Second), Kind: "SOS", Lat: &lat, Lon: &lon,
+		D: []byte(`{"src":"btn1"}`)}
+	if res, err := off.StoreEvents(ctx, unitA, []ingest.Event{offEv}, time.Now()); err != nil || res.Stored != 1 ||
+		res.Alerts != 0 {
+		t.Fatalf("SOS off: %+v %v", res, err)
+	}
+	if n := e.count(t, `SELECT count(*) FROM alerts WHERE tenant_id = $1 AND kind = 'sos'`, a.id); n != alertsBefore {
+		t.Fatalf("SOS off raised an alert: %d → %d", alertsBefore, n)
+	}
+	if n := e.count(t, `SELECT count(*) FROM notifications WHERE tenant_id = $1 AND event = 'sos'`, a.id); n != pushesBefore {
+		t.Fatalf("SOS off pushed: %d → %d", pushesBefore, n)
+	}
+	var result string
+	e.q(t, `SELECT result FROM unit_events WHERE tenant_id = $1 AND unit_id = $2 AND seq = 90`, &result, a.id, ca.unit)
+	if result != "ignored" {
+		t.Fatalf("SOS off event result %q, want ignored", result)
+	}
 }

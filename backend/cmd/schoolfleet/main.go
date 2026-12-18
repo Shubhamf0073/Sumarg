@@ -132,7 +132,7 @@ func setup(ctx context.Context, cfg config.Config, log *slog.Logger) (*app.Runti
 	// The api's live map (M4.1): fed by NOTIFY sf_live on one sf_app connection (LISTEN reads no table), each school
 	// warmed from vehicle_live by its first live request under RLS (internal/shared/live).
 	liveMap := live.NewMap()
-	pipeline := ingest.NewPipeline(ingest.DBPipeline{DB: inPlatform, FilesDir: cfg.FilesDir}, clock.System{}, log)
+	pipeline := ingest.NewPipeline(ingest.DBPipeline{DB: inPlatform, FilesDir: cfg.FilesDir, NoSOS: !cfg.SOSEnabled}, clock.System{}, log)
 	// Trip follow-up (M4.2): a trip started/ended in the app or by the unit (NOTIFY sf_trips) queues the unit's
 	// TRIP_START/TRIP_END and re-checks the bus's no_trip taps; queued commands wake the broker's downlink.
 	wake := make(chan struct{}, 1)
