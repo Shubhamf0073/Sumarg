@@ -39,3 +39,7 @@ test-results/
 mobile/google-services.json
 mobile/GoogleService-Info.plist
 mobile/.expo/
+
+# build output
+firmware/.pio/
+*.tsbuildinfo

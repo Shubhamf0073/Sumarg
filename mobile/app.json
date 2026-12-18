@@ -58,6 +58,13 @@
     ],
     "experiments": {
       "typedRoutes": true
-    }
+    },
+    "extra": {
+      "router": {},
+      "eas": {
+        "projectId": "5a78e350-df8a-4d0d-8fc4-271d80cffc90"
+      }
+    },
+    "owner": "previasoftwares"
   }
 }
