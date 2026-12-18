@@ -527,6 +527,7 @@ and its host tests, Expo app config.
     button; incident photos aren't viewable in the portal yet
 - [x] M6.2 Reports (CSV) and audit trail; students' data export for a parent request
 - [x] M6.3 Admin: units — provision, allocate, install, replace, return, retire, commands, history (scope cut to units by the human 2026-12-18) **[review]**
+  - checked in the browser 2026-12-18 (register, allocate, install, replace, ping, history; 1280 and 360 px). No simulator scenario for a mid-trip swap: covered by `TestAdminUnits` through the real endpoint (human decision 2026-12-18); the Rev R simulator (M8R) gets its own
 - [ ] M6.4 Admin: firmware releases (upload signed image, channel, rollout) — waits for the Rev R board (M8R) **[review]**
 - [ ] M6.5 Admin: subscriptions and invoices (draft/issue/paid/void, GST, numbering) — set aside by the human 2026-12-18 **[review]**
 - [ ] M6.6 Admin: agents and commissions — not in Phase 1 (human decision 2026-12-18; docs/10 §5 kept for later)
