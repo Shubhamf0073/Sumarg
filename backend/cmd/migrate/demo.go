@@ -221,14 +221,9 @@ var demoBuses = []demoBus{
 	{1, "GJ01AB1104", "Bus 4", []string{"Paldi", "Vasna", "Ambawadi", "Jivraj Park"}, [2]float64{-0.6, 0.8}},
 }
 
-var demoFirst = []string{"Aarav", "Diya", "Vivaan", "Anaya", "Reyansh", "Myra", "Arjun", "Kiara", "Ishaan", "Saanvi",
-	"Kabir", "Aadhya", "Vihaan", "Pari", "Advait", "Navya", "Dhruv", "Riya", "Krish", "Tara"}
-
-var demoLast = []string{"Shah", "Patel", "Mehta", "Desai", "Joshi", "Trivedi", "Pandya", "Bhatt", "Parikh", "Vyas",
-	"Rana", "Solanki"}
-
-var demoParentFirst = []string{"Priya", "Rahul", "Nisha", "Amit", "Pooja", "Sanjay", "Kavita", "Vikram", "Hetal",
-	"Manish"}
+// Every person is a role label, never a realistic name (human decision 2026-12-19): "Student-7", "Parent A of
+// Student-7", "Driver 2". A student's label is one word because units and the crew app show only the first word.
+func studentLabel(n int) string { return fmt.Sprintf("Student-%d", n+1) }
 
 // Per-bus counts: 4 stops × 4 riders = 16 students per bus, 64 in all.
 const (
@@ -347,9 +342,9 @@ func (d *demoTx) run(code string) error {
 func (d *demoTx) school(code string) {
 	d.tenant = d.q("school", `INSERT INTO tenants (code, legal_name, display_name, short_name, board, address, city,
 		state_code, contact_name, contact_mobile, status, onboarding_stage, is_demo, notes)
-		VALUES ($1, 'Previa Demo School Trust', 'Previa Demo School', 'Demo School', 'CBSE', 'Bopal, Ahmedabad',
-		'Ahmedabad', '24', 'Meera Desai', '9800000001', 'active', 'live', true,
-		'staging demo data (migrate seed --staging-demo, M11.2); fictional people')
+		VALUES ($1, 'Demo School Trust', 'Demo School', 'Demo School', 'CBSE', 'Bopal, Ahmedabad',
+		'Ahmedabad', '24', 'Owner', '9800000001', 'active', 'live', true,
+		'staging demo data (migrate seed --staging-demo, M11.2); role labels, no real people')
 		RETURNING id`, code)
 	d.ex("settings", `INSERT INTO tenant_settings (tenant_id, photo_on_tap) VALUES ($1, false)`, d.tenant)
 	today := d.now.In(clock.IST)
@@ -377,17 +372,15 @@ func (d *demoTx) staff() {
 			must_change_secret) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, false) RETURNING id`,
 			d.tenant, campus, name, mobile, mail, role, pw, pin)
 	}
-	d.owner = user(nil, "Meera Desai", "9800000001", "owner", "principal@demo.invalid")
-	user(nil, "Rohan Mehta", "9800000002", "admin", "admin@demo.invalid")
-	for i, n := range []string{"Kiran Joshi", "Neha Trivedi"} {
+	d.owner = user(nil, "Owner", "9800000001", "owner", "owner@demo.invalid")
+	user(nil, "Admin", "9800000002", "admin", "admin@demo.invalid")
+	for i, n := range []string{"Transport Manager 1", "Transport Manager 2"} {
 		c := d.campuses[i]
 		d.managers = append(d.managers, user(&c, n, fmt.Sprintf("980000000%d", 3+i), "transport_manager", ""))
 	}
-	drivers := []string{"Ramesh Solanki", "Bharat Rana", "Mahesh Parmar", "Jignesh Chauhan"}
-	attendants := []string{"Sunita Makwana", "Geeta Vaghela", "Lata Rathod", "Hansa Prajapati"}
 	for i := range demoBuses {
 		c := d.campuses[demoBuses[i].campus]
-		u := user(&c, drivers[i], fmt.Sprintf("98000001%02d", i+1), "driver", "")
+		u := user(&c, fmt.Sprintf("Driver %d", i+1), fmt.Sprintf("98000001%02d", i+1), "driver", "")
 		expiry := d.now.AddDate(2, i, 0)
 		if i == 3 {
 			expiry = d.now.AddDate(0, 0, 20) // one licence renewal due soon, for the compliance view
@@ -397,7 +390,7 @@ func (d *demoTx) staff() {
 			($6::date - interval '200 days')::date, ($6::date - interval '90 days')::date) RETURNING id`, d.tenant, u,
 			fmt.Sprintf("GJ01 2015%07d", 41020+i), ymd(expiry), fmt.Sprintf("BDG-%03d", 11+i), ymd(d.now))
 		d.drivers = append(d.drivers, crewRef{u, cr})
-		u = user(&c, attendants[i], fmt.Sprintf("98000002%02d", i+1), "attendant", "")
+		u = user(&c, fmt.Sprintf("Attendant %d", i+1), fmt.Sprintf("98000002%02d", i+1), "attendant", "")
 		cr = d.q("crew", `INSERT INTO crew (tenant_id, user_id, kind, police_verified_on) VALUES ($1, $2, 'attendant',
 			($3::date - interval '150 days')::date) RETURNING id`, d.tenant, u, ymd(d.now))
 		d.attendant = append(d.attendant, crewRef{u, cr})
@@ -490,11 +483,7 @@ func (d *demoTx) riders() {
 		for si := range b.stops {
 			var sibling, siblingG2 int64 // the first two riders of every second stop are siblings: one family
 			for k := range demoRidersPerStop {
-				last := demoLast[(n/2)%len(demoLast)]
-				if k == 1 && si%2 == 0 {
-					last = demoLast[((n-1)/2)%len(demoLast)]
-				}
-				name := demoFirst[n%len(demoFirst)] + " " + last
+				name := studentLabel(n)
 				st := d.q("student", `INSERT INTO students (tenant_id, campus_id, admission_no, name, class_name, section,
 					to_route_id, to_stop_id, from_route_id, from_stop_id) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
 					RETURNING id`, d.tenant, d.campuses[b.campus], fmt.Sprintf("DS-%04d", 1001+n), name,
@@ -513,7 +502,7 @@ func (d *demoTx) riders() {
 					}
 				} else {
 					primary = d.q("guardian", `INSERT INTO guardians (tenant_id, name, mobile, language)
-						VALUES ($1, $2, $3, $4) RETURNING id`, d.tenant, demoParentFirst[(2*n)%len(demoParentFirst)]+" "+last,
+						VALUES ($1, $2, $3, $4) RETURNING id`, d.tenant, "Parent A of "+name,
 						fmt.Sprintf("91000%05d", 2*n+1), langs[n%3])
 					d.ex("link", `INSERT INTO student_guardians (tenant_id, student_id, guardian_id, relation, is_primary)
 						VALUES ($1, $2, $3, 'mother', true)`, d.tenant, st, primary)
@@ -521,7 +510,7 @@ func (d *demoTx) riders() {
 					if n%2 == 0 { // a second guardian for every other family
 						g2 := d.q("guardian", `INSERT INTO guardians (tenant_id, name, mobile, language)
 							VALUES ($1, $2, $3, $4) RETURNING id`, d.tenant,
-							demoParentFirst[(2*n+1)%len(demoParentFirst)]+" "+last, fmt.Sprintf("91000%05d", 2*n+2), langs[n%3])
+							"Parent B of "+name, fmt.Sprintf("91000%05d", 2*n+2), langs[n%3])
 						d.ex("link", `INSERT INTO student_guardians (tenant_id, student_id, guardian_id, relation, is_primary)
 							VALUES ($1, $2, $3, 'father', false)`, d.tenant, st, g2)
 						d.sum.Guardians++
@@ -733,7 +722,7 @@ func (d *demoTx) extras(days []time.Time) {
 	for _, rq := range []request{
 		{9, "stop_change", "open", map[string]any{"direction": "to_school", "stop_id": other.stops[0].id,
 			"stop_name": other.stops[0].name, "note": "We are moving house next week."}, "", last},
-		{14, "pickup_person", "approved", map[string]any{"name": "Hasmukh Bhatt", "mobile": "9100099001",
+		{14, "pickup_person", "approved", map[string]any{"name": "Pickup Person", "mobile": "9100099001",
 			"relation": "grandparent", "note": "Grandfather picks up on Fridays."}, "Approved. Please carry an ID.", 1},
 		{27, "contact", "closed", map[string]any{"note": "Please update my office number.", "mobile": "9100099002"},
 			"Updated.", 2},

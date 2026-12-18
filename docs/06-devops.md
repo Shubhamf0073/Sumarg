@@ -132,7 +132,8 @@ doesn't trust yet: add it to `set_real_ip_from` in `infra/staging/nginx.conf`.
 `demo`, Ahmedabad, `is_demo`). The school has 2 campuses, 4 buses and 8 routes (morning `R-01`–`R-04`, afternoon
 `R-01P`–`R-04P`, 5 stops each), 64 students with cards and 88 guardians, staff and crew, and the last 5 school days
 of completed trips with boardings. It also adds absences, 5 alerts (yesterday's still open), 3 incidents,
-4 parent requests and 3 announcements. All the people are fictional. Run again, it changes nothing. To reload,
+4 parent requests and 3 announcements. Every person is a role label (Owner, Driver 2, Student-7, Parent A of
+Student-7), never a realistic name. Run again, it changes nothing. To reload,
 wipe the volume (Stop, below), then run `up` and `seed`. The seed refuses unless `APP_ENV=staging`, the database
 carries the staging marker, and no live (non-demo) school exists. For a fresh trip today, run
 `make staging-sim ROUTE=R-02` (default `R-01`). The simulator installs a simulator unit on that route's bus, starts
@@ -150,13 +151,13 @@ before loading, and the Go seed refuses it anyway.
 
 | Who | Mobile | Signs in with |
 |-----|--------|---------------|
-| Owner (Meera Desai) | 9800000001 | portal, `DEMO_PASSWORD` |
-| Admin (Rohan Mehta) | 9800000002 | portal, `DEMO_PASSWORD` |
-| Transport manager, Bopal (Kiran Joshi) | 9800000003 | portal, `DEMO_PASSWORD` |
-| Transport manager, Satellite (Neha Trivedi) | 9800000004 | portal, `DEMO_PASSWORD` |
-| Drivers, Bus 1–4 | 9800000101–9800000104 | driver app, `DEMO_PIN` |
-| Attendants, Bus 1–4 | 9800000201–9800000204 | driver app, `DEMO_PIN` |
-| Parents (e.g. Aarav Shah's mother) | 9100000001, 9100000003, … (odd numbers) | parent app, OTP |
+| Owner | 9800000001 | portal, `DEMO_PASSWORD` |
+| Admin | 9800000002 | portal, `DEMO_PASSWORD` |
+| Transport Manager 1 (Bopal campus) | 9800000003 | portal, `DEMO_PASSWORD` |
+| Transport Manager 2 (Satellite campus) | 9800000004 | portal, `DEMO_PASSWORD` |
+| Driver 1–4 (Bus 1–4) | 9800000101–9800000104 | driver app, `DEMO_PIN` |
+| Attendant 1–4 (Bus 1–4) | 9800000201–9800000204 | driver app, `DEMO_PIN` |
+| Parents (e.g. Parent A of Student-1) | 9100000001, 9100000003, … (odd numbers) | parent app, OTP |
 
 Parents sign in with an OTP. Staging sends no SMS, so read the code from `make staging-logs SVC=api`. A fixed demo
 OTP for viewers comes with M9.3. Known gap until M8R: the demo shows boardings as card taps (`rfid`). The Rev R
