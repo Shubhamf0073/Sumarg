@@ -2,8 +2,9 @@
 
 Previa Softwares' multi-tenant school-transport product: a **tapless UHF boarding unit, Rev R** (ESP32-S3, R300 UHF
 reader on 4 antennas — door + cabin ceiling, 4G; **no GNSS, camera or SOS buttons**, docs/12 §0) in every bus that
-sees each student get on and off and scans the cabin after every stop; **position, stops and SOS come from the bus's
-existing GPS tracker through its vendor's API** (docs/02 A33, A34; build plan M8R). Plus a **school portal**, **one
+sees each student get on and off and scans the cabin after every stop; **position and stops will come from the bus's
+existing GPS tracker through its vendor's API** (none until it is live), and **Phase 1 has no SOS** (docs/02 A33,
+A34; build plan M8R). Plus a **school portal**, **one
 Expo app** for parents and drivers, and Previa's superadmin.
 `https://sumarg.previasoftwares.com` · priced per student on a 12-month package (docs/10) · runs on the
 **shared** VPS beside Previa Cargo. **Phase 1** = live with the first schools.
@@ -37,7 +38,7 @@ make dev-db migrate seed run sim web app      make test test-integration fw-test
    position only while that child's trip runs. Out of scope → 404.
 4. New tenant table: `tenant_id`, `UNIQUE (tenant_id, id)`, composite FKs, forced RLS + policy, no DELETE for
    sf_app. Order: `docs/schema.sql` → goose migration → `make sqlc`.
-5. A boarding event (door event, scan result, manual mark) or SOS is never lost: unit journals before sending; ingest
+5. A boarding event (door event, scan result, manual mark) is never lost: unit journals before sending; ingest
    is idempotent on `source_key`; boarding + notifications + alerts in one transaction. The server decides
    board/alight (Rev R: door events reconciled with cabin scans, docs/05 §3); the unit's decision is a hint.
 6. Children's data minimal (docs/07 §3): first names only on units, no boarding photos on Rev R, photos and positions

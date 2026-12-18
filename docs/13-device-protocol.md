@@ -6,8 +6,8 @@ with `/device-protocol` (the `protocol-guardian` review applies).
 
 > **Rev R (human decision 2026-12-18, docs/02 A33/A34):** the unit we build has no GNSS, camera or SOS buttons and
 > reads UHF cards without a tap. It will send door events (board/alight hints), after-stop cabin-scan lists (as
-> changes), empty-bus scan results and stopped/moving/ignition state; it sends no GPS fixes and no photos. Position,
-> stops and SOS come from the bus tracker's vendor API, not from this protocol. Those changes are **additive v1
+> changes), empty-bus scan results and stopped/moving/ignition state; it sends no GPS fixes and no photos. Position and
+> stops come from the bus tracker's vendor API, not from this protocol; Phase 1 has no SOS (docs/02 A34). Those changes are **additive v1
 > changes made in M8 through `/device-protocol`** (schemas, examples, this page, firmware codec, ingest, simulator
 > together — CLAUDE.md invariant 7); until then this page describes v1 as built.
 

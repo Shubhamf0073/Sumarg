@@ -115,7 +115,8 @@ decides, the unit's view is a hint:
 
 Ignition off at campus or depot → empty-bus scans at 2 and 10 min; any card found = "child or card left on the bus"
 alert to the attendant and the desk. At the campus the last moving scan is the "arrived with" list; leaving campus,
-the first scan is the departure list against the route. Stop names come from the tracker's position (A34). Cards
+the first scan is the departure list against the route. Stop names come from the tracker's position (A34); until the vendor API is live there is none ("boarded" /
+"dropped" without the stop), and no live map, ETA or "approaching" push for Rev R schools. Cards
 never read on any scan are listed daily for the attendant. Manual marks in the driver app stay. No photo is taken.
 
 - RFID tap → server recomputes direction from the student's last boarding on the trip before the tap: none →
@@ -280,9 +281,9 @@ the Firebase iOS messaging SDK in M5.3 — so FCM HTTP v1 is the only sender pat
   settle sends it again after the 3 min lease.
 
 ## 7. SOS
-**Rev R (2026-12-18, docs/02 A34; M8):** the unit has no SOS buttons. SOS comes from the bus's tracker through its
-vendor's API (raising the same `sos` alert) and from the driver/attendant app as today. Unit-SOS clearing
-(`SOS_CLEAR`, key switch) does not apply to Rev R units.
+**Phase 1 has no SOS (human decision 2026-12-18, docs/02 A34):** Rev R units have no SOS buttons, tracker SOS is not
+used, and the crew app's SOS button and the portal's SOS siren are hidden (M8R.10). The rules below describe the code
+as built (M4.5) and stay dormant until SOS comes back.
 
 Unit button or driver app → `sos` alert (critical) with live location; push + portal siren to owner, admins and the
 campus's transport managers; repeats every 60 s until acknowledged. Clear: key switch at the unit, or by an admin

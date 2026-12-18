@@ -8,8 +8,8 @@ Source: "Sumarg Boarding Unit Rev R — Tapless UHF only, no GPS — Device Shee
 kept for the bench history and as a checklist.
 
 **What it does:** notices, without a tap, every student who gets on or off, and checks who is inside after every
-stop. GPS, SOS and stop names come from the bus's existing tracker through its vendor's API (A34): the unit has
-**no GNSS, no SOS buttons, no camera and no backup cell.**
+stop. Position and stop names will come from the bus's existing tracker through its vendor's API (A34); Phase 1
+has no SOS at all. The unit has **no GNSS, no SOS buttons, no camera and no backup cell.**
 
 | Block | Part | Notes |
 |---|---|---|

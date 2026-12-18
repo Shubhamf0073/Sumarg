@@ -39,7 +39,8 @@ the app API · MDM-style app attestation (Play Integrity / App Attest) for drive
   - location only during trips; parents see a bus only while their child's trip runs;
   - boarding events and a photo per tap only to confirm who boarded (no face templates, no recognition) — *Rev R
     (2026-12-18, docs/02 A33): no boarding photos; UHF card reads on the bus only, kept as boarding events;*
-  - *Rev R: position comes from the bus's own tracker via its vendor's API (A34): only during trips, same limits;*
+  - *Rev R: position will come from the bus's own tracker via its vendor's API (A34): only during trips, same
+    limits; none until that API is live. Phase 1 has no SOS;*
   - no profiling, advertising, analytics SDKs or sale of data; no secondary use (the sustainability module, Phase 3,
     uses bus data, not children's).
 - **Minimisation:** the unit holds first names only; the app shows a parent only their own children; crew see names,

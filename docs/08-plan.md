@@ -544,10 +544,10 @@ tasks carry over only where they apply: journal, net/MQTT, OTA, logic tests. Rev
 - [ ] M7.5 OTA A/B + signature verify + rollback; installer CLI; provisioning image **[opus] [review] [hw]**
 - [ ] M7.6 Soak test: 8 h on the bench with the simulator's server, forced power cuts and no-signal periods **[hw]**
 
-### M8R — Rev R: tapless UHF unit, position and SOS from the bus tracker (human decision 2026-12-18, the product)
+### M8R — Rev R: tapless UHF unit, position from the bus tracker, no SOS (human decisions 2026-12-18, the product)
 Decisions: docs/02 A33, A34; hardware: docs/12 §0; rules: docs/05 §3 and §7 "Rev R"; open questions: docs/09.
-- [ ] M8R.1 KSV's tracker vendor: who, API docs and credentials, polling vs webhook, rate limits, SOS and stop data, latency; ask whether the tracker can forward our serial messages (docs/09 V17, V18) **[human]**
-- [ ] M8R.2 Vendor GPS in the worker: bus ↔ tracker id on `vehicles`, positions into `positions`/`vehicle_live`, tracker SOS → `sos` alert, outbound HTTP only in the worker, secrets via config; a fake vendor in the simulator **[opus] [review]**
+- [ ] M8R.1 KSV's tracker vendor (API for GPS expected soon): who, API docs and credentials, polling vs webhook, rate limits, stop data, latency; ask whether the tracker can forward our serial messages (docs/09 V17, V18) **[human]**
+- [ ] M8R.2 Vendor GPS in the worker (when the API arrives): bus ↔ tracker id on `vehicles`, positions into `positions`/`vehicle_live` (live map, ETA, stop names come back with it), outbound HTTP only in the worker, secrets via config; a fake vendor in the simulator **[opus] [review]**
 - [ ] M8R.3 Protocol (additive v1, `/device-protocol`): door events, cabin-scan lists as changes, empty-bus scans, stopped/moving + ignition; no fixes and no photos from Rev R units **[opus] [review]**
 - [ ] M8R.4 Ingest reconciliation per docs/05 §3 Rev R table (found by scan, absent twice → dropped, withdrawn door events, not on bus, left on bus); parent notices; simulator scenarios **[opus] [review]**
 - [ ] M8R.5 Cards: UHF EPC ids (`rfid_cards` format, portal issue screen, roster to units), a UHF USB desk reader for issuing (approved device, docs/09) **[review]**
@@ -555,7 +555,7 @@ Decisions: docs/02 A33, A34; hardware: docs/12 §0; rules: docs/05 §3 and §7 "
 - [ ] M8R.7 Board: Rev R schematic/layout review from exports (`/hw-design-review`), 2–3 supplier quotes for 32 units (R300, A7670C, SP4T) **[human] [review]**
 - [ ] M8R.8 Pilot on 2 KSV buses (12 V + 24 V), 2 weeks, real cards: the seven checks in docs/12 §0 **[hw]**
 - [ ] M8R.9 Batch of 32 (30 buses + 2 spares): assembly, provisioning (docs/12 §9), install, `/admin → Units` **[human] [hw]**
-- [ ] M8R.10 Hide what Rev R doesn't have: boarding photos, unit SOS/SOS_CLEAR, unknown-card photo; docs/07 privacy notice update **[review]**
+- [ ] M8R.10 Hide what Rev R doesn't have: boarding photos, unknown-card photo; **all SOS** (crew-app SOS button, portal siren, unit SOS/SOS_CLEAR — human decision 2026-12-18); until M8R.2 the parent live map, ETA / "approaching" pushes and stop names in "dropped"; docs/07 privacy notice update **[review]**
 
 ### M8 — Hardware: SB-C1 carrier for the first schools *(superseded by M8R, 2026-12-18 — kept for history)* (≈ 5–7 weeks elapsed, mostly human + lead times)
 Process and gates: `hardware/README.md`; requirements: `hardware/sb-c1/SPEC.md`; decisions: docs/12.
