@@ -6,10 +6,11 @@
 //	migrate create-admin --email=... [--name=...] [--role=superadmin]
 //	                                   a Previa staff member: prints a one-time passkey enrolment link (15 min);
 //	                                   for an existing user, a new link (lost passkey) and re-activation
-//	migrate seed --sample              M2.1  local/dev only: Previa admin + two sample tenants
+//	migrate mark-staging               M11.2 APP_ENV=staging only: mark this database as staging (staging.sh up)
+//	migrate seed --staging-demo        M11.2 staging only: the demo school and a week of its history (demo.go)
 //
 // Environment: APP_ENV, SVC_NAME=migrate, DATABASE_URL (the sf_owner URL; never the app or platform role);
-// create-admin also APP_DOMAIN (the link's host).
+// create-admin also APP_DOMAIN (the link's host); seed --staging-demo also DEMO_PASSWORD and DEMO_PIN.
 package main
 
 import (
@@ -29,24 +30,24 @@ import (
 	"github.com/Shubhamf0073/previa-school-fleet/backend/platform/obs"
 )
 
-var planned = map[string]string{"seed": "M2.1"}
-
 func main() { os.Exit(run(context.Background(), os.Args[1:])) }
 
 func run(ctx context.Context, args []string) int {
 	if len(args) == 0 {
-		fmt.Fprintln(os.Stderr, "usage: migrate up | status | create-admin --email=... | seed --sample")
+		fmt.Fprintln(os.Stderr, "usage: migrate up | status | create-admin --email=... | mark-staging | seed --staging-demo")
 		return 2
 	}
 	if args[0] == "create-admin" {
 		return runCreateAdmin(ctx, args[1:], os.Stdout, os.Stderr)
 	}
-	if m := planned[args[0]]; m != "" {
-		fmt.Fprintf(os.Stderr, "migrate %s: not implemented yet (%s)\n", args[0], m)
-		return 1
+	if args[0] == "mark-staging" {
+		return runMarkStaging(ctx, os.Stdout, os.Stderr)
+	}
+	if args[0] == "seed" {
+		return runSeed(ctx, args[1:], os.Stdout, os.Stderr)
 	}
 	if args[0] != "up" && args[0] != "status" {
-		fmt.Fprintln(os.Stderr, "usage: migrate up | status | create-admin --email=... | seed --sample")
+		fmt.Fprintln(os.Stderr, "usage: migrate up | status | create-admin --email=... | mark-staging | seed --staging-demo")
 		return 2
 	}
 	cfg, err := config.Load[config.Base]()

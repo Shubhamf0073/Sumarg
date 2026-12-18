@@ -7,7 +7,8 @@
 #   - laptop memory caps; Postgres data in a named volume, files under DATA_DIR (default <repo>/.data/staging)
 #   - APP_ENV=staging (.env): stub SMS, no FCM — the Go config refuses anything that reaches a real person
 #   - no public port at all: the `web` container (portal + /api proxy) listens on 127.0.0.1:WEB_PORT for cloudflared;
-#     MQTT is plain, on 127.0.0.1:MQTT_PLAIN_PORT only, for the simulator on the same Mac (no units, no TLS)
+#     MQTT is plain, on 127.0.0.1:MQTT_PLAIN_PORT only, for the simulator on the same Mac (no units, no TLS);
+#     Postgres on 127.0.0.1:DB_HOST_PORT only, for the simulator's sf_platform connection (staging.sh sim)
 # Needs Docker Compose ≥ 2.24 (!override / !reset).
 
 name: sumarg-staging
@@ -42,6 +43,8 @@ services:
     volumes: !override
       - pg:/var/lib/postgresql/data
       - ../postgres/init/01-roles.sh:/docker-entrypoint-initdb.d/01-roles.sh:ro
+    ports: !override              # this Mac only: the simulator seeds its unit and trip as sf_platform (M11.2)
+      - "127.0.0.1:${DB_HOST_PORT:-5433}:5432"
     mem_limit: 512m
 
   api:

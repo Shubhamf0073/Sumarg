@@ -86,11 +86,12 @@ func localHost(h string) bool {
 }
 
 // NoLiveSchools is the second guard (a tunnel to another server also looks local): it refuses a database holding a
-// school that is live (status 'active') and not a demo — production has those, a dev database does not.
+// real (not demo) school that isn't cancelled — production has those, a dev database does not.
 func NoLiveSchools(ctx context.Context, pool *pgxpool.Pool) error {
 	var n int
 	err := platformdb.InPlatformReadOnly(ctx, pool, func(tx pgx.Tx) error {
-		return tx.QueryRow(ctx, `SELECT count(*) FROM tenants WHERE status = 'active' AND NOT is_demo`).Scan(&n)
+		// Any real school that isn't cancelled: onboarding schools are 'trial', late payers 'past_due'.
+		return tx.QueryRow(ctx, `SELECT count(*) FROM tenants WHERE NOT is_demo AND status <> 'cancelled'`).Scan(&n)
 	})
 	if err != nil {
 		return fmt.Errorf("seed: %w", err)

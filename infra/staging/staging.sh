@@ -5,6 +5,8 @@
 #   infra/staging/staging.sh logs    follow the logs
 #   infra/staging/staging.sh ps      container status
 #   infra/staging/staging.sh init    once: write the two env files from the examples with fresh secrets (never printed)
+#   infra/staging/staging.sh seed    M11.2: load the demo school and a week of its history (a no-op once loaded)
+#   infra/staging/staging.sh sim [R-01]  M11.2: a fresh trip today on a demo route, driven by the simulator
 # Refuses to run unless infra/staging/.env says APP_ENV=staging. Never use it against production.
 set -euo pipefail
 
@@ -16,6 +18,10 @@ die() { printf 'staging: %s\n' "$*" >&2; exit 1; }
 
 # Only the local Docker engine and this project name: never a remote DOCKER_HOST/context or another project.
 unset COMPOSE_PROJECT_NAME DOCKER_HOST
+# Compose prefers the shell's variables over infra/staging/.env when it interpolates, and `make` exports dev values
+# (MQTT_PLAIN_PORT=1883, …): drop every variable the compose files interpolate, so they come from .env only.
+unset API_PORT DATA_DIR DB_APP_PASSWORD DB_HOST_PORT DB_NAME DB_PLATFORM_PASSWORD MQTT_PLAIN_PORT MQTT_PORT \
+  POSTGRES_USER STAGING_PLATFORM WEB_GID WEB_PORT
 case "$(docker context show 2>/dev/null || echo default)" in
   desktop-linux|default|colima) ;;
   *) die "docker context must be the local engine (desktop-linux, colima or default), not $(docker context show)" ;;
@@ -32,6 +38,36 @@ dc() {
 
 # Reads one variable from a dotenv file without sourcing it (the value is never printed).
 getvar() { grep -E "^$2=" "$1" | tail -n1 | cut -d= -f2- | sed 's/[[:space:]]*#.*$//; s/[[:space:]]*$//' || true; }
+
+# The owner URL for one-off migrate containers (password via the environment, not argv).
+owner_url() {
+  local owner_pw db_name
+  owner_pw="$(getvar "$here/db.env" DB_OWNER_PASSWORD)"
+  [ -n "$owner_pw" ] || die "DB_OWNER_PASSWORD missing in infra/staging/db.env"
+  db_name="$(getvar "$here/.env" DB_NAME)"
+  printf 'postgres://sf_owner:%s@db:5432/%s?sslmode=disable' "$owner_pw" "${db_name:-schoolfleet}"
+}
+
+demo_password() { openssl rand -base64 18 | tr -d '/+=\n'; }
+demo_pin() { printf '%06d' "$(( 0x$(openssl rand -hex 4) % 1000000 ))"; }
+
+# An .env written before M11.2 has no demo logins, and one copied by hand still holds the example's placeholder
+# (published in the repo): append fresh values (never printed; the last line of a variable wins, for getvar and
+# for compose's env_file alike).
+ensure_demo_logins() {
+  case "$(getvar "$here/.env" DEMO_PASSWORD)" in
+    ''|__*)
+      printf '\nDEMO_PASSWORD=%s\n' "$(demo_password)" >> "$here/.env"
+      log "set DEMO_PASSWORD in infra/staging/.env (not shown)"
+      ;;
+  esac
+  case "$(getvar "$here/.env" DEMO_PIN)" in
+    ''|__*)
+      printf 'DEMO_PIN=%s\n' "$(demo_pin)" >> "$here/.env"
+      log "set DEMO_PIN in infra/staging/.env (not shown)"
+      ;;
+  esac
+}
 
 check_files() {
   [ -f "$here/.env" ] || die "missing infra/staging/.env (copy .env.example, fill it, chmod 600)"
@@ -52,6 +88,8 @@ case "${1:-}" in
     sed -e "s/^SECRETS_KEY=__GENERATE_KEY__/SECRETS_KEY=$(openssl rand -hex 32)/" \
         -e "s/^DB_APP_PASSWORD=__GENERATE__/DB_APP_PASSWORD=$app_pw/" \
         -e "s/^DB_PLATFORM_PASSWORD=__GENERATE__/DB_PLATFORM_PASSWORD=$plat_pw/" \
+        -e "s/^DEMO_PASSWORD=__GENERATE_DEMO__/DEMO_PASSWORD=$(demo_password)/" \
+        -e "s/^DEMO_PIN=__GENERATE_PIN__/DEMO_PIN=$(demo_pin)/" \
         "$here/.env.example" > "$here/.env"
     sed -e "s/^POSTGRES_PASSWORD=__GENERATE__/POSTGRES_PASSWORD=$(openssl rand -hex 24)/" \
         -e "s/^DB_OWNER_PASSWORD=__GENERATE__/DB_OWNER_PASSWORD=$(openssl rand -hex 24)/" \
@@ -80,19 +118,46 @@ case "${1:-}" in
     log "starting Postgres"
     dc up -d --wait db
 
-    # Only this one-off container gets the schema-owner URL (password via the environment, not argv).
-    owner_pw="$(getvar "$here/db.env" DB_OWNER_PASSWORD)"
-    [ -n "$owner_pw" ] || die "DB_OWNER_PASSWORD missing in infra/staging/db.env"
-    db_name="$(getvar "$here/.env" DB_NAME)"
-    DATABASE_URL="postgres://sf_owner:${owner_pw}@db:5432/${db_name:-schoolfleet}?sslmode=disable"
+    # Only these one-off containers get the schema-owner URL (password via the environment, not argv).
+    DATABASE_URL="$(owner_url)"
     export DATABASE_URL
     dc run --rm --no-deps -e SVC_NAME=migrate -e DATABASE_URL --entrypoint /app/migrate api up
-    unset DATABASE_URL owner_pw
     log "migrations applied"
+    # The marker `migrate seed --staging-demo` requires (M11.2); mark-staging itself insists on APP_ENV=staging.
+    dc run --rm --no-deps -e SVC_NAME=migrate -e DATABASE_URL --entrypoint /app/migrate api mark-staging
+    unset DATABASE_URL
 
     dc up -d --wait --remove-orphans
     web_port="$(getvar "$here/.env" WEB_PORT)"
     log "up: http://127.0.0.1:${web_port:-8730} (public through the tunnel login service, docs/06 §10)"
+    ;;
+  seed)
+    # Run after `up` (the images exist and the database is marked). The demo password and PIN go to this one
+    # container only, through the environment.
+    check_files
+    ensure_demo_logins
+    DATABASE_URL="$(owner_url)"
+    DEMO_PASSWORD="$(getvar "$here/.env" DEMO_PASSWORD)"
+    DEMO_PIN="$(getvar "$here/.env" DEMO_PIN)"
+    export DATABASE_URL DEMO_PASSWORD DEMO_PIN
+    dc run --rm --no-deps -e SVC_NAME=migrate -e DATABASE_URL -e DEMO_PASSWORD -e DEMO_PIN \
+      --entrypoint /app/migrate api seed --staging-demo
+    unset DATABASE_URL DEMO_PASSWORD DEMO_PIN
+    ;;
+  sim)
+    # The simulator runs on this Mac (Go toolchain) against staging's loopback-only Postgres and MQTT ports.
+    check_files
+    route="${2:-R-01}"
+    plat_pw="$(getvar "$here/.env" DB_PLATFORM_PASSWORD)"
+    [ -n "$plat_pw" ] || die "DB_PLATFORM_PASSWORD missing in infra/staging/.env"
+    db_name="$(getvar "$here/.env" DB_NAME)"
+    db_port="$(getvar "$here/.env" DB_HOST_PORT)"
+    mqtt_port="$(getvar "$here/.env" MQTT_PLAIN_PORT)"
+    SIM_DATABASE_URL="postgres://sf_platform:${plat_pw}@127.0.0.1:${db_port:-5433}/${db_name:-schoolfleet}?sslmode=disable"
+    export SIM_DATABASE_URL
+    unset plat_pw
+    log "driving route $route of the demo school"
+    (cd "$infra/../tools/simulator" && go run ./cmd/sim --attach demo --route "$route" --broker "127.0.0.1:${mqtt_port:-1884}")
     ;;
   down)
     dc down
@@ -111,6 +176,6 @@ case "${1:-}" in
     log "compose files are valid"
     ;;
   *)
-    die "usage: staging.sh init|up|down|logs [service]|ps|config"
+    die "usage: staging.sh init|up|seed|sim [route]|down|logs [service]|ps|config"
     ;;
 esac

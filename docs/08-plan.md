@@ -650,7 +650,13 @@ in India is the later option. It holds demo data only: no real children's data, 
     passes for the staging host and refuses others (Colima engine, not Docker Desktop). Still Shubham's: run the
     tunnel as a login service (`cloudflared service install`, no sudo), delete the old `staging.sumarg` CNAME,
     optionally upgrade `cloudflared`
-- [ ] M11.2 Demo data for visuals (staging only; the seed refuses any database not marked staging): one demo school with campuses, 4 buses, routes with stops, ~60 students with guardians, crew and staff logins, a week of trips with boardings, alerts, incidents, absences, requests and announcements, plus a simulator run against staging for fresh trips; logins listed in the staging runbook; replaced later by M9.3's importer-based demo **[review]**
+- [x] M11.2 Demo data for visuals (staging only; the seed refuses any database not marked staging): one demo school with campuses, 4 buses, routes with stops, ~60 students with guardians, crew and staff logins, a week of trips with boardings, alerts, incidents, absences, requests and announcements, plus a simulator run against staging for fresh trips; logins listed in the staging runbook; replaced later by M9.3's importer-based demo **[review]**
+  - 2026-12-19: `migrate mark-staging` (run by `staging.sh up`) and `migrate seed --staging-demo` (`make
+    staging-seed`): school `demo`, 2 campuses, 4 buses, 8 routes, 64 students, 5 school days of history, no photos,
+    `unknown_card` alerts or SOS (Rev R). `sim --attach demo --route R-0x` (`make staging-sim`) drives a fresh trip.
+    Shared demo password and PIN in the staging env file. Postgres on 127.0.0.1:5433. Fixed `make` overriding
+    staging's compose ports. Guards also refuse trial and past-due schools. Reviewed. Accepted on staging: the seed
+    loaded and a re-run is a no-op; the R-02 trip passed. Known gap until M8R: boardings read as card taps
 - [ ] M11.3 Apps for viewers: an EAS `staging` profile (API = staging; Firebase optional, so push may be off), an internal-distribution Android APK link; iOS through TestFlight once the Apple account exists (docs/15), screen recordings until then; the portal link and demo logins in one shareable note; the same feature switches as production, simulated data allowed (docs/09 V38) **[human]** (Expo and Apple accounts) **[review]**
 
 **Estimate (replanned 2026-12-18):** software M0–M6 is built. First comes **M11 staging**, so people can see the

@@ -481,3 +481,69 @@ func WaitAlerts(ctx context.Context, pool *pgxpool.Pool, sc *scenario.Scenario, 
 		}
 	}
 }
+
+// Trip checks an attach run (M11.2): the demo school already holds other trips, so only the run's trip is looked
+// at. Its boardings from this run's unit, in time order, must be the scenario's, and the trip must be completed
+// (the unit's TRIP_END).
+// Ingest stores boardings as it reads the messages, so the check waits up to ctx's deadline for them.
+func Trip(ctx context.Context, pool *pgxpool.Pool, sc *scenario.Scenario, s seed.School) []string {
+	names := map[int64]string{}
+	for n, id := range s.Students {
+		names[id] = n
+	}
+	stops := map[int64]string{}
+	for n, id := range s.Stops {
+		stops[id] = n
+	}
+	var got []scenario.Boarding
+	var status string
+	for {
+		got = got[:0]
+		err := platformdb.InPlatformReadOnly(ctx, pool, func(tx pgx.Tx) error {
+			if err := tx.QueryRow(ctx, `SELECT status FROM trips WHERE tenant_id = $1 AND id = $2`, s.TenantID,
+				s.Trip).Scan(&status); err != nil {
+				return err
+			}
+			rows, err := tx.Query(ctx, `SELECT student_id, kind, stop_id FROM boardings
+				WHERE tenant_id = $1 AND trip_id = $2 AND unit_id = $3 AND voided_at IS NULL ORDER BY at, id`,
+				s.TenantID, s.Trip, s.Unit.ID)
+			if err != nil {
+				return err
+			}
+			defer rows.Close()
+			for rows.Next() {
+				var student int64
+				var stop *int64
+				var b scenario.Boarding
+				if err := rows.Scan(&student, &b.Kind, &stop); err != nil {
+					return err
+				}
+				b.Student = names[student]
+				if stop != nil {
+					b.Stop = stops[*stop]
+				}
+				got = append(got, b)
+			}
+			return rows.Err()
+		})
+		if err != nil {
+			return []string{fmt.Sprintf("trip %d: %v", s.Trip, err)}
+		}
+		if status == "completed" && slices.Equal(got, sc.Expect.Boardings) {
+			return nil
+		}
+		select {
+		case <-ctx.Done():
+			var fails []string
+			if status != "completed" {
+				fails = append(fails, fmt.Sprintf("trip %d: status %s, want completed", s.Trip, status))
+			}
+			if !slices.Equal(got, sc.Expect.Boardings) {
+				fails = append(fails, fmt.Sprintf("trip %d boardings: got %s, want %s", s.Trip, fmtBoardings(got),
+					fmtBoardings(sc.Expect.Boardings)))
+			}
+			return fails
+		case <-time.After(time.Second):
+		}
+	}
+}

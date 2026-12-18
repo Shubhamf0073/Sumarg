@@ -1,0 +1,853 @@
+package main
+
+// M11.2 staging demo data: `migrate mark-staging` and `migrate seed --staging-demo`.
+//
+// The seed writes a whole demo school (is_demo, so the worker never texts or pushes real numbers) and a week of its
+// history straight into the tables, as sf_owner. It runs only where every guard holds: APP_ENV=staging, the
+// database carries the staging marker (system_state 'environment' = "staging", written by mark-staging, which
+// itself runs only with APP_ENV=staging), and no live school that is not a demo exists. Production has live schools
+// and never runs mark-staging. The data is deterministic (no randomness): the same date gives the same rows.
+//
+// Rev R (docs/12 §0): no boarding photos, no card-tap alerts (unknown_card) and no SOS. Boardings use method
+// 'rfid' until M8R adds the tapless kinds to the schema.
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"math"
+	"strings"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+
+	"github.com/Shubhamf0073/previa-school-fleet/backend/platform/argon2id"
+	"github.com/Shubhamf0073/previa-school-fleet/backend/platform/clock"
+	"github.com/Shubhamf0073/previa-school-fleet/backend/platform/config"
+)
+
+// DemoCode is the demo school's login code on staging (M9.3's importer-based demo replaces it later).
+const DemoCode = "demo"
+
+// stagingMarkerKey is the system_state row that marks a database as staging.
+const stagingMarkerKey = "environment"
+
+// demoConfig is what seed --staging-demo reads: the shared demo password and crew PIN (git-ignored
+// infra/staging/.env, written by staging.sh init; never printed).
+type demoConfig struct {
+	config.Base
+	DemoPassword config.Secret `env:"DEMO_PASSWORD"`
+	DemoPIN      config.Secret `env:"DEMO_PIN"`
+}
+
+func (c demoConfig) Validate() error {
+	if err := c.Base.Validate(); err != nil {
+		return err
+	}
+	return checkDemoSecrets(c.DemoPassword.Reveal(), c.DemoPIN.Reveal())
+}
+
+func checkDemoSecrets(pw, pin string) error {
+	var errs []error
+	if strings.HasPrefix(pw, "__") || strings.HasPrefix(pin, "__") {
+		errs = append(errs, errors.New("DEMO_PASSWORD / DEMO_PIN still hold the example's placeholder (run staging.sh seed)"))
+	} else if len(pw) < 12 {
+		errs = append(errs, errors.New("DEMO_PASSWORD must be at least 12 characters (staging.sh init writes one)"))
+	}
+	if len(pin) != 6 || strings.Trim(pin, "0123456789") != "" {
+		errs = append(errs, errors.New("DEMO_PIN must be 6 digits (staging.sh init writes one)"))
+	}
+	return errors.Join(errs...)
+}
+
+// ownerConn connects with the config's URL and insists on the schema owner.
+func ownerConn(ctx context.Context, cfg config.Base, stderr io.Writer, cmd string) (*pgx.Conn, bool) {
+	if cfg.ServiceName != "migrate" {
+		fmt.Fprintf(stderr, "migrate: SVC_NAME is %q, want \"migrate\" (wrong env?)\n", cfg.ServiceName)
+		return nil, false
+	}
+	if cfg.AppEnv != config.EnvStaging {
+		fmt.Fprintf(stderr, "migrate %s: refused: APP_ENV is %q, not staging\n", cmd, cfg.AppEnv)
+		return nil, false
+	}
+	conn, err := pgx.Connect(ctx, cfg.DatabaseURL.Reveal())
+	if err != nil {
+		fmt.Fprintf(stderr, "migrate %s: connect to the database (URL not shown)\n", cmd)
+		return nil, false
+	}
+	var role string
+	if err := conn.QueryRow(ctx, "SELECT current_user").Scan(&role); err != nil || role != "sf_owner" {
+		fmt.Fprintf(stderr, "migrate %s: connected as %q; run it as sf_owner\n", cmd, role)
+		_ = conn.Close(ctx)
+		return nil, false
+	}
+	return conn, true
+}
+
+func runMarkStaging(ctx context.Context, stdout, stderr io.Writer) int {
+	cfg, err := config.Load[config.Base]()
+	if err != nil {
+		fmt.Fprintf(stderr, "migrate: %v\n", err)
+		return 1
+	}
+	conn, ok := ownerConn(ctx, cfg, stderr, "mark-staging")
+	if !ok {
+		return 1
+	}
+	defer func() { _ = conn.Close(ctx) }()
+	if err := markStaging(ctx, conn); err != nil {
+		fmt.Fprintf(stderr, "migrate mark-staging: %v\n", err)
+		return 1
+	}
+	fmt.Fprintln(stdout, "database marked as staging")
+	return 0
+}
+
+// markStaging writes the staging marker. It refuses a database with a live school (production has them).
+func markStaging(ctx context.Context, conn *pgx.Conn) error {
+	if err := noLiveSchools(ctx, conn); err != nil {
+		return err
+	}
+	_, err := conn.Exec(ctx, `INSERT INTO system_state (key, value) VALUES ($1, '"staging"')
+		ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = now()`, stagingMarkerKey)
+	return err
+}
+
+func noLiveSchools(ctx context.Context, conn *pgx.Conn) error {
+	var n int
+	// Any real school that isn't cancelled counts: a school being onboarded is 'trial', a late payer 'past_due'.
+	if err := conn.QueryRow(ctx, `SELECT count(*) FROM tenants WHERE NOT is_demo AND status <> 'cancelled'`).
+		Scan(&n); err != nil {
+		return err
+	}
+	if n > 0 {
+		return fmt.Errorf("refused: the database holds %d live (real, not cancelled) school(s); demo data is for staging only", n)
+	}
+	return nil
+}
+
+// stagingGuard is the seed's database check: the marker is there and no live school exists.
+func stagingGuard(ctx context.Context, conn *pgx.Conn) error {
+	var v string
+	err := conn.QueryRow(ctx, `SELECT value #>> '{}' FROM system_state WHERE key = $1`, stagingMarkerKey).Scan(&v)
+	if errors.Is(err, pgx.ErrNoRows) || (err == nil && v != "staging") {
+		return errors.New("refused: the database is not marked staging (staging.sh up runs migrate mark-staging)")
+	}
+	if err != nil {
+		return err
+	}
+	return noLiveSchools(ctx, conn)
+}
+
+func runSeed(ctx context.Context, args []string, stdout, stderr io.Writer) int {
+	if len(args) != 1 || args[0] != "--staging-demo" {
+		fmt.Fprintln(stderr, "usage: migrate seed --staging-demo   (--sample dev data is not built)")
+		return 2
+	}
+	cfg, err := config.Load[demoConfig]()
+	if err != nil {
+		fmt.Fprintf(stderr, "migrate: %v\n", err)
+		return 1
+	}
+	conn, ok := ownerConn(ctx, cfg.Base, stderr, "seed")
+	if !ok {
+		return 1
+	}
+	defer func() { _ = conn.Close(ctx) }()
+	if err := stagingGuard(ctx, conn); err != nil {
+		fmt.Fprintf(stderr, "migrate seed: %v\n", err)
+		return 1
+	}
+	pwHash, err := argon2id.Hash(cfg.DemoPassword.Reveal())
+	if err != nil {
+		fmt.Fprintf(stderr, "migrate seed: %v\n", err)
+		return 1
+	}
+	pinHash, err := argon2id.Hash(cfg.DemoPIN.Reveal())
+	if err != nil {
+		fmt.Fprintf(stderr, "migrate seed: %v\n", err)
+		return 1
+	}
+	sum, err := seedDemo(ctx, conn, DemoCode, clock.System{}.Now(), pwHash, pinHash)
+	if err != nil {
+		fmt.Fprintf(stderr, "migrate seed: %v\n", err)
+		return 1
+	}
+	if !sum.Created {
+		fmt.Fprintf(stdout, "demo school %q already exists (id %d); nothing changed\n", DemoCode, sum.TenantID)
+		return 0
+	}
+	fmt.Fprintf(stdout, "demo school %q (id %d): %d students, %d guardians, %d trips, %d boardings over %d school days\n"+
+		"logins: docs/06 §10 (password DEMO_PASSWORD, crew PIN DEMO_PIN in infra/staging/.env)\n",
+		DemoCode, sum.TenantID, sum.Students, sum.Guardians, sum.Trips, sum.Boardings, sum.Days)
+	return 0
+}
+
+// ── the demo school ──
+
+// DemoSummary is what seedDemo made.
+type DemoSummary struct {
+	Created                                     bool
+	TenantID                                    int64
+	Students, Guardians, Trips, Boardings, Days int
+}
+
+type demoStop struct {
+	name     string
+	lat, lon float64
+}
+
+type demoBus struct {
+	campus     int // index into demoCampuses
+	reg, label string
+	stops      []string   // pickup stops, farthest first (the school gate is added after them)
+	dir        [2]float64 // unit vector (lat, lon) from the campus towards the first stop
+}
+
+var demoCampuses = []struct {
+	code, name, address string
+	lat, lon            float64
+}{
+	{"MAIN", "Bopal Campus", "Bopal-Ghuma Road, Ahmedabad", 23.03310, 72.46420},
+	{"JR", "Satellite Junior Campus", "Jodhpur Cross Road, Satellite, Ahmedabad", 23.02720, 72.52560},
+}
+
+var demoBuses = []demoBus{
+	{0, "GJ01AB1101", "Bus 1", []string{"Shela", "South Bopal", "Ambli Road", "Iscon Cross Road"}, [2]float64{-0.6, 0.8}},
+	{0, "GJ01AB1102", "Bus 2", []string{"Thaltej", "Gurukul", "Drive-In", "Bodakdev"}, [2]float64{0.6, 0.8}},
+	{1, "GJ01AB1103", "Bus 3", []string{"Vastrapur", "Prahlad Nagar", "Anandnagar", "Shyamal"}, [2]float64{0.8, -0.6}},
+	{1, "GJ01AB1104", "Bus 4", []string{"Paldi", "Vasna", "Ambawadi", "Jivraj Park"}, [2]float64{-0.6, 0.8}},
+}
+
+var demoFirst = []string{"Aarav", "Diya", "Vivaan", "Anaya", "Reyansh", "Myra", "Arjun", "Kiara", "Ishaan", "Saanvi",
+	"Kabir", "Aadhya", "Vihaan", "Pari", "Advait", "Navya", "Dhruv", "Riya", "Krish", "Tara"}
+
+var demoLast = []string{"Shah", "Patel", "Mehta", "Desai", "Joshi", "Trivedi", "Pandya", "Bhatt", "Parikh", "Vyas",
+	"Rana", "Solanki"}
+
+var demoParentFirst = []string{"Priya", "Rahul", "Nisha", "Amit", "Pooja", "Sanjay", "Kavita", "Vikram", "Hetal",
+	"Manish"}
+
+// Per-bus counts: 4 stops × 4 riders = 16 students per bus, 64 in all.
+const (
+	demoRidersPerStop = 4
+	demoDays          = 5
+	stopSpacingDeg    = 0.011 // ≈ 1.2 km between stops
+	stopLegS          = 360   // planned seconds between stops
+)
+
+// seedDemo creates the demo school with code `code` and its last demoDays school days, unless a school with that
+// code exists (then nothing changes). now fixes "today" (IST); the history ends yesterday. One transaction.
+func seedDemo(ctx context.Context, conn *pgx.Conn, code string, now time.Time, pwHash, pinHash string,
+) (DemoSummary, error) {
+	var sum DemoSummary
+	err := pgx.BeginTxFunc(ctx, conn, pgx.TxOptions{}, func(tx pgx.Tx) error {
+		var demo bool
+		err := tx.QueryRow(ctx, `SELECT id, is_demo FROM tenants WHERE code = $1`, code).Scan(&sum.TenantID, &demo)
+		if err == nil && !demo {
+			return fmt.Errorf("refused: school %q exists and is not a demo school", code)
+		}
+		if err == nil {
+			return nil
+		}
+		if !errors.Is(err, pgx.ErrNoRows) {
+			return err
+		}
+		sum.Created = true
+		d := &demoTx{ctx: ctx, tx: tx, now: now, pwHash: pwHash, pinHash: pinHash, sum: &sum}
+		return d.run(code)
+	})
+	return sum, err
+}
+
+type demoTx struct {
+	ctx             context.Context
+	tx              pgx.Tx
+	now             time.Time
+	pwHash, pinHash string
+	sum             *DemoSummary
+	lastDay         int // index of yesterday's school day
+	err             error
+
+	tenant    int64
+	campuses  []int64
+	owner     int64
+	managers  []int64 // per campus
+	drivers   []crewRef
+	attendant []crewRef
+	vehicles  []int64
+	routes    []demoRoute
+	students  []demoStudent
+}
+
+type crewRef struct{ user, crew int64 }
+
+type demoRoute struct {
+	id, vehicle int64
+	bus         int
+	code        string
+	toSchool    bool
+	start       time.Duration // planned start after IST midnight
+	stops       []demoStopRow // in driving order
+	polyline    string
+	distanceM   int
+}
+
+type demoStopRow struct {
+	id       int64
+	name     string
+	lat, lon float64
+	offsetS  int
+}
+
+type demoStudent struct {
+	id, guardian int64
+	name         string
+	bus, stop    int // stop index into the bus's pickup stops
+}
+
+// q runs a statement returning one id; the first error sticks and later calls do nothing.
+func (d *demoTx) q(what, sql string, args ...any) int64 {
+	if d.err != nil {
+		return 0
+	}
+	var id int64
+	if err := d.tx.QueryRow(d.ctx, sql, args...).Scan(&id); err != nil {
+		d.err = fmt.Errorf("%s: %w", what, err)
+	}
+	return id
+}
+
+func (d *demoTx) ex(what, sql string, args ...any) {
+	if d.err != nil {
+		return
+	}
+	if _, err := d.tx.Exec(d.ctx, sql, args...); err != nil {
+		d.err = fmt.Errorf("%s: %w", what, err)
+	}
+}
+
+func (d *demoTx) run(code string) error {
+	d.school(code)
+	d.staff()
+	d.fleet()
+	d.riders()
+	days := pastSchoolDays(d.now, demoDays)
+	d.lastDay = len(days) - 1
+	for di, day := range days {
+		d.day(di, day)
+	}
+	d.extras(days)
+	d.sum.TenantID, d.sum.Days = d.tenant, len(days)
+	return d.err
+}
+
+func (d *demoTx) school(code string) {
+	d.tenant = d.q("school", `INSERT INTO tenants (code, legal_name, display_name, short_name, board, address, city,
+		state_code, contact_name, contact_mobile, status, onboarding_stage, is_demo, notes)
+		VALUES ($1, 'Previa Demo School Trust', 'Previa Demo School', 'Demo School', 'CBSE', 'Bopal, Ahmedabad',
+		'Ahmedabad', '24', 'Meera Desai', '9800000001', 'active', 'live', true,
+		'staging demo data (migrate seed --staging-demo, M11.2); fictional people')
+		RETURNING id`, code)
+	d.ex("settings", `INSERT INTO tenant_settings (tenant_id, photo_on_tap) VALUES ($1, false)`, d.tenant)
+	today := d.now.In(clock.IST)
+	start := time.Date(today.Year(), today.Month(), 1, 0, 0, 0, 0, time.UTC).AddDate(0, -2, 0)
+	d.ex("package", `INSERT INTO subscriptions (tenant_id, period_start, period_end, students_committed,
+		price_per_student_paise) VALUES ($1, $2::date, ($2::date + interval '12 months' - interval '1 day')::date, 64,
+		100000)`, d.tenant, ymd(start))
+	for _, c := range demoCampuses {
+		d.campuses = append(d.campuses, d.q("campus", `INSERT INTO campuses (tenant_id, code, name, address, lat, lon)
+			VALUES ($1, $2, $3, $4, $5, $6) RETURNING id`, d.tenant, c.code, c.name, c.address, c.lat, c.lon))
+	}
+}
+
+func (d *demoTx) staff() {
+	user := func(campus *int64, name, mobile, role, email string) int64 {
+		pw, pin := &d.pwHash, (*string)(nil)
+		if role == "driver" || role == "attendant" {
+			pw, pin = nil, &d.pinHash
+		}
+		var mail *string
+		if email != "" {
+			mail = &email
+		}
+		return d.q("user", `INSERT INTO users (tenant_id, campus_id, name, mobile, email, role, password_hash, pin_hash,
+			must_change_secret) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, false) RETURNING id`,
+			d.tenant, campus, name, mobile, mail, role, pw, pin)
+	}
+	d.owner = user(nil, "Meera Desai", "9800000001", "owner", "principal@demo.invalid")
+	user(nil, "Rohan Mehta", "9800000002", "admin", "admin@demo.invalid")
+	for i, n := range []string{"Kiran Joshi", "Neha Trivedi"} {
+		c := d.campuses[i]
+		d.managers = append(d.managers, user(&c, n, fmt.Sprintf("980000000%d", 3+i), "transport_manager", ""))
+	}
+	drivers := []string{"Ramesh Solanki", "Bharat Rana", "Mahesh Parmar", "Jignesh Chauhan"}
+	attendants := []string{"Sunita Makwana", "Geeta Vaghela", "Lata Rathod", "Hansa Prajapati"}
+	for i := range demoBuses {
+		c := d.campuses[demoBuses[i].campus]
+		u := user(&c, drivers[i], fmt.Sprintf("98000001%02d", i+1), "driver", "")
+		expiry := d.now.AddDate(2, i, 0)
+		if i == 3 {
+			expiry = d.now.AddDate(0, 0, 20) // one licence renewal due soon, for the compliance view
+		}
+		cr := d.q("crew", `INSERT INTO crew (tenant_id, user_id, kind, licence_no, licence_expiry, badge_no,
+			police_verified_on, medical_checked_on) VALUES ($1, $2, 'driver', $3, $4::date, $5,
+			($6::date - interval '200 days')::date, ($6::date - interval '90 days')::date) RETURNING id`, d.tenant, u,
+			fmt.Sprintf("GJ01 2015%07d", 41020+i), ymd(expiry), fmt.Sprintf("BDG-%03d", 11+i), ymd(d.now))
+		d.drivers = append(d.drivers, crewRef{u, cr})
+		u = user(&c, attendants[i], fmt.Sprintf("98000002%02d", i+1), "attendant", "")
+		cr = d.q("crew", `INSERT INTO crew (tenant_id, user_id, kind, police_verified_on) VALUES ($1, $2, 'attendant',
+			($3::date - interval '150 days')::date) RETURNING id`, d.tenant, u, ymd(d.now))
+		d.attendant = append(d.attendant, crewRef{u, cr})
+	}
+}
+
+func (d *demoTx) fleet() {
+	for i, b := range demoBuses {
+		c := demoCampuses[b.campus]
+		fitness := d.now.AddDate(0, 8+i, 0)
+		if i == 1 {
+			fitness = d.now.AddDate(0, 0, 12) // due soon
+		}
+		v := d.q("bus", `INSERT INTO vehicles (tenant_id, campus_id, reg_no, label, make_model, seats, fitness_expiry,
+			insurance_expiry, permit_expiry, puc_expiry) VALUES ($1, $2, $3, $4, 'Tata Starbus 40', 40, $5::date,
+			($6::date + interval '7 months')::date, ($6::date + interval '11 months')::date,
+			($6::date + interval '3 months')::date) RETURNING id`, d.tenant, d.campuses[b.campus], b.reg, b.label,
+			ymd(fitness), ymd(d.now))
+		d.vehicles = append(d.vehicles, v)
+		d.ex("roster", `INSERT INTO vehicle_rosters (tenant_id, vehicle_id, ver) VALUES ($1, $2, 1)`, d.tenant, v)
+
+		// Pickup stops, farthest first, on a line from the campus; then the gate.
+		var pickups []demoStop
+		n := len(b.stops)
+		for k, name := range b.stops {
+			f := float64(n-k) * stopSpacingDeg
+			pickups = append(pickups, demoStop{name, round5(c.lat + b.dir[0]*f), round5(c.lon + b.dir[1]*f)})
+		}
+		gate := demoStop{c.name + " gate", c.lat, c.lon}
+		for _, toSchool := range []bool{true, false} {
+			path := append(append([]demoStop{}, pickups...), gate)
+			rc, name, start := fmt.Sprintf("R-%02d", i+1), b.label+" morning", 7*time.Hour+time.Duration(i)*5*time.Minute
+			if !toSchool {
+				path = append([]demoStop{gate}, reverse(pickups)...)
+				rc, name, start = fmt.Sprintf("R-%02dP", i+1), b.label+" afternoon", 13*time.Hour+30*time.Minute+
+					time.Duration(i)*5*time.Minute
+			}
+			dir := "from_school"
+			if toSchool {
+				dir = "to_school"
+			}
+			r := demoRoute{bus: i, code: rc, toSchool: toSchool, start: start, vehicle: v}
+			pts := make([][2]float64, len(path))
+			for k, s := range path {
+				pts[k] = [2]float64{s.lat, s.lon}
+			}
+			r.polyline, r.distanceM = encodePolyline(pts), int(pathMetres(pts))
+			r.id = d.q("route", `INSERT INTO routes (tenant_id, campus_id, code, name, direction, vehicle_id,
+				driver_crew_id, attendant_crew_id, planned_start, polyline, distance_m)
+				VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::time, $10, $11) RETURNING id`, d.tenant, d.campuses[b.campus],
+				rc, name, dir, v, d.drivers[i].crew, d.attendant[i].crew, fmtClock(start), r.polyline, r.distanceM)
+			for k, s := range path {
+				radius := 60
+				if s == gate {
+					radius = 120
+				}
+				id := d.q("stop", `INSERT INTO stops (tenant_id, route_id, seq, name, lat, lon, radius_m, planned_offset_s)
+					VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING id`, d.tenant, r.id, k+1, s.name, s.lat, s.lon,
+					radius, k*stopLegS)
+				r.stops = append(r.stops, demoStopRow{id, s.name, s.lat, s.lon, k * stopLegS})
+			}
+			d.routes = append(d.routes, r)
+		}
+	}
+}
+
+// routeOf returns the bus's morning or afternoon route.
+func (d *demoTx) routeOf(bus int, toSchool bool) *demoRoute {
+	for i := range d.routes {
+		if d.routes[i].bus == bus && d.routes[i].toSchool == toSchool {
+			return &d.routes[i]
+		}
+	}
+	panic("demo: no route") // unreachable: fleet makes both for every bus
+}
+
+// stopID is the id of a pickup stop (index into the bus's pickups) on one of its routes.
+func (r *demoRoute) stopID(pickup int) int64 {
+	if r.toSchool {
+		return r.stops[pickup].id
+	}
+	return r.stops[len(r.stops)-1-pickup].id
+}
+
+func (d *demoTx) riders() {
+	n := 0
+	langs := []string{"en", "gu", "hi"}
+	for bi, b := range demoBuses {
+		am, pm := d.routeOf(bi, true), d.routeOf(bi, false)
+		for si := range b.stops {
+			var sibling, siblingG2 int64 // the first two riders of every second stop are siblings: one family
+			for k := range demoRidersPerStop {
+				last := demoLast[(n/2)%len(demoLast)]
+				if k == 1 && si%2 == 0 {
+					last = demoLast[((n-1)/2)%len(demoLast)]
+				}
+				name := demoFirst[n%len(demoFirst)] + " " + last
+				st := d.q("student", `INSERT INTO students (tenant_id, campus_id, admission_no, name, class_name, section,
+					to_route_id, to_stop_id, from_route_id, from_stop_id) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+					RETURNING id`, d.tenant, d.campuses[b.campus], fmt.Sprintf("DS-%04d", 1001+n), name,
+					fmt.Sprintf("Grade %d", 1+n%10), string(rune('A'+n%3)), am.id, am.stopID(si), pm.id, pm.stopID(si))
+				d.ex("card", `INSERT INTO rfid_cards (tenant_id, student_id, uid, issued_at)
+					VALUES ($1, $2, $3, $4::timestamptz - interval '60 days')`, d.tenant, st, fmt.Sprintf("DE%06X", 0x100+n),
+					d.now)
+				var primary int64
+				if k == 1 && si%2 == 0 {
+					primary = sibling
+					d.ex("link", `INSERT INTO student_guardians (tenant_id, student_id, guardian_id, relation, is_primary)
+						VALUES ($1, $2, $3, 'mother', true)`, d.tenant, st, primary)
+					if siblingG2 != 0 { // both parents see both children
+						d.ex("link", `INSERT INTO student_guardians (tenant_id, student_id, guardian_id, relation, is_primary)
+							VALUES ($1, $2, $3, 'father', false)`, d.tenant, st, siblingG2)
+					}
+				} else {
+					primary = d.q("guardian", `INSERT INTO guardians (tenant_id, name, mobile, language)
+						VALUES ($1, $2, $3, $4) RETURNING id`, d.tenant, demoParentFirst[(2*n)%len(demoParentFirst)]+" "+last,
+						fmt.Sprintf("91000%05d", 2*n+1), langs[n%3])
+					d.ex("link", `INSERT INTO student_guardians (tenant_id, student_id, guardian_id, relation, is_primary)
+						VALUES ($1, $2, $3, 'mother', true)`, d.tenant, st, primary)
+					d.sum.Guardians++
+					if n%2 == 0 { // a second guardian for every other family
+						g2 := d.q("guardian", `INSERT INTO guardians (tenant_id, name, mobile, language)
+							VALUES ($1, $2, $3, $4) RETURNING id`, d.tenant,
+							demoParentFirst[(2*n+1)%len(demoParentFirst)]+" "+last, fmt.Sprintf("91000%05d", 2*n+2), langs[n%3])
+						d.ex("link", `INSERT INTO student_guardians (tenant_id, student_id, guardian_id, relation, is_primary)
+							VALUES ($1, $2, $3, 'father', false)`, d.tenant, st, g2)
+						d.sum.Guardians++
+						if k == 0 {
+							siblingG2 = g2
+						}
+					}
+				}
+				switch k {
+				case 0:
+					sibling = primary
+				case 1:
+					siblingG2 = 0
+				}
+				d.students = append(d.students, demoStudent{id: st, guardian: primary, name: name, bus: bi, stop: si})
+				n++
+			}
+		}
+	}
+	d.sum.Students = n
+}
+
+// absent reports whether student s is absent on day index di (two absences a day, none on the same bus twice).
+func absent(di, s, total int) bool {
+	return s == (di*7+3)%total || s == (di*11+21)%total
+}
+
+func (d *demoTx) day(di int, day time.Time) {
+	total := len(d.students)
+	for s := range d.students {
+		if absent(di, s, total) {
+			reasons := []string{"Unwell", "Family function", "Doctor's appointment"}
+			st := d.students[s]
+			d.ex("absence", `INSERT INTO absences (tenant_id, student_id, on_date, direction, guardian_id, reason, created_at)
+				VALUES ($1, $2, $3::date, 'both', $4, $5, $6)`, d.tenant, st.id, ymd(day), st.guardian,
+				reasons[(di+s)%len(reasons)], day.Add(-4*time.Hour))
+		}
+	}
+	for ri := range d.routes {
+		r := &d.routes[ri]
+		lateMin := (di*3 + r.bus*2) % 6
+		if di == 1 && ri == 2 { // one late start, raised by the worker in real life
+			lateMin = 14
+		}
+		start := day.Add(r.start + time.Duration(lateMin)*time.Minute)
+		last := r.stops[len(r.stops)-1].offsetS
+		end := start.Add(time.Duration(last+90) * time.Second)
+		trip := d.q("trip", `INSERT INTO trips (tenant_id, route_id, service_date, vehicle_id, driver_crew_id,
+			attendant_crew_id, status, started_at, started_by, ended_at, ended_by, inspection_ok, distance_m, path)
+			VALUES ($1, $2, $3::date, $4, $5, $6, 'completed', $7, 'driver_app', $8, 'driver_app', true, $9, $10)
+			RETURNING id`, d.tenant, r.id, ymd(day), r.vehicle, d.drivers[r.bus].crew, d.attendant[r.bus].crew, start, end,
+			r.distanceM, r.polyline)
+		d.sum.Trips++
+		arrive := make([]time.Time, len(r.stops))
+		for k, st := range r.stops {
+			arrive[k] = start.Add(time.Duration(st.offsetS+(k*di)%40) * time.Second)
+			d.ex("trip stop", `INSERT INTO trip_stops (tenant_id, trip_id, stop_id, arrived_at, departed_at)
+				VALUES ($1, $2, $3, $4, $5)`, d.tenant, trip, st.id, arrive[k], arrive[k].Add(70*time.Second))
+		}
+		// One afternoon the unit missed a rider's alight: no alight boarding, and a not_dropped alert (alertsFor).
+		var missed int64
+		if di == 0 && ri == 3 {
+			for s, st := range d.students {
+				if st.bus == r.bus && !absent(di, s, total) {
+					missed = st.id
+					break
+				}
+			}
+		}
+		for s, st := range d.students {
+			if st.bus != r.bus || absent(di, s, total) {
+				continue
+			}
+			pick := st.stop
+			gate := len(r.stops) - 1
+			if !r.toSchool {
+				pick, gate = len(r.stops)-1-st.stop, 0
+			}
+			board, alight := pick, gate
+			if !r.toSchool {
+				board, alight = gate, pick
+			}
+			for _, ev := range []struct {
+				kind string
+				at   int
+			}{{"board", board}, {"alight", alight}} {
+				if ev.kind == "alight" && st.id == missed {
+					continue
+				}
+				stop := r.stops[ev.at]
+				at := arrive[ev.at].Add(time.Duration(15+3*(s%5)) * time.Second)
+				method, by := "rfid", (*int64)(nil)
+				if ev.kind == "board" && s == (di*5+1)%total { // the attendant marked one rider by hand
+					method, by = "manual", &d.attendant[r.bus].user
+				}
+				d.ex("boarding", `INSERT INTO boardings (tenant_id, trip_id, student_id, kind, method, at, stop_id, lat, lon,
+					source_key, by_user_id) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`, d.tenant, trip, st.id,
+					ev.kind, method, at, stop.id, stop.lat, stop.lon, fmt.Sprintf("demo:%d:%d:%s", trip, st.id, ev.kind), by)
+				d.sum.Boardings++
+			}
+		}
+		d.alertsFor(di, ri, trip, start, r, missed)
+	}
+}
+
+// alertsFor adds the week's alerts: older ones resolved, yesterday's still open.
+func (d *demoTx) alertsFor(di, ri int, trip int64, start time.Time, r *demoRoute, missed int64) {
+	type alert struct {
+		kind, severity string
+		at             time.Time
+		lat, lon       float64
+		student        *int64
+		details        map[string]any
+	}
+	var list []alert
+	mid := r.stops[len(r.stops)/2]
+	switch {
+	case di == 1 && ri == 2:
+		planned := start.Add(-14 * time.Minute)
+		list = append(list, alert{"late_start", "high", planned.Add(10 * time.Minute), 0, 0, nil,
+			map[string]any{"planned_start": planned, "started_at": start}})
+	case di == 2 && ri == 0, di == d.lastDay && ri == 4:
+		at := start.Add(9 * time.Minute)
+		list = append(list, alert{"overspeed", "normal", at, mid.lat, mid.lon, nil,
+			map[string]any{"limit_kmph": 40, "max": 52.5, "started_at": at, "last_at": at.Add(40 * time.Second),
+				"ended_at": at.Add(40 * time.Second)}})
+	case di == 3 && ri == 6:
+		at := start.Add(12 * time.Minute)
+		list = append(list, alert{"route_deviation", "high", at, mid.lat + 0.004, mid.lon, nil,
+			map[string]any{"threshold_m": 300, "max": 620.0, "started_at": at, "last_at": at.Add(3 * time.Minute),
+				"ended_at": at.Add(3 * time.Minute)}})
+	case missed != 0:
+		list = append(list, alert{"not_dropped", "high", start.Add(30 * time.Minute), 0, 0, &missed,
+			map[string]any{"note": "the attendant confirmed the drop by phone"}})
+	}
+	yesterday := di == d.lastDay
+	for i, a := range list {
+		status, by, at := "resolved", &d.managers[demoBuses[r.bus].campus], a.at.Add(20*time.Minute)
+		resolution := "Spoke to the driver; noted."
+		if yesterday {
+			status, by, resolution = "open", nil, ""
+		}
+		var lat, lon *float64
+		if a.lat != 0 {
+			lat, lon = &a.lat, &a.lon
+		}
+		det, err := json.Marshal(a.details)
+		if err != nil {
+			d.err = err
+			return
+		}
+		var res *string
+		var resAt *time.Time
+		if by != nil {
+			res, resAt = &resolution, &at
+		}
+		d.ex("alert", `INSERT INTO alerts (tenant_id, kind, severity, vehicle_id, trip_id, student_id, at, lat, lon,
+			details, source, source_key, status, acknowledged_by, acknowledged_at, resolved_by, resolved_at, resolution)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, 'system', $11, $12, $13, $14, $13, $14, $15)`, d.tenant,
+			a.kind, a.severity, r.vehicle, trip, a.student, a.at, lat, lon, det,
+			fmt.Sprintf("demo:%s:%d:%d", a.kind, trip, i), status, by, resAt, res)
+	}
+}
+
+// extras: incidents, requests, announcements and an absence for tomorrow.
+func (d *demoTx) extras(days []time.Time) {
+	if len(days) == 0 {
+		return
+	}
+	at := func(di int, h time.Duration) time.Time { return days[di].Add(h) }
+	trip := func(di int, route string) *int64 {
+		var id int64
+		for _, r := range d.routes {
+			if r.code == route {
+				id = d.q("incident trip", `SELECT id FROM trips WHERE tenant_id = $1 AND route_id = $2 AND service_date = $3::date`,
+					d.tenant, r.id, ymd(days[di]))
+			}
+		}
+		return &id
+	}
+	last := len(days) - 1
+	type incident struct {
+		di                 int
+		route              string
+		bus                int
+		kind, desc, status string
+		resolution         *string
+	}
+	done1, done2 := "Replacement tyre fitted; trip resumed after 25 minutes.", "Traffic police diverted the bus."
+	for _, in := range []incident{
+		{0, "R-02", 1, "breakdown", "Rear tyre puncture near Drive-In; children kept inside the bus.", "resolved", &done1},
+		{2, "R-03P", 2, "traffic", "Road closed for a procession at Anandnagar; took the service road.", "resolved", &done2},
+		{last, "R-04", 3, "student_issue", "Two children argued over seats; separated by the attendant.", "open", nil},
+	} {
+		d.ex("incident", `INSERT INTO incidents (tenant_id, trip_id, vehicle_id, kind, description, status, reported_by,
+			at, resolution) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`, d.tenant, trip(in.di, in.route),
+			d.vehicles[in.bus], in.kind, in.desc, in.status, d.drivers[in.bus].user, at(in.di, 8*time.Hour), in.resolution)
+	}
+
+	st := func(i int) demoStudent { return d.students[i%len(d.students)] }
+	type request struct {
+		s            int
+		kind, status string
+		details      map[string]any
+		response     string
+		di           int
+	}
+	other := d.routeOf(st(9).bus, true)
+	for _, rq := range []request{
+		{9, "stop_change", "open", map[string]any{"direction": "to_school", "stop_id": other.stops[0].id,
+			"stop_name": other.stops[0].name, "note": "We are moving house next week."}, "", last},
+		{14, "pickup_person", "approved", map[string]any{"name": "Hasmukh Bhatt", "mobile": "9100099001",
+			"relation": "grandparent", "note": "Grandfather picks up on Fridays."}, "Approved. Please carry an ID.", 1},
+		{27, "contact", "closed", map[string]any{"note": "Please update my office number.", "mobile": "9100099002"},
+			"Updated.", 2},
+		{40, "other", "rejected", map[string]any{"note": "Can the bus wait 5 more minutes at our stop?"},
+			"Sorry, the bus can't wait longer: it would make other children late.", 3},
+	} {
+		s := st(rq.s)
+		det, err := json.Marshal(rq.details)
+		if err != nil {
+			d.err = err
+			return
+		}
+		var by *int64
+		var resp *string
+		var handled *time.Time
+		if rq.status != "open" {
+			h := at(rq.di, 11*time.Hour)
+			by, resp, handled = &d.managers[demoBuses[s.bus].campus], &rq.response, &h
+		}
+		d.ex("request", `INSERT INTO requests (tenant_id, student_id, guardian_id, kind, details, status, handled_by,
+			handled_at, response, created_at) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`, d.tenant, s.id,
+			s.guardian, rq.kind, det, rq.status, by, handled, resp, at(rq.di, 9*time.Hour))
+	}
+
+	r3 := d.routeOf(2, true).id
+	for _, a := range []struct {
+		campus, route *int64
+		title, body   string
+		di            int
+	}{
+		{nil, nil, "Annual day: buses leave at 4 pm", "On the annual day, afternoon buses leave at 4 pm instead of 1:30 pm.", 0},
+		{&d.campuses[0], nil, "New stop at Iscon Cross Road", "Bus 1 now also stops at Iscon Cross Road from Monday.", 2},
+		{nil, &r3, "Bus 3: road work at Anandnagar", "Bus 3 may run 10 minutes late this week because of road work.", last},
+	} {
+		d.ex("announcement", `INSERT INTO announcements (tenant_id, campus_id, route_id, title, body, created_by, created_at)
+			VALUES ($1, $2, $3, $4, $5, $6, $7)`, d.tenant, a.campus, a.route, a.title, a.body, d.owner, at(a.di, 10*time.Hour))
+	}
+
+	tomorrow := istMidnight(d.now).AddDate(0, 0, 1)
+	s := st(33)
+	d.ex("absence", `INSERT INTO absences (tenant_id, student_id, on_date, direction, guardian_id, reason)
+		VALUES ($1, $2, $3::date, 'to_school', $4, 'Dentist in the morning; school by car')`, d.tenant, s.id, ymd(tomorrow),
+		s.guardian)
+}
+
+// ── helpers ──
+
+// istMidnight is the start of now's IST day.
+func istMidnight(now time.Time) time.Time {
+	t := now.In(clock.IST)
+	return time.Date(t.Year(), t.Month(), t.Day(), 0, 0, 0, 0, clock.IST)
+}
+
+// pastSchoolDays are the n Monday–Friday dates before now's IST day, oldest first (IST midnights).
+func pastSchoolDays(now time.Time, n int) []time.Time {
+	var out []time.Time
+	for t := istMidnight(now).AddDate(0, 0, -1); len(out) < n; t = t.AddDate(0, 0, -1) {
+		if wd := t.Weekday(); wd != time.Saturday && wd != time.Sunday {
+			out = append([]time.Time{t}, out...)
+		}
+	}
+	return out
+}
+
+// ymd is a date parameter as text, so the IST day is what Postgres stores whatever the session time zone.
+func ymd(t time.Time) string { return t.In(clock.IST).Format(time.DateOnly) }
+
+func fmtClock(d time.Duration) string {
+	return fmt.Sprintf("%02d:%02d", int(d.Hours()), int(d.Minutes())%60)
+}
+
+func reverse(s []demoStop) []demoStop {
+	out := make([]demoStop, len(s))
+	for i, v := range s {
+		out[len(s)-1-i] = v
+	}
+	return out
+}
+
+func round5(f float64) float64 { return math.Round(f*1e5) / 1e5 }
+
+// encodePolyline is Google's encoded polyline (precision 5), what routes.polyline holds.
+func encodePolyline(pts [][2]float64) string {
+	var b strings.Builder
+	var pLat, pLon int64
+	enc := func(v int64) {
+		u := v << 1
+		if v < 0 {
+			u = ^u
+		}
+		for u >= 0x20 {
+			b.WriteByte(byte((0x20 | (u & 0x1f)) + 63))
+			u >>= 5
+		}
+		b.WriteByte(byte(u + 63))
+	}
+	for _, p := range pts {
+		lat, lon := int64(math.Round(p[0]*1e5)), int64(math.Round(p[1]*1e5))
+		enc(lat - pLat)
+		enc(lon - pLon)
+		pLat, pLon = lat, lon
+	}
+	return b.String()
+}
+
+// pathMetres is the great-circle length of the path.
+func pathMetres(pts [][2]float64) float64 {
+	const r = 6371000.0
+	var m float64
+	for i := 1; i < len(pts); i++ {
+		la1, la2 := pts[i-1][0]*math.Pi/180, pts[i][0]*math.Pi/180
+		dla, dlo := la2-la1, (pts[i][1]-pts[i-1][1])*math.Pi/180
+		h := math.Sin(dla/2)*math.Sin(dla/2) + math.Cos(la1)*math.Cos(la2)*math.Sin(dlo/2)*math.Sin(dlo/2)
+		m += 2 * r * math.Asin(math.Sqrt(h))
+	}
+	return m
+}

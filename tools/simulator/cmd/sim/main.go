@@ -3,6 +3,8 @@
 //
 //	sim --scenario morning-route                      seed two demo schools, run both buses, check, exit 1 on a failure
 //	sim --scenario morning-route --dry-run            print the unit's messages (no database, no broker)
+//	sim --attach demo [--route R-01]                  M11.2: drive one route of an existing demo school (staging)
+//	                                                  for a fresh trip today, built from its own stops and riders
 //
 // The database URL (sf_platform, local only) comes from SIM_DATABASE_URL; the broker is the dev plain listener on
 // localhost:1883 unless --broker / --tls-ca say otherwise.
@@ -23,6 +25,8 @@ import (
 	"sync"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgxpool"
+
 	"github.com/Shubhamf0073/previa-school-fleet/backend/platform/config"
 	"github.com/Shubhamf0073/previa-school-fleet/backend/platform/db"
 	"github.com/Shubhamf0073/previa-school-fleet/backend/platform/db/platformdb"
@@ -42,6 +46,7 @@ func main() { os.Exit(run(context.Background(), os.Args[1:], os.Stdout, os.Stder
 
 type opts struct {
 	scenario, dir, broker, tlsCA, tlsName string
+	attach, route                         string
 	dryRun                                bool
 	configWait                            time.Duration
 }
@@ -57,8 +62,21 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	fs.StringVar(&o.tlsName, "tls-name", "", "TLS server name (default: the broker host)")
 	fs.BoolVar(&o.dryRun, "dry-run", false, "print the unit's messages and exit (no database or broker)")
 	fs.DurationVar(&o.configWait, "config-wait", 45*time.Second, "how long to wait for the retained config")
+	fs.StringVar(&o.attach, "attach", "", "drive a route of this existing demo school instead of a scenario file")
+	fs.StringVar(&o.route, "route", "R-01", "with --attach: the route code to drive")
 	if err := fs.Parse(args); err != nil {
 		return 2
+	}
+	if o.attach != "" {
+		if o.dryRun {
+			say(stderr, "--attach needs the database: no --dry-run\n")
+			return 2
+		}
+		if err := attach(ctx, o, stdout); err != nil {
+			say(stderr, "sim: %v\n", err)
+			return 1
+		}
+		return 0
 	}
 	path := o.scenario
 	if !strings.HasSuffix(path, ".json") {
@@ -114,25 +132,15 @@ func dryRun(sc *scenario.Scenario, plan *motion.Plan, stdout, stderr io.Writer) 
 }
 
 func live(ctx context.Context, o opts, sc *scenario.Scenario, plan *motion.Plan, stdout io.Writer) error {
-	dbURL := os.Getenv("SIM_DATABASE_URL") //nolint:forbidigo // a dev tool, not a service
-	if dbURL == "" {
-		return errors.New("SIM_DATABASE_URL is not set (make sim sets it)")
-	}
-	if err := seed.LocalOnly(dbURL); err != nil {
-		return err
-	}
 	tlsCfg, err := tlsConfig(o)
 	if err != nil {
 		return err
 	}
-	pool, err := platformdb.Open(ctx, config.Secret(dbURL), db.Options{Name: "simulator", MaxConns: 4})
+	pool, err := openLocal(ctx)
 	if err != nil {
-		return fmt.Errorf("database: %w", err)
-	}
-	defer pool.Close()
-	if err := seed.NoLiveSchools(ctx, pool); err != nil {
 		return err
 	}
+	defer pool.Close()
 
 	if n, err := seed.RetireOld(ctx, pool, nil); err != nil {
 		return err
@@ -372,4 +380,92 @@ func drive(ctx context.Context, o opts, tlsCfg *tls.Config, sc *scenario.Scenari
 		}
 	}
 	return res, nil
+}
+
+// openLocal opens the sf_platform pool on this machine's database, refusing one that holds a live school.
+func openLocal(ctx context.Context) (*pgxpool.Pool, error) {
+	dbURL := os.Getenv("SIM_DATABASE_URL") //nolint:forbidigo // a dev tool, not a service
+	if dbURL == "" {
+		return nil, errors.New("SIM_DATABASE_URL is not set (make sim / staging.sh sim set it)")
+	}
+	if err := seed.LocalOnly(dbURL); err != nil {
+		return nil, err
+	}
+	pool, err := platformdb.Open(ctx, config.Secret(dbURL), db.Options{Name: "simulator", MaxConns: 4})
+	if err != nil {
+		return nil, fmt.Errorf("database: %w", err)
+	}
+	if err := seed.NoLiveSchools(ctx, pool); err != nil {
+		pool.Close()
+		return nil, err
+	}
+	return pool, nil
+}
+
+// attach drives one route of an existing demo school (M11.2): a fresh trip today whose timeline ends about now.
+func attach(ctx context.Context, o opts, stdout io.Writer) error {
+	tlsCfg, err := tlsConfig(o)
+	if err != nil {
+		return err
+	}
+	pool, err := openLocal(ctx)
+	if err != nil {
+		return err
+	}
+	defer pool.Close()
+	sc, s, err := seed.LoadAttach(ctx, pool, o.attach, o.route)
+	if err != nil {
+		return err
+	}
+	plan := motion.New(sc)
+	if plan.DurationS() > scenario.MaxDuration {
+		return fmt.Errorf("route %s: the run lasts %.0f s, over %d s", o.route, plan.DurationS(), scenario.MaxDuration)
+	}
+	if n, err := seed.RetireAttached(ctx, pool, s.TenantID, nil); err != nil {
+		return err
+	} else if n > 0 {
+		say(stdout, "retired %d simulator unit(s) of earlier runs\n", n)
+	}
+	now := time.Now().UTC().Truncate(time.Second)
+	runStart := now.Add(-motion.Seconds(plan.DurationS()) - 2*time.Minute)
+	// The run's trip belongs to one IST day: taps before midnight would find no trip (ingest answers no_trip).
+	ist := time.FixedZone("IST", 5*3600+1800)
+	day := now.In(ist).Format(time.DateOnly)
+	if runStart.In(ist).Format(time.DateOnly) != day {
+		return fmt.Errorf("the run's timeline (%.0f min, ending now) crosses midnight IST: try again in %.0f min",
+			plan.DurationS()/60, plan.DurationS()/60+2)
+	}
+	if err := seed.AttachUnit(ctx, pool, &s, runStart, day); err != nil {
+		return err
+	}
+	defer func() {
+		if _, err := seed.RetireAttached(context.WithoutCancel(ctx), pool, s.TenantID, []int64{s.Unit.ID}); err != nil {
+			say(stdout, "%v\n", err)
+		}
+	}()
+	say(stdout, "school %s (id %d): route %s, %d riders, unit %s, bus %d, trip %d\n", s.Code, s.TenantID, o.route,
+		len(sc.Students), s.Unit.UID, s.Vehicle, s.Trip)
+	res, err := drive(ctx, o, tlsCfg, sc, plan, s, runStart, stdout)
+	if err != nil {
+		return err
+	}
+	say(stdout, "%d records, %d events (%d taps), seq %d..%d\n", res.Records, res.Events, res.Taps, res.FirstSeq,
+		res.LastSeq)
+	tctx, cancel := context.WithTimeout(ctx, 60*time.Second)
+	fails := check.Trip(tctx, pool, sc, s)
+	cancel()
+	lctx, cancel := context.WithTimeout(ctx, 45*time.Second)
+	if err := check.Live(lctx, pool, s, time.Unix(res.LastFix.T, 0)); err != nil {
+		fails = append(fails, err.Error())
+	}
+	cancel()
+	for _, f := range fails {
+		say(stdout, "  FAIL %s\n", f)
+	}
+	if len(fails) > 0 {
+		return fmt.Errorf("attach run on %s %s failed", s.Code, o.route)
+	}
+	say(stdout, "attach %s %s: PASS (trip %d completed, %d boardings)\n", s.Code, o.route, s.Trip,
+		len(sc.Expect.Boardings))
+	return nil
 }

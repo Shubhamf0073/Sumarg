@@ -123,10 +123,45 @@ run `cloudflared --config ~/.cloudflared/sumarg-staging.yml tunnel run` (or rely
 that
 `curl -s https://staging-sumarg.previasoftwares.com/api/healthz` answers and the portal opens. Run
 `infra/staging/staging.sh config` to check the compose files and `infra/staging/staging.sh ps` to see container
-status. Demo logins and a simulator run come with M11.2.
+status. `up` also marks the database as staging (`migrate mark-staging`), which the demo seed needs.
 After the first sign-in, `SELECT ip FROM sessions ORDER BY id DESC LIMIT 5` must show real public addresses. If it
 shows a private address (`172.30.231.1`, `192.168.x`), cloudflared's connection arrives from a peer that nginx
 doesn't trust yet: add it to `set_real_ip_from` in `infra/staging/nginx.conf`.
+
+**Demo data (M11.2).** Run `make staging-seed` once, after `make staging-up`. It loads one demo school (code
+`demo`, Ahmedabad, `is_demo`). The school has 2 campuses, 4 buses and 8 routes (morning `R-01`–`R-04`, afternoon
+`R-01P`–`R-04P`, 5 stops each), 64 students with cards and 88 guardians, staff and crew, and the last 5 school days
+of completed trips with boardings. It also adds absences, 5 alerts (yesterday's still open), 3 incidents,
+4 parent requests and 3 announcements. All the people are fictional. Run again, it changes nothing. To reload,
+wipe the volume (Stop, below), then run `up` and `seed`. The seed refuses unless `APP_ENV=staging`, the database
+carries the staging marker, and no live (non-demo) school exists. For a fresh trip today, run
+`make staging-sim ROUTE=R-02` (default `R-01`). The simulator installs a simulator unit on that route's bus, starts
+today's trip and taps every rider on and off over MQTT. It then checks the trip's boardings and the bus's live
+position, and retires the unit. Each route runs once a day; a run that would cross midnight IST is refused. It
+needs Go on the Mac and reaches staging's Postgres on `127.0.0.1:5433` and MQTT on `127.0.0.1:1884` (loopback
+only).
+
+Logins, at **https://staging-sumarg.previasoftwares.com**, school code `demo`. The password and PIN are
+`DEMO_PASSWORD` and `DEMO_PIN` in the staging app env file. `staging.sh init` generates them, or the first `seed`
+does for an older env file. Read them yourself with `grep ^DEMO_` on that file, and share them only with the
+people watching the demo. The app containers read the same env file, so they also see these two values (they never
+use them). An env file copied by hand still holds the example's placeholder. `seed` replaces it with a fresh value
+before loading, and the Go seed refuses it anyway.
+
+| Who | Mobile | Signs in with |
+|-----|--------|---------------|
+| Owner (Meera Desai) | 9800000001 | portal, `DEMO_PASSWORD` |
+| Admin (Rohan Mehta) | 9800000002 | portal, `DEMO_PASSWORD` |
+| Transport manager, Bopal (Kiran Joshi) | 9800000003 | portal, `DEMO_PASSWORD` |
+| Transport manager, Satellite (Neha Trivedi) | 9800000004 | portal, `DEMO_PASSWORD` |
+| Drivers, Bus 1–4 | 9800000101–9800000104 | driver app, `DEMO_PIN` |
+| Attendants, Bus 1–4 | 9800000201–9800000204 | driver app, `DEMO_PIN` |
+| Parents (e.g. Aarav Shah's mother) | 9100000001, 9100000003, … (odd numbers) | parent app, OTP |
+
+Parents sign in with an OTP. Staging sends no SMS, so read the code from `make staging-logs SVC=api`. A fixed demo
+OTP for viewers comes with M9.3. Known gap until M8R: the demo shows boardings as card taps (`rfid`). The Rev R
+unit is tapless. The demo has no boarding photos, `unknown_card` alerts or SOS, as on Rev R. M9.3's importer-based
+demo replaces this seed.
 
 **While demoing.** Keep the Mac awake and on power: run `caffeinate -dims` in a terminal for as long as the demo
 runs, with the lid open (or an external display). Start Docker at login (`brew services start colima`, or Docker
