@@ -109,15 +109,18 @@ tunnel reaches only the `web` container (portal and `/api`, on `127.0.0.1:8730`)
 2. The tunnel already exists (`sumarg-staging`, id `a8b40709-…`). Its credentials JSON stays in `~/.cloudflared/` and
    never enters the repo. Route the host to it:
    `cloudflared tunnel route dns sumarg-staging staging-sumarg.previasoftwares.com`.
-3. Copy `infra/staging/cloudflared.example.yml` to `~/.cloudflared/config.yml` and put your user name in the
-   credentials path.
+3. Copy `infra/staging/cloudflared.example.yml` to `~/.cloudflared/sumarg-staging.yml` and put your user name in
+   the credentials path. Use that dedicated name, not the default `config.yml`: another Previa tunnel on this Mac
+   (`com.previa.stockstatement.cloudflared`, token-based) runs `cloudflared tunnel run` and would pick up a default
+   config file on its next restart.
 4. Run `bash infra/staging/staging.sh init`. It writes the two env files from the `*.example` files, with fresh
    `openssl rand` secrets and matching app and platform passwords in both, mode 600. It never prints the secrets and
    never overwrites an existing file. Keep `APP_ENV=staging`, `SMS_PROVIDER=stub` and the FCM lines empty.
 
 **Start.** Run `make staging-up`. It builds the backend and web images, starts Postgres, runs the migrations as
 `sf_owner`, then starts api, worker, ingest and web, and waits for their health checks. Then, in another terminal,
-run `cloudflared tunnel run sumarg-staging`. Check that
+run `cloudflared --config ~/.cloudflared/sumarg-staging.yml tunnel run` (or rely on the login service below). Check
+that
 `curl -s https://staging-sumarg.previasoftwares.com/api/healthz` answers and the portal opens. Run
 `infra/staging/staging.sh config` to check the compose files and `infra/staging/staging.sh ps` to see container
 status. Demo logins and a simulator run come with M11.2.
@@ -129,8 +132,14 @@ doesn't trust yet: add it to `set_real_ip_from` in `infra/staging/nginx.conf`.
 runs, with the lid open (or an external display). Start Docker at login (`brew services start colima`, or Docker
 Desktop's setting), in case the Mac restarts.
 `cloudflared tunnel run` stops when its terminal (or the Claude session that started it) closes. Before sharing the
-link, run `cloudflared service install` **without sudo**: it installs a launch agent that starts at login and reads
-`~/.cloudflared/config.yml`. `sudo` would install a boot-time daemon that reads `/etc/cloudflared/` instead.
+link, run `cloudflared service install` **without sudo**: it installs the launch agent
+`~/Library/LaunchAgents/com.cloudflare.cloudflared.plist`, which starts at login. As installed, that agent runs bare
+`cloudflared`, which exits at once for a named tunnel. Point it at our config, then reload it:
+`plutil -replace ProgramArguments -json '["/opt/homebrew/bin/cloudflared","--config","'"$HOME"'/.cloudflared/sumarg-staging.yml","tunnel","run"]' ~/Library/LaunchAgents/com.cloudflare.cloudflared.plist`,
+then `launchctl bootout gui/$(id -u)/com.cloudflare.cloudflared; launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.cloudflare.cloudflared.plist`.
+Logs are in `~/Library/Logs/com.cloudflare.cloudflared.err.log`; look for `Registered tunnel connection`. Running
+`service install` again resets the arguments. `sudo` would install a boot-time daemon that reads `/etc/cloudflared/`
+instead.
 
 **Stop.** Run `make staging-down` and stop `cloudflared`. Data is kept. To wipe it:
 `docker volume rm sumarg-staging_pg` and `rm -rf .data/staging`.
@@ -139,7 +148,7 @@ link, run `cloudflared service install` **without sudo**: it installs a launch a
 1. Clone the repo on the VPS.
 2. Set `STAGING_PLATFORM=linux/amd64` in the staging app env file.
 3. Copy the env files over by hand (never through git).
-4. Move the tunnel: copy the credentials JSON and `config.yml` to the VPS, install `cloudflared` there as a
+4. Move the tunnel: copy the credentials JSON and `sumarg-staging.yml` to the VPS, install `cloudflared` there as a
    service, and stop it on the Mac.
 5. Run `make staging-up`. The memory caps (about 1 GB) fit in 4 GB with room for the OS.
 6. Back up the `sumarg-staging_pg` volume only if the demo data matters.

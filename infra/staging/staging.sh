@@ -92,7 +92,7 @@ case "${1:-}" in
 
     dc up -d --wait --remove-orphans
     web_port="$(getvar "$here/.env" WEB_PORT)"
-    log "up: http://127.0.0.1:${web_port:-8730} (public once the tunnel runs: cloudflared tunnel run sumarg-staging)"
+    log "up: http://127.0.0.1:${web_port:-8730} (public through the tunnel login service, docs/06 §10)"
     ;;
   down)
     dc down
