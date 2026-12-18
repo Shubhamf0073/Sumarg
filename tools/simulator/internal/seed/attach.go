@@ -213,12 +213,16 @@ func AttachUnit(ctx context.Context, pool *pgxpool.Pool, s *School, runStart tim
 			Scan(&s.Unit.ID); err != nil {
 			return fmt.Errorf("unit: %w", err)
 		}
+		// A new trip takes the route's crew, as the worker's daily trips do (a Saturday run has no scheduled trip).
 		err := tx.QueryRow(ctx, `INSERT INTO trips (tenant_id, route_id, service_date, vehicle_id, unit_id, status,
-				started_at, started_by)
-			VALUES ($1, $2, $6::date, $4, $5, 'started', $3, 'unit')
+				started_at, started_by, driver_crew_id, attendant_crew_id)
+			SELECT $1, $2, $6::date, $4, $5, 'started', $3, 'unit', r.driver_crew_id, r.attendant_crew_id
+			FROM routes r WHERE r.tenant_id = $1 AND r.id = $2
 			ON CONFLICT (tenant_id, route_id, service_date) DO UPDATE
 				SET status = 'started', started_at = EXCLUDED.started_at, started_by = 'unit',
 				    unit_id = EXCLUDED.unit_id, vehicle_id = EXCLUDED.vehicle_id, ended_at = NULL, ended_by = NULL,
+				    driver_crew_id = COALESCE(trips.driver_crew_id, EXCLUDED.driver_crew_id),
+				    attendant_crew_id = COALESCE(trips.attendant_crew_id, EXCLUDED.attendant_crew_id),
 				    version = trips.version + 1
 				WHERE trips.status = 'scheduled'
 				   OR (trips.status = 'started' AND EXISTS (SELECT 1 FROM bus_units u WHERE u.id = trips.unit_id
