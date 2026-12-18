@@ -7,7 +7,7 @@ import { Field } from "../shell/field";
 const KINDS: [ReportKind, string, string][] = [
   ["boardings", "Boarding attendance", "Every tap and manual mark, voids included"],
   ["trips", "Trip summary", "Start, end, crew, km and children boarded per trip"],
-  ["alerts", "Alerts and SOS", "Every alert with acknowledge and resolve times"],
+  ["alerts", "Alerts", "Every alert with acknowledge and resolve times"],
   ["incidents", "Incident register", "Incidents the crew reported, with resolutions"],
 ];
 

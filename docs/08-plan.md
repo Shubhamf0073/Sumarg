@@ -555,7 +555,7 @@ Decisions: docs/02 A33, A34; hardware: docs/12 §0; rules: docs/05 §3 and §7 "
 - [ ] M8R.7 Board: Rev R schematic/layout review from exports (`/hw-design-review`), 2–3 supplier quotes for 32 units (R300, A7670C, SP4T) **[human] [review]**
 - [ ] M8R.8 Pilot on 2 KSV buses (12 V + 24 V), 2 weeks, real cards: the seven checks in docs/12 §0 **[hw]**
 - [ ] M8R.9 Batch of 32 (30 buses + 2 spares): assembly, provisioning (docs/12 §9), install, `/admin → Units` **[human] [hw]**
-- [ ] M8R.10 Hide what Rev R doesn't have: boarding photos, unknown-card photo; **all SOS** (crew-app SOS button, portal siren, unit SOS/SOS_CLEAR — human decision 2026-12-18); until M8R.2 the parent live map, ETA / "approaching" pushes and stop names in "dropped"; docs/07 privacy notice update **[review]**
+- [ ] M8R.10 Hide what Rev R doesn't have: boarding photos, unknown-card photo; **all SOS for every school** (done 2026-12-18: `SOS_ENABLED = false` in `frontend/src/lib/features.ts` and `mobile/src/features.ts` hides the crew-app button, the portal siren and "Clear SOS at the unit"; server endpoints kept, unused); until M8R.2 the parent live map, ETA / "approaching" pushes and stop names in "dropped"; docs/07 privacy notice update **[review]**
 
 ### M8 — Hardware: SB-C1 carrier for the first schools *(superseded by M8R, 2026-12-18 — kept for history)* (≈ 5–7 weeks elapsed, mostly human + lead times)
 Process and gates: `hardware/README.md`; requirements: `hardware/sb-c1/SPEC.md`; decisions: docs/12.

@@ -282,7 +282,8 @@ the Firebase iOS messaging SDK in M5.3 — so FCM HTTP v1 is the only sender pat
 
 ## 7. SOS
 **Phase 1 has no SOS (human decision 2026-12-18, docs/02 A34):** Rev R units have no SOS buttons, tracker SOS is not
-used, and the crew app's SOS button and the portal's SOS siren are hidden (M8R.10). The rules below describe the code
+used, and the crew app's SOS button and the portal's SOS siren are hidden for every school (`SOS_ENABLED = false`
+in the portal and the app). The rules below describe the code
 as built (M4.5) and stay dormant until SOS comes back.
 
 Unit button or driver app → `sos` alert (critical) with live location; push + portal siren to owner, admins and the

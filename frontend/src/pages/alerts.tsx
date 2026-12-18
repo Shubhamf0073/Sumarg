@@ -9,6 +9,7 @@ import {
   useResolveAlert,
 } from "../api/inbox";
 import { formatDate, formatTime } from "../lib/dates";
+import { SOS_ENABLED } from "../lib/features";
 import { can } from "../lib/perms";
 import { Field } from "../shell/field";
 
@@ -229,7 +230,7 @@ function AlertDetail({ alert: a, canAct }: { alert: InboxAlert; canAct: boolean 
               Acknowledge
             </button>
           )}
-          {a.can_clear_unit && (
+          {SOS_ENABLED && a.can_clear_unit && (
             <button
               className="btn btn-outline"
               type="button"

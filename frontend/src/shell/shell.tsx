@@ -1,5 +1,6 @@
 import { Link, Navigate, NavLink, Outlet, useNavigate } from "react-router";
 import { SignedOut, useLogout, useMe } from "../api/auth";
+import { SOS_ENABLED } from "../lib/features";
 import { can } from "../lib/perms";
 import type { NavItem } from "./nav";
 import { SosSiren } from "./sos-siren";
@@ -61,7 +62,7 @@ export function Shell({ items, brand }: { items: NavItem[]; brand: string }) {
         <main className="content">
           <Outlet />
         </main>
-        <SosSiren enabled={can(perms, "live")} />
+        <SosSiren enabled={SOS_ENABLED && can(perms, "live")} />
       </div>
     </div>
   );
