@@ -56,7 +56,8 @@ EAS (iOS certificates/profiles, Android upload key). `google-services.json` and 
 uploaded as **EAS file secrets**, not committed (`.claude/settings.json` denies reading them). `mobile/app.config.ts`
 reads them from the EAS environment variables `GOOGLE_SERVICES_JSON`, `GOOGLE_SERVICE_INFO_PLIST`,
 `ANDROID_MAPS_API_KEY` and `IOS_MAPS_API_KEY` (environment *production*, used by the `preview` and `production`
-profiles in `mobile/eas.json`). Steps: `mobile/store/listing.md` §3. Free tier first; paid plan only for heavy
+profiles in `mobile/eas.json`). The `staging` profile (viewers' demo APK, docs/06 §10) uses the *preview*
+environment and builds without Firebase. Steps: `mobile/store/listing.md` §3. Free tier first; paid plan only for heavy
 release weeks (docs/10 §1).
 
 ## 4. Firebase and Google Cloud (R5, R6)

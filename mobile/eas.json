@@ -16,6 +16,16 @@
       "distribution": "internal",
       "android": { "buildType": "apk" }
     },
+    "staging": {
+      "node": "20.19.4",
+      "environment": "preview",
+      "distribution": "internal",
+      "env": {
+        "APP_VARIANT": "staging",
+        "EXPO_PUBLIC_API_URL": "https://staging-sumarg.previasoftwares.com"
+      },
+      "android": { "buildType": "apk" }
+    },
     "production": {
       "extends": "base",
       "distribution": "store",

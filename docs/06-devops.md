@@ -51,7 +51,8 @@ EAS Build (Android AAB + iOS IPA) from `mobile/`; EAS Submit to Play internal te
 Secrets in EAS (Maps keys, `google-services.json`, `GoogleService-Info.plist`). OTA JS updates (EAS Update) only for
 UI fixes; anything touching auth or the API version ships as a store build. Store listings need the privacy policy
 URL and a demo login for reviewers (a demo school tenant with fake data). Profiles in `mobile/eas.json`: `preview`
-(internal APK + ad-hoc iOS) and `production` (AAB + IPA, submit to Play internal testing as a draft / TestFlight).
+(internal APK + ad-hoc iOS), `production` (AAB + IPA, submit to Play internal testing as a draft / TestFlight) and
+`staging` (the viewers' demo APK against staging, §10).
 Privacy and support pages are static files in `frontend/public/` (`/privacy.html`, `/support.html`). Listing text,
 privacy answers and the release runbook: `mobile/store/listing.md`.
 
@@ -170,6 +171,20 @@ Parents sign in with an OTP. Staging sends no SMS, so read the code from `make s
 OTP for viewers comes with M9.3. Known gap until M8R: the demo shows boardings as card taps (`rfid`). The Rev R
 unit is tapless. The demo has no boarding photos, `unknown_card` alerts or SOS, as on Rev R. M9.3's importer-based
 demo replaces this seed.
+
+**Apps for viewers (M11.3).** The `staging` profile in `mobile/eas.json` builds an internal-distribution Android APK
+that talks to `https://staging-sumarg.previasoftwares.com`. `APP_VARIANT=staging` makes `mobile/app.config.ts` name
+it "Sumarg Staging" with the app id `com.previasoftwares.sumarg.staging`, so it installs next to the real app. It
+also leaves Firebase out, so push is off. Staging sends no pushes anyway, and the production Firebase files match
+only the production id. The profile reads the EAS **preview** environment, never *production*, so no production
+secret goes into a demo build. Without Maps keys there, the map stays blank, and the live map is hidden anyway. The
+feature switches are the production ones (`mobile/src/features.ts`, docs/09 V38). Once (Shubham): `cd mobile &&
+eas login && eas init` links the project to the `previasoftwares` organization (commit the `extra.eas.projectId` it
+writes into `app.json`). Each time: `eas build --profile staging --platform android`. EAS prints a page link at the
+end; anyone with the link can install the APK. iOS: an internal build needs the Apple Developer account (docs/15
+R2) and each iPhone registered (`eas device:create`), so use TestFlight once R2 exists and screen recordings until
+then. Share `infra/staging/demo-note.md` with the APK link filled in. It holds the portal link and the logins
+without the password and PIN, which go in a separate message.
 
 **While demoing.** Keep the Mac awake and on power: run `caffeinate -dims` in a terminal for as long as the demo
 runs, with the lid open (or an external display). Start Docker at login (`brew services start colima`, or Docker

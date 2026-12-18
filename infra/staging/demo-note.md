@@ -1,0 +1,41 @@
+# Sumarg demo — portal and apps
+
+<!-- Shubham: fill in the APK link, then copy everything below the line into the message you share. Send the
+     password and PIN in a separate message to the same people only (`grep ^DEMO_` on `infra/staging/.env` on the Mac; never paste that output into git or a group chat).
+     Never write them into this file: it is in git. -->
+
+---
+
+**Sumarg** is Previa Softwares' school-transport product. Every bus gets a boarding unit. The unit sees each student
+get on and off and checks the cabin after every stop. Schools see it in a web portal, and parents and bus crew in one
+phone app. This is a **demo with made-up data**: one school (code `demo`), 4 buses, 8 routes and 64 students. Every
+name is a label such as "Student-7" or "Parent A of Student-7". Nothing here reaches a real child or parent.
+
+**School portal:** https://staging-sumarg.previasoftwares.com (school code `demo`)
+
+| Sign in as | Mobile number | With |
+|---|---|---|
+| Owner | 9800000001 | the demo password |
+| Admin | 9800000002 | the demo password |
+| Transport Manager, Bopal campus | 9800000003 | the demo password |
+| Transport Manager, Satellite campus | 9800000004 | the demo password |
+
+**Phone app (Android):** <APK LINK — from `eas build --profile staging --platform android`>
+Open the link on the phone, download it and allow the install. The demo app is called "Sumarg Staging" and installs
+next to the real app, if you have that too. The iPhone app comes through TestFlight later. Until then, ask for a screen
+recording.
+
+| Sign in as | Mobile number | With |
+|---|---|---|
+| Driver of Bus 1–4 | 9800000101 – 9800000104 | the demo PIN |
+| Attendant of Bus 1–4 | 9800000201 – 9800000204 | the demo PIN |
+| Parent (e.g. Parent A of Student-1) | 9100000001, 9100000003, 9100000005, … | a one-time code: ask Shubham during the demo (the demo sends no SMS) |
+
+**What you will see:** routes and stops, today's and past trips, who got on and off the bus, absences,
+alerts, incidents, parent requests and announcements. While the demo is up, simulated buses run the routes on weekday mornings and afternoons.
+
+**What is not in this version yet**, as for the first schools: the live bus map, arrival times, boarding photos and
+SOS. The live map comes once the bus's GPS tracker is connected. Push notifications are off in the demo app.
+
+**Availability:** the demo server runs on a laptop for now. If a page does not load, it is switched off, so message
+Shubham.

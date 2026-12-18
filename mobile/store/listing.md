@@ -126,6 +126,7 @@ has a field for that split, so the answers describe the app's behaviour.
 ```
 cd mobile
 eas build --profile preview --platform all       # internal: APK + ad-hoc iOS (register testers' iPhones: eas device:create)
+eas build --profile staging --platform android   # viewers' demo APK against staging, no push (docs/06 §10)
 eas build --profile production --platform all    # AAB + IPA; build numbers bump on EAS (appVersionSource remote)
 eas submit --profile production --platform android --latest   # → Play internal testing, as a draft release
 eas submit --profile production --platform ios --latest       # → TestFlight

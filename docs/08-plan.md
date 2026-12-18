@@ -658,6 +658,15 @@ in India is the later option. It holds demo data only: no real children's data, 
     staging's compose ports. Guards also refuse trial and past-due schools. Reviewed. Accepted on staging: the seed
     loaded and a re-run is a no-op; the R-02 trip passed. Known gap until M8R: boardings read as card taps
 - [ ] M11.3 Apps for viewers: an EAS `staging` profile (API = staging; Firebase optional, so push may be off), an internal-distribution Android APK link; iOS through TestFlight once the Apple account exists (docs/15), screen recordings until then; the portal link and demo logins in one shareable note; the same feature switches as production, simulated data allowed (docs/09 V38) **[human]** (Expo and Apple accounts) **[review]**
+  - 2026-12-19: `staging` EAS profile (internal APK, staging API, EAS *preview* environment); `APP_VARIANT=staging`
+    in `app.config.ts` builds "Sumarg Staging" as `com.previasoftwares.sumarg.staging` without Firebase (push off);
+    feature switches are production's; config tests; shareable `infra/staging/demo-note.md` (no password or PIN);
+    docs/06 §5 and §10, docs/15 §3, store runbook. Still Shubham's: `eas init` (commit the projectId), the first
+    `eas build --profile staging --platform android`, the APK link in the note, a sideload check on one phone;
+    iOS via TestFlight once R2 exists, screen recordings until then
+    Check on the first builds: the APK calls the staging host (profile `env` vs. a future preview-environment
+    variable of the same name); an iOS staging build starts without `GoogleService-Info.plist`. Known gap until
+    M9.3: viewers can't sign in as a parent without Shubham reading the OTP from the logs
 
 **Estimate (replanned 2026-12-18):** software M0–M6 is built. First comes **M11 staging**, so people can see the
 portal and the apps while development continues. The long pole is the Rev R board: the PCB supplier's design and
