@@ -1,0 +1,10 @@
+# cloudflared ingress for staging (docs/06 §10). Copy to ~/.cloudflared/config.yml on the Mac and replace <you>.
+# The tunnel's credentials JSON stays in ~/.cloudflared/ and never enters the repo. Only the portal and API go
+# through the tunnel: MQTT is not exposed (the simulator runs on the same Mac).
+tunnel: a8b40709-3e64-4ebf-aa1f-8e0bde2a3307          # sumarg-staging
+credentials-file: /Users/<you>/.cloudflared/a8b40709-3e64-4ebf-aa1f-8e0bde2a3307.json
+
+ingress:
+  - hostname: staging.sumarg.previasoftwares.com
+    service: http://127.0.0.1:8730                     # WEB_PORT in infra/staging/.env
+  - service: http_status:404

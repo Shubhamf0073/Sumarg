@@ -7,6 +7,9 @@
 //   - Validate errors name the variable and never include its value.
 //   - Outside APP_ENV=local, anything that would silently degrade the product (stub SMS, no push, no maps, a
 //     placeholder encryption key, dev-only plain MQTT) is a start-up error rather than a warning.
+//   - APP_ENV=staging (the demo stack, docs/06 §10) never reaches a real person: SMS must be the stub and FCM must
+//     be unset (pushes logged, not sent); maps keys and MQTT/TLS are optional, and the plain MQTT port is allowed
+//     because the staging compose publishes it on 127.0.0.1 only, for the simulator on the same machine.
 package config
 
 import (
@@ -100,6 +103,7 @@ type Config struct {
 func (c Config) Validate() error {
 	errs := []error{c.Base.Validate()}
 	local := c.AppEnv == base.EnvLocal
+	staging := c.AppEnv == base.EnvStaging
 
 	if c.PlatformDBMaxConns < 1 || c.PlatformDBMaxConns > 10 {
 		errs = append(errs, fmt.Errorf("PLATFORM_DB_MAX_CONNS must be between 1 and 10, got %d", c.PlatformDBMaxConns))
@@ -115,8 +119,8 @@ func (c Config) Validate() error {
 		errs = append(errs, errors.New("PLATFORM_DATABASE_URL must differ from DATABASE_URL (sf_platform vs sf_app)"))
 	}
 
-	errs = append(errs, c.validateSecretsKey(local), c.validateMQTT(local), c.validateSMS(local),
-		c.validatePush(local), c.validateMaps(local), c.validateAppDomain(local), c.validateTrustedProxies(local),
+	errs = append(errs, c.validateSecretsKey(local), c.validateMQTT(local, staging), c.validateSMS(local, staging),
+		c.validatePush(local, staging), c.validateMaps(local || staging), c.validateAppDomain(local), c.validateTrustedProxies(local),
 		c.validateFilesDir(local))
 	return errors.Join(errs...)
 }
@@ -213,7 +217,7 @@ func allZero(b []byte) bool {
 	return true
 }
 
-func (c Config) validateMQTT(local bool) error {
+func (c Config) validateMQTT(local, staging bool) error {
 	var errs []error
 	if c.MQTTPort < 1 || c.MQTTPort > 65535 {
 		errs = append(errs, fmt.Errorf("MQTT_PORT must be between 1 and 65535, got %d", c.MQTTPort))
@@ -227,7 +231,13 @@ func (c Config) validateMQTT(local bool) error {
 	if c.MQTTMaxUnits < 1 || c.MQTTMaxUnits > 10000 {
 		errs = append(errs, fmt.Errorf("MQTT_MAX_UNITS must be between 1 and 10000, got %d", c.MQTTMaxUnits))
 	}
-	if !local {
+	switch {
+	case staging:
+		// TLS is optional (no units reach the staging Mac), but a half-configured listener is a mistake.
+		if (c.MQTTCert == "") != (c.MQTTKey == "") {
+			errs = append(errs, errors.New("MQTT_CERT and MQTT_KEY must be set together or both left empty"))
+		}
+	case !local:
 		// Units authenticate with a secret over MQTT; without TLS it would cross the internet in the clear.
 		if c.MQTTPlainPort != 0 {
 			errs = append(errs, fmt.Errorf("MQTT_PLAIN_PORT is a local-development port and must be 0 when APP_ENV=%s", c.AppEnv))
@@ -239,9 +249,12 @@ func (c Config) validateMQTT(local bool) error {
 	return errors.Join(errs...)
 }
 
-func (c Config) validateSMS(local bool) error {
+func (c Config) validateSMS(local, staging bool) error {
 	switch c.SMSProvider {
 	case SMSMsg91, SMS2Factor:
+		if staging {
+			return fmt.Errorf("SMS_PROVIDER must be %s when APP_ENV=staging (staging never sends SMS)", SMSStub)
+		}
 		// Only the OTP template is required: login depends on it. The boarded/dropped/delay/invite templates serve
 		// the optional SMS fallback (tenant_settings.sms_fallback, off by default), so a school that never turns
 		// it on needs no DLT approval for them; the task that sends those messages must check its own template.
@@ -250,7 +263,7 @@ func (c Config) validateSMS(local bool) error {
 			"SMS_DLT_TEMPLATE_OTP": c.SMSDLTTemplateOTP,
 		})...)
 	case SMSStub:
-		if !local {
+		if !local && !staging {
 			return fmt.Errorf("SMS_PROVIDER=stub only logs OTP codes and is not allowed when APP_ENV=%s", c.AppEnv)
 		}
 		return nil
@@ -259,17 +272,24 @@ func (c Config) validateSMS(local bool) error {
 	}
 }
 
-func (c Config) validatePush(local bool) error {
+func (c Config) validatePush(local, staging bool) error {
 	if local {
 		return nil // empty = pushes are logged, not sent
+	}
+	if staging {
+		if c.FCMProjectID != "" || c.FCMServiceAccountFile != "" {
+			return errors.New("FCM_PROJECT_ID and FCM_SERVICE_ACCOUNT_FILE must be empty when APP_ENV=staging (staging never sends real pushes)")
+		}
+		return nil
 	}
 	return errors.Join(requireAll(c.AppEnv, map[string]string{
 		"FCM_PROJECT_ID": c.FCMProjectID, "FCM_SERVICE_ACCOUNT_FILE": c.FCMServiceAccountFile,
 	})...)
 }
 
-func (c Config) validateMaps(local bool) error {
-	if local {
+// validateMaps requires both keys in production; optional = local or staging (routes then save without a path).
+func (c Config) validateMaps(optional bool) error {
+	if optional {
 		return nil
 	}
 	return errors.Join(requireAll(c.AppEnv, map[string]string{

@@ -65,19 +65,19 @@ func dltVar(s string) string {
 	return string([]rune(s)[:dltVarMax])
 }
 
-// StubSMS logs the code instead of sending it. config refuses SMS_PROVIDER=stub outside APP_ENV=local, which is the
-// only reason logging a code is acceptable here.
+// StubSMS logs the code instead of sending it. config refuses SMS_PROVIDER=stub outside APP_ENV=local and staging
+// (neither reaches a real person), which is the only reason logging a code is acceptable here.
 type StubSMS struct{ Log *slog.Logger }
 
 func (s StubSMS) SendOTP(ctx context.Context, m OTPSMS) error {
-	s.Log.InfoContext(ctx, "stub sms: login code (APP_ENV=local only)",
+	s.Log.InfoContext(ctx, "stub sms: login code (APP_ENV=local or staging)",
 		slog.String("mobile", "******"+m.Mobile[len(m.Mobile)-4:]), slog.String("code", m.Code),
 		slog.String("school", dltVar(m.School)))
 	return nil
 }
 
 func (s StubSMS) SendInvite(ctx context.Context, m InviteSMS) error {
-	s.Log.InfoContext(ctx, "stub sms: invite (APP_ENV=local only)",
+	s.Log.InfoContext(ctx, "stub sms: invite (APP_ENV=local or staging)",
 		slog.String("mobile", "******"+m.Mobile[len(m.Mobile)-4:]), slog.String("school", dltVar(m.School)),
 		slog.String("school_code", m.Code))
 	return nil

@@ -41,6 +41,14 @@ func local() map[string]string {
 	}
 }
 
+// staging is the MacBook demo stack (infra/staging): stub SMS, no FCM, no maps, plain MQTT for the simulator.
+func staging() map[string]string {
+	return with(production(), "APP_ENV", "staging", "SMS_PROVIDER", "stub", "SMS_API_KEY", "-",
+		"FCM_PROJECT_ID", "-", "FCM_SERVICE_ACCOUNT_FILE", "-", "GOOGLE_MAPS_BROWSER_KEY", "-",
+		"GOOGLE_MAPS_SERVER_KEY", "-", "MQTT_HOST", "-", "MQTT_CERT", "-", "MQTT_KEY", "-", "MQTT_PLAIN_PORT", "1883",
+		"APP_DOMAIN", "staging.sumarg.example.com")
+}
+
 func with(env map[string]string, kv ...string) map[string]string {
 	out := maps.Clone(env)
 	for i := 0; i < len(kv); i += 2 {
@@ -54,7 +62,7 @@ func with(env map[string]string, kv ...string) map[string]string {
 }
 
 func TestValidEnvironments(t *testing.T) {
-	for name, env := range map[string]map[string]string{"production": production(), "local": local()} {
+	for name, env := range map[string]map[string]string{"production": production(), "local": local(), "staging": staging()} {
 		t.Run(name, func(t *testing.T) {
 			cfg, err := base.LoadFrom[Config](env)
 			if err != nil {
@@ -112,6 +120,13 @@ func TestInvalidConfigNamesTheVariable(t *testing.T) {
 		{"no fcm key file in production", with(production(), "FCM_SERVICE_ACCOUNT_FILE", "-"), "FCM_SERVICE_ACCOUNT_FILE is required"},
 		{"no browser maps key in production", with(production(), "GOOGLE_MAPS_BROWSER_KEY", "-"), "GOOGLE_MAPS_BROWSER_KEY is required"},
 		{"no server maps key in production", with(production(), "GOOGLE_MAPS_SERVER_KEY", "-"), "GOOGLE_MAPS_SERVER_KEY is required"},
+		{"real sms in staging", with(staging(), "SMS_PROVIDER", "msg91", "SMS_API_KEY", smsKey), "SMS_PROVIDER must be stub when APP_ENV=staging"},
+		{"fcm project in staging", with(staging(), "FCM_PROJECT_ID", "sumarg-prod"), "staging never sends real pushes"},
+		{"fcm key file in staging", with(staging(), "FCM_SERVICE_ACCOUNT_FILE", "/data/fcm.json"), "staging never sends real pushes"},
+		{"half mqtt tls in staging", with(staging(), "MQTT_CERT", "/certs/fullchain.pem"), "MQTT_CERT and MQTT_KEY must be set together"},
+		{"no app domain in staging", with(staging(), "APP_DOMAIN", "-"), "APP_DOMAIN is required"},
+		{"no trusted proxies in staging", with(staging(), "TRUSTED_PROXIES", "-"), "TRUSTED_PROXIES is required"},
+		{"relative files dir in staging", with(staging(), "FILES_DIR", "var/files"), "FILES_DIR must be an absolute path"},
 		{"base rules still apply", with(production(), "APP_ENV", "prod"), "APP_ENV must be"},
 	}
 	for _, c := range cases {

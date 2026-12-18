@@ -56,7 +56,7 @@ const (
 )
 
 // NewPushSender builds the FCM sender from the service-account file, or a stub that only logs when FCM_PROJECT_ID is
-// empty (config allows that in APP_ENV=local only).
+// empty (config allows that only in APP_ENV=local and staging).
 func NewPushSender(cfg config.Config, log *slog.Logger, clk clock.Clock) (PushSender, error) {
 	if cfg.FCMProjectID == "" {
 		return StubPush{Log: log}, nil
@@ -73,7 +73,7 @@ func NewPushSender(cfg config.Config, log *slog.Logger, clk clock.Clock) (PushSe
 type StubPush struct{ Log *slog.Logger }
 
 func (s StubPush) Send(ctx context.Context, m PushMessage) error {
-	s.Log.InfoContext(ctx, "stub push (FCM_PROJECT_ID empty, APP_ENV=local only)", slog.String("platform", m.Platform),
+	s.Log.InfoContext(ctx, "stub push (FCM_PROJECT_ID empty, APP_ENV=local or staging)", slog.String("platform", m.Platform),
 		slog.String("screen", m.Data["screen"]), slog.String("channel", m.Channel))
 	return nil
 }

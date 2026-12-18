@@ -87,3 +87,58 @@ regenerated never — accepted). Firmware images and signing records are backed 
 | Admins get "Too many attempts" at sign-in; log `alert=admin_ceremonies_full` | api logs for a burst of `/api/admin/auth/*/begin` from many addresses | passkey ceremonies live in api memory (2,000 max, 5 min each): it clears itself within 5 min; block the sources at Cloudflare. A restart also drops ceremonies in progress (admins just retry) |
 | `passkey.clone_refused` in `platform_audit_log` | which staff member and passkey; did they copy or restore the authenticator? | if not explained, revoke that passkey and issue a new enrolment link (`migrate create-admin`) |
 | Data breach suspected | freeze deploys, rotate secrets, preserve logs | notify affected schools within 24 h (docs/07 §3) |
+
+## 10. Staging on the MacBook
+Staging (docs/02 A37, docs/09 V36) runs the production compose with the override in `infra/staging/` on Shubham's
+MacBook, with demo data only. The local Docker engine (Colima today, or Docker Desktop) builds the images for Apple
+silicon. The `sumarg-staging`
+Cloudflare named tunnel publishes **https://staging.sumarg.previasoftwares.com**, with no open ports. Staging is up
+only while the Mac is awake and online.
+
+**What is different from production.** `APP_ENV=staging` makes the Go config refuse a real SMS provider and any FCM
+settings: OTP codes and pushes go only to the logs (`make staging-logs SVC=api`), so staging never reaches a real
+person. Maps keys are optional (without them, routes save without a path). There are no units and no MQTT over TLS.
+Plain MQTT is published on the Mac's `127.0.0.1:1884` only, for the simulator. The API has no published port. The
+tunnel reaches only the `web` container (portal and `/api`, on `127.0.0.1:8730`). Postgres data lives in the
+`sumarg-staging_pg` volume, and files live in `.data/staging/` (git-ignored). Memory caps total about 1 GB.
+
+**Once (Shubham).**
+1. Install Colima (or Docker Desktop) and `cloudflared` (`brew install cloudflared`). Keep `cloudflared` current with
+   `brew upgrade cloudflared`.
+2. The tunnel already exists (`sumarg-staging`, id `a8b40709-…`). Its credentials JSON stays in `~/.cloudflared/` and
+   never enters the repo. Route the host to it:
+   `cloudflared tunnel route dns sumarg-staging staging.sumarg.previasoftwares.com`.
+3. Copy `infra/staging/cloudflared.example.yml` to `~/.cloudflared/config.yml` and put your user name in the
+   credentials path.
+4. In `infra/staging/`, copy the two `*.example` env files to their names without `.example`. Fill the
+   `__GENERATE__` values (`openssl rand -hex 24`; for the secrets key, `openssl rand -hex 32`), make the app and
+   platform passwords the same in both files, and `chmod 600` both. Keep `APP_ENV=staging`, `SMS_PROVIDER=stub` and
+   the FCM lines empty.
+
+**Start.** Run `make staging-up`. It builds the backend and web images, starts Postgres, runs the migrations as
+`sf_owner`, then starts api, worker, ingest and web, and waits for their health checks. Then, in another terminal,
+run `cloudflared tunnel run sumarg-staging`. Check that
+`curl -s https://staging.sumarg.previasoftwares.com/api/healthz` answers and the portal opens. Run
+`infra/staging/staging.sh config` to check the compose files and `infra/staging/staging.sh ps` to see container
+status. Demo logins and a simulator run come with M11.2.
+After the first sign-in, `SELECT ip FROM sessions ORDER BY id DESC LIMIT 5` must show real public addresses. If it
+shows a private address (`172.30.231.1`, `192.168.x`), cloudflared's connection arrives from a peer that nginx
+doesn't trust yet: add it to `set_real_ip_from` in `infra/staging/nginx.conf`.
+
+**While demoing.** Keep the Mac awake and on power: run `caffeinate -dims` in a terminal for as long as the demo
+runs, with the lid open (or an external display). Start Docker at login (`brew services start colima`, or Docker
+Desktop's setting), in case the Mac restarts.
+`cloudflared tunnel run` stops when its terminal closes. To keep the tunnel running, use
+`sudo cloudflared service install`, a launchd service that reads `~/.cloudflared/config.yml`.
+
+**Stop.** Run `make staging-down` and stop `cloudflared`. Data is kept. To wipe it:
+`docker volume rm sumarg-staging_pg` and `rm -rf .data/staging`.
+
+**Later: the Hostinger KVM 1 VPS (V36).** Use the same compose and the same `infra/staging/` files:
+1. Clone the repo on the VPS.
+2. Set `STAGING_PLATFORM=linux/amd64` in the staging app env file.
+3. Copy the env files over by hand (never through git).
+4. Move the tunnel: copy the credentials JSON and `config.yml` to the VPS, install `cloudflared` there as a
+   service, and stop it on the Mac.
+5. Run `make staging-up`. The memory caps (about 1 GB) fit in 4 GB with room for the OS.
+6. Back up the `sumarg-staging_pg` volume only if the demo data matters.

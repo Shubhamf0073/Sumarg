@@ -28,7 +28,7 @@ export DB_OWNER_PASSWORD ?= $(DEV_PW)
 SQLC_VERSION := v1.31.1
 GOLANGCI_VERSION := v2.15.0
 
-.PHONY: help tools dev-db dev-db-down migrate seed run web app sim test test-integration fw-test fw-build lint fmt sqlc gen-api schema-diff e2e
+.PHONY: help tools dev-db dev-db-down migrate seed run web app sim test test-integration fw-test fw-build lint fmt sqlc gen-api schema-diff e2e staging-up staging-down staging-logs
 
 help: ## List targets
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  %-17s %s\n", $$1, $$2}'
@@ -116,3 +116,12 @@ fw-test: ## Firmware logic tests on the host (PlatformIO native env; falls back 
 
 fw-build: ## Build both firmware targets (needs board_pins.h filled for that HW_REV)
 	cd firmware && pio run -e sb_proto -e sb_r1
+
+staging-up: ## Staging on this Mac (docs/06 §10): build images, migrate, start; the tunnel publishes it
+	bash infra/staging/staging.sh up
+
+staging-down: ## Stop staging (data kept)
+	bash infra/staging/staging.sh down
+
+staging-logs: ## Follow staging logs (SVC=api to pick one)
+	bash infra/staging/staging.sh logs $(SVC)

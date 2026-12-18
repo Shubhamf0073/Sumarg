@@ -1,0 +1,111 @@
+# Sumarg — staging on Shubham's MacBook (docs/06 §10, docs/02 A37). An override on the production compose:
+#   docker compose --project-directory infra/staging -f infra/docker-compose.yml -f infra/staging/docker-compose.staging.yml …
+# Run it through infra/staging/staging.sh (make staging-up / staging-down), never by hand against production.
+#
+# Differences from production:
+#   - images are built here for Apple silicon (STAGING_PLATFORM, linux/amd64 on the later Hostinger VPS); no registry
+#   - laptop memory caps; Postgres data in a named volume, files under DATA_DIR (default <repo>/.data/staging)
+#   - APP_ENV=staging (.env): stub SMS, no FCM — the Go config refuses anything that reaches a real person
+#   - no public port at all: the `web` container (portal + /api proxy) listens on 127.0.0.1:WEB_PORT for cloudflared;
+#     MQTT is plain, on 127.0.0.1:MQTT_PLAIN_PORT only, for the simulator on the same Mac (no units, no TLS)
+# Needs Docker Compose ≥ 2.24 (!override / !reset).
+
+name: sumarg-staging
+
+x-staging-app: &staging-app
+  image: sumarg-staging-backend:local
+  pull_policy: never              # built by `staging.sh up` (the api service's build section), never pulled
+  platform: ${STAGING_PLATFORM:-linux/arm64}
+  volumes: !override
+    - ${DATA_DIR:-../../.data/staging}/files:/data/files
+
+services:
+  db:
+    command:                      # production tuning scaled to a laptop (mem_limit below)
+      - postgres
+      - -c
+      - shared_buffers=128MB
+      - -c
+      - effective_cache_size=256MB
+      - -c
+      - work_mem=4MB
+      - -c
+      - maintenance_work_mem=32MB
+      - -c
+      - max_connections=30
+      - -c
+      - log_min_duration_statement=250ms
+      - -c
+      - idle_in_transaction_session_timeout=60s
+      - -c
+      - timezone=UTC
+    volumes: !override
+      - pg:/var/lib/postgresql/data
+      - ../postgres/init/01-roles.sh:/docker-entrypoint-initdb.d/01-roles.sh:ro
+    mem_limit: 512m
+
+  api:
+    <<: *staging-app
+    build:
+      context: ../../backend
+      platforms: ["${STAGING_PLATFORM:-linux/arm64}"]
+    ports: !reset []              # reachable only through `web`
+    mem_limit: 160m
+    cpus: 1
+
+  worker:
+    <<: *staging-app
+    mem_limit: 128m
+
+  ingest:
+    <<: *staging-app
+    ports: !override
+      - "127.0.0.1:${MQTT_PLAIN_PORT:?set MQTT_PLAIN_PORT in infra/staging/.env}:${MQTT_PLAIN_PORT}"
+    mem_limit: 128m
+
+  # Portal SPA + /api proxy: what host Nginx does in production (infra/nginx), in a container. cloudflared on the Mac
+  # sends staging.sumarg.previasoftwares.com here.
+  web:
+    image: sumarg-staging-web:local
+    pull_policy: never
+    platform: ${STAGING_PLATFORM:-linux/arm64}
+    build:
+      context: ../../frontend
+      dockerfile: ../infra/staging/web.Dockerfile
+      platforms: ["${STAGING_PLATFORM:-linux/arm64}"]
+    restart: unless-stopped
+    read_only: true
+    tmpfs:
+      - /tmp:size=16m
+    security_opt:
+      - no-new-privileges:true
+    ports:
+      - "127.0.0.1:${WEB_PORT:-8730}:8080"
+    volumes:
+      - ./nginx.conf:/etc/nginx/conf.d/default.conf:ro
+      - ../nginx/snippets/schoolfleet-security-headers.conf:/etc/nginx/snippets/schoolfleet-security-headers.conf:ro
+      - ../nginx/snippets/schoolfleet-proxy.conf:/etc/nginx/snippets/schoolfleet-proxy.conf:ro
+      - ../nginx/snippets/schoolfleet-admin-allow.conf:/etc/nginx/snippets/schoolfleet-admin-allow.conf:ro
+      - ${DATA_DIR:-../../.data/staging}/files:/srv/schoolfleet/data/files:ro
+    mem_limit: 64m
+    depends_on:
+      api:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/index.html"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+    networks:
+      schoolfleet:
+        ipv4_address: 172.30.231.10   # = TRUSTED_PROXIES in infra/staging/.env (the only hop the API believes)
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    labels:
+      com.previa.project: schoolfleet-staging
+
+volumes:
+  pg: {}
