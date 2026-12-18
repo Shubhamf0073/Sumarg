@@ -80,9 +80,10 @@ func registerAPI(api huma.API) {
 // Every operation runs signed in, inside one tenant transaction (db.RequestTx with the session resolver), unless
 // it is listed in gate: a new route is protected by default. /api/admin/* never gets a tenant transaction: it runs
 // behind the admin passkey session instead (adminauth.Middleware), and its services use the platform pool.
-func mountAPI(r chi.Router, d auth.Deps, a adminauth.Deps, rt routes.Deps, lm *live.Map, files string) {
+// sos is config SOS_ENABLED (off in Phase 1: the crew SOS endpoint refuses).
+func mountAPI(r chi.Router, d auth.Deps, a adminauth.Deps, rt routes.Deps, lm *live.Map, files string, sos bool) {
 	r.Group(func(r chi.Router) {
-		r.Use(auth.Provide(d), routes.Provide(rt), livesvc.Provide(lm), crewincidents.Provide(files), gate(d, d.DB.RequestTx(d.Resolve), adminauth.Middleware(a)))
+		r.Use(auth.Provide(d), routes.Provide(rt), livesvc.Provide(lm), crewincidents.Provide(files), crewsos.Provide(sos), gate(d, d.DB.RequestTx(d.Resolve), adminauth.Middleware(a)))
 		registerAPI(httpx.NewAPI(r, apiTitle, apiVersion))
 	})
 }

@@ -58,6 +58,10 @@ type Config struct {
 	// SecretsKey encrypts secrets stored in the database (64 hex characters = 32 bytes).
 	SecretsKey base.Secret `env:"SECRETS_KEY,required,notEmpty"`
 
+	// SOSEnabled switches the crew app's SOS on. Off for every school in Phase 1 (human decision 2026-12-18, docs/02
+	// A34): POST /api/crew/sos answers 403 sos_disabled.
+	SOSEnabled bool `env:"SOS_ENABLED" envDefault:"false"`
+
 	// FilesDir holds photos and documents (docs/02 A11): ingest writes tap photos under it, host Nginx serves them
 	// by X-Accel. An absolute path outside APP_ENV=local (/data/files in the containers).
 	FilesDir string `env:"FILES_DIR" envDefault:"var/files"`

@@ -9,7 +9,30 @@ import (
 	"time"
 
 	"github.com/danielgtaylor/huma/v2"
+
+	"github.com/Shubhamf0073/previa-school-fleet/backend/platform/httpx"
 )
+
+// errDisabled: SOS is off for every school in Phase 1 (human decision 2026-12-18, docs/02 A34, docs/05 §7). An
+// older app build that still shows the button gets this instead of raising an alert.
+var errDisabled = httpx.NewError(http.StatusForbidden, "sos_disabled",
+	"SOS is switched off. Call the school's transport desk directly.")
+
+type enabledKey struct{}
+
+// Provide tells the SOS operation whether SOS is on (config SOS_ENABLED). Without it, SOS is refused.
+func Provide(enabled bool) func(http.Handler) http.Handler {
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), enabledKey{}, enabled)))
+		})
+	}
+}
+
+func enabled(ctx context.Context) bool {
+	on, _ := ctx.Value(enabledKey{}).(bool)
+	return on
+}
 
 // Path is the SOS action.
 const Path = "/api/crew/sos"
@@ -48,6 +71,9 @@ type raiseIn struct {
 type raiseOut struct{ Body Alert }
 
 func raiseOp(ctx context.Context, in *raiseIn) (*raiseOut, error) {
+	if !enabled(ctx) {
+		return nil, errDisabled
+	}
 	var req Request
 	if in.Body != nil {
 		req = *in.Body

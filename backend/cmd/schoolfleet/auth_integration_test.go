@@ -130,7 +130,7 @@ func newAuthEnv(t *testing.T) (*authEnv, school, school) {
 	}
 	lm := live.NewMap()
 	mountAPI(r, auth.Deps{DB: db.Bind(app), Origins: []string{testOrigin}, OTP: keys, Device: device,
-		Limits: auth.NewLimits(fake)}, admin, routes.Deps{Router: router, BrowserKey: testMapsKey}, lm, t.TempDir())
+		Limits: auth.NewLimits(fake)}, admin, routes.Deps{Router: router, BrowserKey: testMapsKey}, lm, t.TempDir(), true) // SOS on: the sos tests exercise the dormant path
 	env := &authEnv{h: r, clock: fake, keys: keys, plat: inPlat, router: router, live: lm, appDB: db.Bind(app)}
 	env.exec = func(t *testing.T, sql string, args ...any) {
 		t.Helper()
