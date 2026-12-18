@@ -1,6 +1,7 @@
 import { useLocalSearchParams } from "expo-router";
 import { Text, View } from "react-native";
 import { useTrip } from "../../../src/api/parent";
+import { BOARDING_PHOTOS_ENABLED, LIVE_LOCATION_ENABLED } from "../../../src/features";
 import { t } from "../../../src/i18n";
 import { istTime } from "../../../src/parent/format";
 import { Card, H, Line, Page, PhotoLink, Section, s } from "../../../src/ui/kit";
@@ -67,7 +68,9 @@ export default function TripScreen() {
                       {istTime(e.at)}
                       {e.method === "manual" ? ` · ${t("event.manual")}` : ""}
                     </Line>
-                    {e.has_photo ? <PhotoLink boardingId={e.boarding_id} /> : null}
+                    {BOARDING_PHOTOS_ENABLED && e.has_photo ? (
+                      <PhotoLink boardingId={e.boarding_id} />
+                    ) : null}
                   </View>
                 ))}
               </Card>
@@ -76,7 +79,10 @@ export default function TripScreen() {
 
           {(trip.children ?? []).some((c) => (c.events ?? []).some((e) => e.stop_id === null)) ? (
             <>
-              <Section title="tripView.awayFromStops" />
+              {/* Rev R has no position until M8R.2, so every event lands here: not "away from stops". */}
+              <Section
+                title={LIVE_LOCATION_ENABLED ? "tripView.awayFromStops" : "tripView.events"}
+              />
               {(trip.children ?? []).flatMap((c) =>
                 (c.events ?? [])
                   .filter((e) => e.stop_id === null)
@@ -86,7 +92,9 @@ export default function TripScreen() {
                         {c.name} · {t(e.kind === "board" ? "event.board" : "event.alight")}{" "}
                         {istTime(e.at)}
                       </Line>
-                      {e.has_photo ? <PhotoLink boardingId={e.boarding_id} /> : null}
+                      {BOARDING_PHOTOS_ENABLED && e.has_photo ? (
+                        <PhotoLink boardingId={e.boarding_id} />
+                      ) : null}
                     </Card>
                   )),
               )}

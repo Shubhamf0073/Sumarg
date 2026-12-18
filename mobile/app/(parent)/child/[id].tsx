@@ -1,6 +1,7 @@
 import { router, useLocalSearchParams } from "expo-router";
 import { Text, View } from "react-native";
 import { ApiError, useCancelAbsence, useChild } from "../../../src/api/parent";
+import { BOARDING_PHOTOS_ENABLED, LIVE_LOCATION_ENABLED } from "../../../src/features";
 import { t } from "../../../src/i18n";
 import { errorKey, istDate, istTime, plannedAt } from "../../../src/parent/format";
 import { Button, Card, Empty, H, Line, Page, PhotoLink, Section, s } from "../../../src/ui/kit";
@@ -96,11 +97,15 @@ export default function ChildScreen() {
                   {istDate(b.at)} {istTime(b.at)}
                 </Text>
               </View>
-              <Line tone="sub">
-                {b.stop_name ?? t("child.awayFromStop")}
-                {b.method === "manual" ? ` · ${t("event.manual")}` : ""}
-              </Line>
-              {b.has_photo ? <PhotoLink boardingId={b.id} /> : null}
+              {(() => {
+                // No position on Rev R until M8R.2: no stop name, and no "away from a stop" on every boarding.
+                const place =
+                  b.stop_name ?? (LIVE_LOCATION_ENABLED ? t("child.awayFromStop") : null);
+                const manual = b.method === "manual" ? t("event.manual") : null;
+                const sub = [place, manual].filter(Boolean).join(" · ");
+                return sub ? <Line tone="sub">{sub}</Line> : null;
+              })()}
+              {BOARDING_PHOTOS_ENABLED && b.has_photo ? <PhotoLink boardingId={b.id} /> : null}
             </Card>
           ))}
         </>

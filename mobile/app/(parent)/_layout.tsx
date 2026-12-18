@@ -1,6 +1,7 @@
 import { Tabs } from "expo-router";
 import { useEffect } from "react";
 import { registerPushToken } from "../../src/api/auth";
+import { LIVE_LOCATION_ENABLED } from "../../src/features";
 import { t, useLang } from "../../src/i18n";
 
 /** Detail screens live in the parent group but not in the tab bar. */
@@ -26,7 +27,10 @@ export default function ParentLayout() {
     <Tabs screenOptions={{ headerShown: true, tabBarActiveTintColor: "#1463ff" }}>
       <Tabs.Screen name="parent-home" options={{ title: t("tab.home") }} />
       <Tabs.Screen name="children" options={{ title: t("tab.children") }} />
-      <Tabs.Screen name="tracking" options={{ title: t("tab.tracking") }} />
+      <Tabs.Screen
+        name="tracking"
+        options={{ title: t("tab.tracking"), href: LIVE_LOCATION_ENABLED ? undefined : null }}
+      />
       <Tabs.Screen name="notifications" options={{ title: t("tab.notifications") }} />
       <Tabs.Screen name="parent-more" options={{ title: t("tab.more") }} />
       {HIDDEN.map((name) => (

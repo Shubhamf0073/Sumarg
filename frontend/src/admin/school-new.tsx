@@ -1,6 +1,7 @@
 import { type FormEvent, useState } from "react";
 import { Link } from "react-router";
 import { useCreateSchool, type WizardBody } from "../api/schools";
+import { BOARDING_PHOTOS_ENABLED } from "../lib/features";
 import { rupees } from "../lib/money";
 import { Field } from "../shell/field";
 import { OneTimeLink } from "./schools";
@@ -36,7 +37,7 @@ const initial: WizardBody = {
     approach_minutes: 5,
     delay_alert_minutes: 10,
     speed_limit_kmph: 40,
-    photo_on_tap: true,
+    photo_on_tap: BOARDING_PHOTOS_ENABLED,
     photo_retention_days: 30,
     position_retention_days: 30,
     sms_fallback: false,
@@ -329,7 +330,6 @@ export function SchoolWizard() {
                 ["approach_minutes", "Approach notice (min)", 1, 30],
                 ["delay_alert_minutes", "Delay alert after (min)", 3, 60],
                 ["speed_limit_kmph", "Speed limit (km/h)", 20, 80],
-                ["photo_retention_days", "Keep tap photos (days)", 1, 90],
                 ["position_retention_days", "Keep positions (days)", 7, 90],
               ] as const
             ).map(([k, label, min, max]) => (
@@ -345,14 +345,29 @@ export function SchoolWizard() {
                 />
               </Field>
             ))}
-            <label className="chkrow">
-              <input
-                type="checkbox"
-                checked={b.settings.photo_on_tap ?? true}
-                onChange={(e) => settings("photo_on_tap", e.target.checked)}
-              />{" "}
-              Photo on each tap
-            </label>
+            {BOARDING_PHOTOS_ENABLED && (
+              <>
+                <Field label="Keep tap photos (days)">
+                  <input
+                    className="inp"
+                    type="number"
+                    required
+                    min={1}
+                    max={90}
+                    value={b.settings.photo_retention_days as number}
+                    onChange={(e) => settings("photo_retention_days", Number(e.target.value))}
+                  />
+                </Field>
+                <label className="chkrow">
+                  <input
+                    type="checkbox"
+                    checked={b.settings.photo_on_tap ?? true}
+                    onChange={(e) => settings("photo_on_tap", e.target.checked)}
+                  />{" "}
+                  Photo on each tap
+                </label>
+              </>
+            )}
             <label className="chkrow">
               <input
                 type="checkbox"

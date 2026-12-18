@@ -76,8 +76,15 @@ describe("decodePolyline", () => {
 });
 
 describe("deepLink", () => {
+  it("sends tracking pushes to the trip or home while there is no live map (M8R.10)", () => {
+    expect(deepLink({ screen: "tracking", trip_id: 4 }, false)).toEqual({
+      pathname: "/(parent)/trip/[id]",
+      params: { id: "4" },
+    });
+    expect(deepLink({ screen: "tracking" }, false)).toEqual({ pathname: "/(parent)/parent-home" });
+  });
   it("routes the server's screens", () => {
-    expect(deepLink({ screen: "tracking", trip_id: 4, stop_id: 9 })).toEqual({
+    expect(deepLink({ screen: "tracking", trip_id: 4, stop_id: 9 }, true)).toEqual({
       pathname: "/(parent)/tracking",
       params: { trip_id: "4" },
     });

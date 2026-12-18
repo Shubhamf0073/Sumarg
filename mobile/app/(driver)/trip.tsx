@@ -18,6 +18,7 @@ import { CameraSheet } from "../../src/driver/CameraSheet";
 import { actions, newKey, type Place, pickTrip, placeOf, tally } from "../../src/driver/logic";
 import { phonePosition } from "../../src/driver/position";
 import { SosButton } from "../../src/driver/SosButton";
+import { LIVE_LOCATION_ENABLED } from "../../src/features";
 import { type StringKey, t, tf } from "../../src/i18n";
 import { errorKey, plannedAt } from "../../src/parent/format";
 import { Button, C, Card, Chips, Empty, H, Line, Page, s } from "../../src/ui/kit";
@@ -191,7 +192,8 @@ function Marking({ trip }: { trip: CrewTrip }) {
   const [qr, setQr] = useState<{ data: string; key: string } | null>(null);
 
   const send = async (key: string, body: MarkRequest, studentId?: number, after?: () => void) => {
-    const pos = await phonePosition(false);
+    // Rev R until M8R.2: no stop names for parents (docs/05 §3), so no phone position for the server to match a stop.
+    const pos = LIVE_LOCATION_ENABLED ? await phonePosition(false) : undefined;
     mark.mutate({ key, body: { ...body, ...(pos ?? {}) }, studentId }, { onSuccess: after });
   };
   const onQR = (data: string) => {

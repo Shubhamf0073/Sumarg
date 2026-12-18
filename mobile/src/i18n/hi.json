@@ -96,6 +96,7 @@
   "tripView.reached": "पहुँची",
   "tripView.skipped": "स्टॉप छोड़ा गया",
   "tripView.awayFromStops": "स्टॉप से दूर",
+  "tripView.events": "बस में चढ़े और उतरे",
   "live.noneRunning": "अभी आपके बच्चों के लिए कोई बस नहीं चल रही।",
   "live.noTrip": "बस अभी ट्रिप पर नहीं है।",
   "live.noFix": "बस की लोकेशन का इंतज़ार…",

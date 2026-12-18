@@ -1,3 +1,4 @@
+import { LIVE_LOCATION_ENABLED } from "../features";
 import type { StringKey } from "../i18n";
 
 /** Business times are IST (UTC+05:30, no DST); the phone's own time zone doesn't matter. */
@@ -115,6 +116,7 @@ export function decodePolyline(encoded: string): { latitude: number; longitude: 
 /** Where a notification's deep link goes in the parent app; null = nowhere (just read it). */
 export function deepLink(
   data: Record<string, unknown>,
+  live = LIVE_LOCATION_ENABLED,
 ): { pathname: string; params?: Record<string, string> } | null {
   const id = (k: string) => {
     const v = data[k];
@@ -122,8 +124,13 @@ export function deepLink(
   };
   switch (data.screen) {
     case "tracking": {
-      // Pushes name the trip; the tracking screen finds its route in today's trips.
+      // Pushes name the trip; the tracking screen finds its route in today's trips. No live map until M8R.2: the
+      // trip's timeline, else home.
       const trip = id("trip_id");
+      if (!live)
+        return trip
+          ? { pathname: "/(parent)/trip/[id]", params: { id: trip } }
+          : { pathname: "/(parent)/parent-home" };
       return trip
         ? { pathname: "/(parent)/tracking", params: { trip_id: trip } }
         : { pathname: "/(parent)/tracking" };
