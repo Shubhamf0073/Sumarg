@@ -2,7 +2,7 @@ module github.com/Shubhamf0073/previa-school-fleet/tools/simulator
 
 go 1.27
 
-toolchain go1.27.4
+toolchain go1.27.5
 
 require (
 	github.com/Shubhamf0073/previa-school-fleet/backend v0.0.0
