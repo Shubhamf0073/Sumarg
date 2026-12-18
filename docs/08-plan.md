@@ -637,16 +637,19 @@ Registrations run from day 1 in parallel (docs/15 §1: start R1 D-U-N-S, R7 DLT 
 Staging runs the same compose as production. **For now it runs on Shubham's MacBook** (Docker + a Cloudflare Tunnel;
 human decision 2026-12-18, docs/09 V36), so it is up only while the Mac is on, awake and online. A Hostinger KVM 1 VPS
 in India is the later option. It holds demo data only: no real children's data, no SMS, no pushes to real numbers.
-- [ ] M11.1 Staging on the MacBook: `infra/staging/` compose override (images built locally for Apple silicon, memory caps for a laptop, `APP_ENV=staging` refusing SMS and real pushes), `make staging-up` / `staging-down`, migrations before `up`; a Cloudflare named tunnel publishes the portal and API at `staging.sumarg.previasoftwares.com` (no open ports; the tunnel token stays on the Mac, never in the repo; no MQTT exposed — the simulator runs on the same Mac); runbook in docs/06 (new section at the end): start, stop, keep awake while demoing, and the later move to a Hostinger VPS with the same compose; acceptance: the portal and API answer at the staging host from the Mac. Shubham installs Docker Desktop and `cloudflared` and creates the tunnel (infra edits need his OK); the CI image pipeline moves to M9.1 **[review]**
+- [x] M11.1 Staging on the MacBook: `infra/staging/` compose override (images built locally for Apple silicon, memory caps for a laptop, `APP_ENV=staging` refusing SMS and real pushes), `make staging-up` / `staging-down`, migrations before `up`; a Cloudflare named tunnel publishes the portal and API at `staging-sumarg.previasoftwares.com` (no open ports; the tunnel token stays on the Mac, never in the repo; no MQTT exposed — the simulator runs on the same Mac); runbook in docs/06 (new section at the end): start, stop, keep awake while demoing, and the later move to a Hostinger VPS with the same compose; acceptance: the portal and API answer at the staging host from the Mac. Shubham installs Docker Desktop and `cloudflared` and creates the tunnel (infra edits need his OK); the CI image pipeline moves to M9.1 **[review]**
   - 2026-12-18: Shubham logged `cloudflared` in and created the named tunnel `sumarg-staging` (id
     `a8b40709-3e64-4ebf-aa1f-8e0bde2a3307`); its credentials stay in `~/.cloudflared/` on the Mac, never in the repo.
-    Still to do in M11.1: the DNS route for `staging.sumarg.previasoftwares.com`, the ingress config, and an upgrade of
+    Still to do in M11.1: the DNS route for `staging-sumarg.previasoftwares.com`, the ingress config, and an upgrade of
     `cloudflared` (2026.9.1 installed, 2026.12.2 current)
   - 2026-12-18: built `infra/staging/` (compose override, web image, Nginx, `staging.sh`, env and tunnel examples),
     `make staging-up` / `staging-down` / `staging-logs`, the `APP_ENV=staging` config rules (stub SMS, no FCM; maps
-    and MQTT/TLS optional) and the docs/06 §10 runbook; reviewed. Left for acceptance (Shubham): the env files,
-    `cloudflared tunnel route dns`, `~/.cloudflared/config.yml`, then `make staging-up` and the tunnel; tick when the
-    portal and `/api/healthz` answer at the staging host
+    and MQTT/TLS optional), `staging.sh init` and the docs/06 §10 runbook; reviewed. Host renamed from
+    `staging.sumarg.…` to `staging-sumarg.previasoftwares.com`: Cloudflare's free certificate covers only one level
+    under the zone. Accepted: portal and `/api/healthz` answer 200 over HTTPS through the tunnel; login origin check
+    passes for the staging host and refuses others (Colima engine, not Docker Desktop). Still Shubham's: run the
+    tunnel as a login service (`cloudflared service install`, no sudo), delete the old `staging.sumarg` CNAME,
+    optionally upgrade `cloudflared`
 - [ ] M11.2 Demo data for visuals (staging only; the seed refuses any database not marked staging): one demo school with campuses, 4 buses, routes with stops, ~60 students with guardians, crew and staff logins, a week of trips with boardings, alerts, incidents, absences, requests and announcements, plus a simulator run against staging for fresh trips; logins listed in the staging runbook; replaced later by M9.3's importer-based demo **[review]**
 - [ ] M11.3 Apps for viewers: an EAS `staging` profile (API = staging; Firebase optional, so push may be off), an internal-distribution Android APK link; iOS through TestFlight once the Apple account exists (docs/15), screen recordings until then; the portal link and demo logins in one shareable note; the same feature switches as production, simulated data allowed (docs/09 V38) **[human]** (Expo and Apple accounts) **[review]**
 

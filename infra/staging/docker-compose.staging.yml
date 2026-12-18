@@ -64,7 +64,7 @@ services:
     mem_limit: 128m
 
   # Portal SPA + /api proxy: what host Nginx does in production (infra/nginx), in a container. cloudflared on the Mac
-  # sends staging.sumarg.previasoftwares.com here.
+  # sends staging-sumarg.previasoftwares.com here.
   web:
     image: sumarg-staging-web:local
     pull_policy: never

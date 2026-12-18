@@ -91,9 +91,10 @@ regenerated never — accepted). Firmware images and signing records are backed 
 ## 10. Staging on the MacBook
 Staging (docs/02 A37, docs/09 V36) runs the production compose with the override in `infra/staging/` on Shubham's
 MacBook, with demo data only. The local Docker engine (Colima today, or Docker Desktop) builds the images for Apple
-silicon. The `sumarg-staging`
-Cloudflare named tunnel publishes **https://staging.sumarg.previasoftwares.com**, with no open ports. Staging is up
-only while the Mac is awake and online.
+silicon. The `sumarg-staging` Cloudflare named tunnel publishes **https://staging-sumarg.previasoftwares.com**, with
+no open ports. Staging is up only while the Mac is awake and online. The host is one level under the zone because
+Cloudflare's free Universal SSL covers only `*.previasoftwares.com`: `staging.sumarg.…` fails the TLS handshake
+(2026-12-18).
 
 **What is different from production.** `APP_ENV=staging` makes the Go config refuse a real SMS provider and any FCM
 settings: OTP codes and pushes go only to the logs (`make staging-logs SVC=api`), so staging never reaches a real
@@ -107,18 +108,17 @@ tunnel reaches only the `web` container (portal and `/api`, on `127.0.0.1:8730`)
    `brew upgrade cloudflared`.
 2. The tunnel already exists (`sumarg-staging`, id `a8b40709-…`). Its credentials JSON stays in `~/.cloudflared/` and
    never enters the repo. Route the host to it:
-   `cloudflared tunnel route dns sumarg-staging staging.sumarg.previasoftwares.com`.
+   `cloudflared tunnel route dns sumarg-staging staging-sumarg.previasoftwares.com`.
 3. Copy `infra/staging/cloudflared.example.yml` to `~/.cloudflared/config.yml` and put your user name in the
    credentials path.
-4. In `infra/staging/`, copy the two `*.example` env files to their names without `.example`. Fill the
-   `__GENERATE__` values (`openssl rand -hex 24`; for the secrets key, `openssl rand -hex 32`), make the app and
-   platform passwords the same in both files, and `chmod 600` both. Keep `APP_ENV=staging`, `SMS_PROVIDER=stub` and
-   the FCM lines empty.
+4. Run `bash infra/staging/staging.sh init`. It writes the two env files from the `*.example` files, with fresh
+   `openssl rand` secrets and matching app and platform passwords in both, mode 600. It never prints the secrets and
+   never overwrites an existing file. Keep `APP_ENV=staging`, `SMS_PROVIDER=stub` and the FCM lines empty.
 
 **Start.** Run `make staging-up`. It builds the backend and web images, starts Postgres, runs the migrations as
 `sf_owner`, then starts api, worker, ingest and web, and waits for their health checks. Then, in another terminal,
 run `cloudflared tunnel run sumarg-staging`. Check that
-`curl -s https://staging.sumarg.previasoftwares.com/api/healthz` answers and the portal opens. Run
+`curl -s https://staging-sumarg.previasoftwares.com/api/healthz` answers and the portal opens. Run
 `infra/staging/staging.sh config` to check the compose files and `infra/staging/staging.sh ps` to see container
 status. Demo logins and a simulator run come with M11.2.
 After the first sign-in, `SELECT ip FROM sessions ORDER BY id DESC LIMIT 5` must show real public addresses. If it
@@ -128,8 +128,9 @@ doesn't trust yet: add it to `set_real_ip_from` in `infra/staging/nginx.conf`.
 **While demoing.** Keep the Mac awake and on power: run `caffeinate -dims` in a terminal for as long as the demo
 runs, with the lid open (or an external display). Start Docker at login (`brew services start colima`, or Docker
 Desktop's setting), in case the Mac restarts.
-`cloudflared tunnel run` stops when its terminal closes. To keep the tunnel running, use
-`sudo cloudflared service install`, a launchd service that reads `~/.cloudflared/config.yml`.
+`cloudflared tunnel run` stops when its terminal (or the Claude session that started it) closes. Before sharing the
+link, run `cloudflared service install` **without sudo**: it installs a launch agent that starts at login and reads
+`~/.cloudflared/config.yml`. `sudo` would install a boot-time daemon that reads `/etc/cloudflared/` instead.
 
 **Stop.** Run `make staging-down` and stop `cloudflared`. Data is kept. To wipe it:
 `docker volume rm sumarg-staging_pg` and `rm -rf .data/staging`.

@@ -4,6 +4,7 @@
 #   infra/staging/staging.sh down    stop the stack (data kept: Postgres volume + DATA_DIR)
 #   infra/staging/staging.sh logs    follow the logs
 #   infra/staging/staging.sh ps      container status
+#   infra/staging/staging.sh init    once: write the two env files from the examples with fresh secrets (never printed)
 # Refuses to run unless infra/staging/.env says APP_ENV=staging. Never use it against production.
 set -euo pipefail
 
@@ -39,6 +40,30 @@ check_files() {
 }
 
 case "${1:-}" in
+  init)
+    # Idempotent: an existing file is never overwritten. App and platform passwords are the same in both files.
+    if [ -e "$here/.env" ] || [ -e "$here/db.env" ]; then
+      log "env files already exist; nothing changed (delete both to start over, then wipe the Postgres volume)"
+      exit 0
+    fi
+    umask 077
+    app_pw="$(openssl rand -hex 24)"
+    plat_pw="$(openssl rand -hex 24)"
+    sed -e "s/^SECRETS_KEY=__GENERATE_KEY__/SECRETS_KEY=$(openssl rand -hex 32)/" \
+        -e "s/^DB_APP_PASSWORD=__GENERATE__/DB_APP_PASSWORD=$app_pw/" \
+        -e "s/^DB_PLATFORM_PASSWORD=__GENERATE__/DB_PLATFORM_PASSWORD=$plat_pw/" \
+        "$here/.env.example" > "$here/.env"
+    sed -e "s/^POSTGRES_PASSWORD=__GENERATE__/POSTGRES_PASSWORD=$(openssl rand -hex 24)/" \
+        -e "s/^DB_OWNER_PASSWORD=__GENERATE__/DB_OWNER_PASSWORD=$(openssl rand -hex 24)/" \
+        -e "s/^DB_APP_PASSWORD=__SAME_AS_ENV__/DB_APP_PASSWORD=$app_pw/" \
+        -e "s/^DB_PLATFORM_PASSWORD=__SAME_AS_ENV__/DB_PLATFORM_PASSWORD=$plat_pw/" \
+        "$here/db.env.example" > "$here/db.env"
+    unset app_pw plat_pw
+    if grep -qE "=__(GENERATE|SAME_AS_ENV)" "$here/.env" "$here/db.env"; then
+      die "a placeholder was left unfilled; check the example files"
+    fi
+    log "wrote infra/staging/.env and infra/staging/db.env (mode 600, secrets not shown)"
+    ;;
   up)
     check_files
     data_dir="$(getvar "$here/.env" DATA_DIR)"
@@ -86,6 +111,6 @@ case "${1:-}" in
     log "compose files are valid"
     ;;
   *)
-    die "usage: staging.sh up|down|logs [service]|ps|config"
+    die "usage: staging.sh init|up|down|logs [service]|ps|config"
     ;;
 esac
