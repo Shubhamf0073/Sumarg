@@ -24,12 +24,13 @@ def git(*args: str) -> str:
 milestone, task = "?", "none found — check docs/08-plan.md"
 if plan.exists():
     text = plan.read_text(encoding="utf-8")
-    m = re.search(r"\*\*Current milestone:\s*(M\d+)\*\*", text)
+    m = re.search(r"\*\*Current milestone:\s*(M\d+R?)\*\*", text)
     if m:
         milestone = m.group(1)
-    # first unchecked task in the current milestone, else first unchecked anywhere in Phase 1
+    # first unchecked task in the current milestone, else first unchecked anywhere in Phase 1.
+    # Only `- [ ]` counts: `- [-]` (parked, blocked or dropped) and `- [x]` are never picked.
     phase1 = text.split("## Phase 2")[0]
-    candidates = re.findall(r"^- \[ \] (M\d+\.\d+.*)$", phase1, re.M)
+    candidates = re.findall(r"^- \[ \] (M\d+R?\.\d+.*)$", phase1, re.M)
     in_ms = [c for c in candidates if c.startswith(milestone + ".")]
     pick = (in_ms or candidates or [None])[0]
     if pick:

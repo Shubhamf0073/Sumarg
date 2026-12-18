@@ -1,8 +1,9 @@
 # 08 — Build plan
 
-**Current milestone: M0**
+**Current milestone: M11**
 
-`/next` picks the first unchecked task in the current milestone. Tags: **[opus]** = switch to Opus for this task;
+`/next` picks the first unchecked task (`- [ ]`) in the current milestone. A task marked `- [-]` is parked, blocked or
+dropped (its line says what it waits for, or why) and is never picked; turn it into `- [ ]` when it is unblocked. Tags: **[opus]** = switch to Opus for this task;
 **[review]** = `/review-task` before ticking; **[hw]** = needs the bench board on the desk (human present);
 **[human]** = done by a person outside the repo (orders, contracts, registrations) — Claude prepares, never commits spend.
 Estimates = focused days for one developer driving Claude Code. Three lanes after M1: backend, app/portal, firmware.
@@ -528,68 +529,124 @@ and its host tests, Expo app config.
 - [x] M6.2 Reports (CSV) and audit trail; students' data export for a parent request
 - [x] M6.3 Admin: units — provision, allocate, install, replace, return, retire, commands, history (scope cut to units by the human 2026-12-18) **[review]**
   - checked in the browser 2026-12-18 (register, allocate, install, replace, ping, history; 1280 and 360 px). No simulator scenario for a mid-trip swap: covered by `TestAdminUnits` through the real endpoint (human decision 2026-12-18); the Rev R simulator (M8R) gets its own
-- [ ] M6.4 Admin: firmware releases (upload signed image, channel, rollout) — waits for the Rev R board (M8R) **[review]**
-- [ ] M6.5 Admin: subscriptions and invoices (draft/issue/paid/void, GST, numbering) — set aside by the human 2026-12-18 **[review]**
-- [ ] M6.6 Admin: agents and commissions — not in Phase 1 (human decision 2026-12-18; docs/10 §5 kept for later)
+- [-] M6.4 Admin: firmware releases (upload signed image, channel, rollout) **[review]** — waits for Rev R OTA and signing (M8R.24)
+- [-] M6.5 Admin: subscriptions and invoices (draft/issue/paid/void, GST, numbering) **[review]** — set aside by the human 2026-12-18
+- [-] M6.6 Admin: agents and commissions — not in Phase 1 (human decision 2026-12-18; docs/10 §5 kept for later)
 
 ### M7 — Firmware on the bench prototype (6 d, lane 3 from M0) **[hw]**
 *(2026-12-18: the product is Rev R (docs/12 §0) — GNSS, camera, SOS buttons and the 13.56 MHz reader are gone; M7
-tasks carry over only where they apply: journal, net/MQTT, OTA, logic tests. Rev R firmware is M8R.6.)*
-- [ ] M7.1 Bench bring-up of the Waveshare board (identify V1/V2 silkscreen, check ESP32-S3R8 marking) + reader + OLED + buttons; measure and fill `board_pins.h` HW_REV 0, including the modem UART/power pins Waveshare does not publish; publish the **free header pin table** in docs/12 §4 for the carrier designer (`/hw-bringup proto`) **[hw]**
-- [ ] M7.2 Drivers: modem/MQTT (TinyGSM, from Previa Fleet), GNSS, reader, camera, SD journal, buzzer/OLED **[hw]**
-- [ ] M7.3 Logic: report policy, trip state, boarding ledger (exists), SOS latch, power states (docs/12 §3, SB-C1 SPEC §6) — host tests **[review]**
-- [ ] M7.4 Net: backlog replay oldest-first, photos after telemetry, config/cmd handling, acks **[review]**
+tasks carry over only where they apply: journal, net/MQTT, OTA, logic tests. Rev R firmware is M8R.6 and M8R.21–M8R.25;
+every M7 task is `[-]`.)*
+- [-] M7.1 Bench bring-up of the Waveshare board (identify V1/V2 silkscreen, check ESP32-S3R8 marking) + reader + OLED + buttons; measure and fill `board_pins.h` HW_REV 0, including the modem UART/power pins Waveshare does not publish; publish the **free header pin table** in docs/12 §4 for the carrier designer (`/hw-bringup proto`) **[hw]** — superseded by Rev R (2026-12-18): no Waveshare bench; Rev R bring-up is M8R.21
+- [-] M7.2 Drivers: modem/MQTT (TinyGSM, from Previa Fleet), GNSS, reader, camera, SD journal, buzzer/OLED **[hw]** — superseded: modem/MQTT carried into M8R.23; GNSS, 13.56 MHz reader, camera, SD and OLED dropped (A33)
+- [-] M7.3 Logic: report policy, trip state, boarding ledger (exists), SOS latch, power states (docs/12 §3, SB-C1 SPEC §6) — host tests **[review]** — superseded: Rev R logic is M8R.6 (the tap ledger stays for the HW_REV 0–2 host tests)
+- [-] M7.4 Net: backlog replay oldest-first, photos after telemetry, config/cmd handling, acks **[review]** — carried into M8R.23 with the backoff note below; Rev R sends no photos
   - back off before resending when a PUBACK doesn't come (the broker withholds it over the per-unit limit, 300
     publishes/min, or when the pipeline can't store), instead of resending at once
-- [ ] M7.5 OTA A/B + signature verify + rollback; installer CLI; provisioning image **[opus] [review] [hw]**
-- [ ] M7.6 Soak test: 8 h on the bench with the simulator's server, forced power cuts and no-signal periods **[hw]**
+- [-] M7.5 OTA A/B + signature verify + rollback; installer CLI; provisioning image **[opus] [review] [hw]** — carried into M8R.24
+- [-] M7.6 Soak test: 8 h on the bench with the simulator's server, forced power cuts and no-signal periods **[hw]** — carried into M8R.25
 
 ### M8R — Rev R: tapless UHF unit, position from the bus tracker, no SOS (human decisions 2026-12-18, the product)
-Decisions: docs/02 A33, A34; hardware: docs/12 §0; rules: docs/05 §3 and §7 "Rev R"; open questions: docs/09.
-- [ ] M8R.1 KSV's tracker vendor (API for GPS expected soon): who, API docs and credentials, polling vs webhook, rate limits, stop data, latency; ask whether the tracker can forward our serial messages (docs/09 V17, V18) **[human]**
-- [ ] M8R.2 Vendor GPS in the worker (when the API arrives): bus ↔ tracker id on `vehicles`, positions into `positions`/`vehicle_live` (live map, ETA, stop names come back with it), outbound HTTP only in the worker, secrets via config; a fake vendor in the simulator; turning `LIVE_LOCATION_ENABLED` on is a store release of the app (no `expo-updates`), so ship that build with or before the vendor feed — or make the switch server-driven first **[opus] [review]**
-- [ ] M8R.3 Protocol (additive v1, `/device-protocol`): door events, cabin-scan lists as changes, empty-bus scans, stopped/moving + ignition; no fixes and no photos from Rev R units **[opus] [review]**
-- [ ] M8R.4 Ingest reconciliation per docs/05 §3 Rev R table (found by scan, absent twice → dropped, withdrawn door events, not on bus, left on bus); parent notices; simulator scenarios **[opus] [review]**
-- [ ] M8R.5 Cards: UHF EPC ids (`rfid_cards` format, portal issue screen, roster to units), a UHF USB desk reader for issuing (approved device, docs/09) **[review]**
-- [ ] M8R.6 Firmware Rev R: `board_pins.h` new HW_REV after bench measurement, R300 UART driver, SP4T switching between rounds, LIS3DH + ignition, door pod, door watch + scans + state table (host tests), 7-day journal, empty-bus scans, sleep **[hw] [review]**
-- [ ] M8R.7 Board: Rev R schematic/layout review from exports (`/hw-design-review`), 2–3 supplier quotes for 32 units (R300, A7670C, SP4T) **[human] [review]**
-- [ ] M8R.8 Pilot on 2 KSV buses (12 V + 24 V), 2 weeks, real cards: the seven checks in docs/12 §0 **[hw]**
-- [ ] M8R.9 Batch of 32 (30 buses + 2 spares): assembly, provisioning (docs/12 §9), install, `/admin → Units` **[human] [hw]**
+Decisions: docs/02 A33, A34, A35; hardware: docs/12 §0; rules: docs/05 §3 and §7 "Rev R"; open questions: docs/09
+V17–V37. First customer KSV: 32 units (30 buses + 2 spares), a 2-bus pilot first.
+Order (replanned 2026-12-18; M11 staging comes first): the bench rig parts list (lead time), staff alerts in the app
+and portal, admin trip start, then the protocol and server work that needs no board, then firmware logic on the host. The PCB supplier designs the board from the Rev R
+sheets (docs/09 V27). Tasks that wait for a person, a vendor, a decision or a board
+are `[-]` and name what they wait for — turn them into `[ ]` when it arrives. Most code from M2–M5 still assumes the
+Rev B unit (taps, unit GPS, photos, SOS); M8R.10 only hid it in the UI. What happens to each piece:
+
+| Rev B piece | Fate | Task |
+|---|---|---|
+| `TAP` event kind, server tap rule (docs/05 §3), firmware tap ledger `src/logic/boarding.*` | **Kept, dormant.** v1 is additive only, so `TAP` stays in the schema and ingest; no Rev R unit sends it; the tap simulator scenarios stay as v1 regression tests | — |
+| Door events, cabin scans, empty-bus scans, server reconciliation | **New** | M8R.3, M8R.4, M8R.13 |
+| Manual marks + QR in the crew app | **Kept, active**, under the same per-student lock and server decision as door/scan boardings | M8R.4 |
+| Photo topic, boarding and unknown-card photos, `photo_on_tap` | **Kept behind a switch, off**; server default `photo_on_tap` false | M8R.11 |
+| Unit GPS fixes (`telemetry.recs`) → `positions` / `vehicle_live` | **Kept**; Rev R sends none; the vendor feed fills the same tables | M8R.2 |
+| Stop detection, ETA, "approaching", delay, overspeed, route deviation, `arrived_school` geofence | **Kept, idle** until vendor positions flow; parent views hidden (`LIVE_LOCATION_ENABLED`) | M8R.2, M8R.11 |
+| Bus online/offline and `unit_offline` (driven by fixes today) | **Replaced**: online from any unit message | M8R.12 |
+| Unit `TRIP_START`/`TRIP_END` (`btn`, `geo`), nightly auto-end at the last moving fix | **Kept in v1, unused by Rev R.** Trips start from the driver app, the portal (admin) or automatically (docs/09 V21) | M8R.16, M8R.26 |
+| SOS: unit event, `POST /crew/sos`, siren, repeats, `SOS_CLEAR`, push channel `sos` | **Kept behind `SOS_ENABLED`, off** (server 403; unit `SOS` stored `ignored`) | — |
+| 13.56 MHz card ids (hex 8–20) and their desk reader | **Replaced** by UHF EPC ids; the old format stays valid (docs/09 V26) | M8R.3, M8R.5 |
+| `status.cam`; reader health | `cam` absent on Rev R; reader, antenna and modem health added | M8R.3, M8R.12 |
+| `not_dropped` alert at a from-school trip's end | **Kept** unless docs/09 V23 says otherwise | — |
+| Staff alerts reach only an open portal tab (M4.5 open item) | **Replaced**: staff sign in to the app for pushes, and the portal shows notifications (docs/09 V25, A36) | M8R.27, M8R.28 |
+| Firmware HW_REV 0–2 (`sb_proto`, `sb_c1`, `sb_r1`), their `board_pins.h` stubs, SD journal | **Retired**, kept as `#error` stubs and history; Rev R is a new `HW_REV` (A35) | M8R.21 |
+| M7 bench, M8 SB-C1 and M10 SB-R1 tasks | **Retired** (`[-]`, history) | — |
+| Stale skills and agents: `/simulate`; `/hw-design-review`, `/hw-bringup`, `hardware-bringup` agent; `/push-notifications`; `/release-firmware`, `/provision-unit` | **Updated by the task that changes the matching code** | M8R.4; M8R.17; M8R.13; M8R.24 |
+
 - [x] M8R.10 Hide what Rev R doesn't have: boarding photos, unknown-card photo; **all SOS for every school** (done 2026-12-18: `SOS_ENABLED = false` in `frontend/src/lib/features.ts` and `mobile/src/features.ts` hides the crew-app button, the portal siren and "Clear SOS at the unit"; server endpoints kept, unused); until M8R.2 the parent live map, ETA / "approaching" pushes and stop names in "dropped"; docs/07 privacy notice update **[review]** (done 2026-12-18: `LIVE_LOCATION_ENABLED` / `BOARDING_PHOTOS_ENABLED` = false in `mobile/src/features.ts` hide the Tracking tab, "Track the bus", "away from a stop" and photo links; the trip view lists events as "On and off the bus"; the new-school wizard hides the tap-photo settings and sends `photo_on_tap: false`; the crew app sends no phone position with manual marks (else the server would match a stop name), and "tracking" pushes open the trip; no server change — without fixes no "approaching" push is queued and "dropped" falls back to the bus. Server still defaults `photo_on_tap` true: harmless, Rev R takes no photos)
+- [-] M8R.1 KSV's tracker vendor (API for GPS expected soon): who, API docs and credentials, polling vs webhook, rate limits, stop data, latency; ask whether the tracker can forward our serial messages (docs/09 V17, V18) **[human]** — with Shubham (vendor talks); not a `/next` task
 - [ ] M8R.11 From the M8R.10 review: server-driven location/photo switches (one place, no app release to re-enable; server `photo_on_tap` default false), render tests for the hidden Tracking tab, stop names and photo links **[review]**
+- [ ] M8R.20 Rev R bench rig, human decision 2026-12-18 (docs/09 V28): Claude writes the parts list (ESP32-S3-MINI-1-N8 board, R300 + one antenna, SP4T board, A7670C, LIS3DH, door pod parts) and the wiring from docs/12 §0 and the Rev R sheets; Shubham orders **[human]**
+- [ ] M8R.27 Staff in the app (human decision 2026-12-18, A36): owners, admins and transport managers sign in to the existing app (portal password, install-bound session like crew), a staff tab set with the alerts inbox (acknowledge/resolve) and push tokens, so every high/critical alert push reaches them (closes the M4.5 open item); walker and two-school tests **[opus] [review]**
+- [ ] M8R.28 Portal notifications for staff (human decision 2026-12-18, A36): a notification bell with unread alerts of the user's scope on every portal screen and a sound for high/critical ones, polled like the SOS list (update the frontend rule's polling exception in the same change) **[review]**
+- [ ] M8R.16 Admin start/end from the portal (human decision 2026-12-18, docs/09 V21): a school user with the `transport` permission (as the inspection override) starts or ends a bus's trip on the Trips page under the same rules as a driver start (one running trip per bus, `ended_by`, unit TRIP_* commands, trip pushes); docs/05 §1 updated; two-school tests **[review]**
+- [ ] M8R.3 Protocol for Rev R, one `/device-protocol` change, additive v1: event kinds for door events (card EPC + in/out hint), cabin-scan results as changes against the previous scan (scan id, reason — after-stop, campus boarding, departure, empty-bus — and empty flag), empty-bus scan results, stopped/moving; card ids in events and `config.roster` widened to UHF EPC (96- and 128-bit hex; hex 8–20 stays valid); optional Rev R scan settings in config; status with reader/antenna/modem health and no `cam`; `t` from network time (`tq`); no fixes and no photos from Rev R. Schema + examples + docs/13 (incl. a Rev R data budget in §8) + firmware codec with host tests against the examples + ingest validation and storage in `unit_events` (stored only; reconciliation is M8R.4) + the simulator sends each new kind; `protocol-guardian` passes **[opus] [review]**
+- [ ] M8R.12 Rev R liveness: a bus is online from any unit message (status, telemetry, ack), not only from fixes; the offline detector and `unit_offline` work for a unit that never sends a fix; reader/antenna/modem health from status on `/admin → Units`; simulator scenario with a fix-less unit that drops and comes back; needs M8R.3 **[review]**
+- [ ] M8R.5 Cards: UHF EPC ids in `rfid_cards` (`docs/schema.sql` → migration → `make sqlc`; CHECK widened to the M8R.3 formats, hex 8–20 still valid), portal issue screen takes an EPC typed or from a USB desk reader in keyboard mode (no new dependency; reader model: docs/09 V19), rosters carry EPCs; two-school tests; needs M8R.3 **[review]**
+- [ ] M8R.4 Ingest reconciliation, rows 1–6 of the docs/05 §3 Rev R table (door + found → boarded; found by scan → boarded, a minute later; got off + absent → dropped; absent once → wait; absent twice → dropped at the stop after the last sighting, flagged; got off but still found → door event withdrawn): server-side per-trip card state, boardings with `source_key`, parent notices in the same tx (invariant 5), the per-student lock shared with manual marks; a "stop" is the unit's stopped period (no stop name until M8R.2); host tests for the table, two-school integration; Rev R simulator unit + scenarios (35 boarding at one stop, missed door read found by scan, absent twice, withdrawn door event) and `/simulate` updated for Rev R (tap scenarios kept); needs M8R.3, M8R.5 **[opus] [review]**
+- [ ] M8R.13 Empty-bus scans and campus lists (docs/05 §3): any card found by the unit's scans at 2 and 10 min after ignition off → a "child or card left on the bus" alert (new kind, high like the other safety alerts) to the trip's attendant (the driver when there is none) and the transport desk through staff app pushes and portal notifications (docs/09 V25; M8R.27, M8R.28); the last moving scan before a to-school trip ends stored as its "arrived with" list, and a from-school trip's three departure scans — at boarding, once most of its riders are read, and when the bus moves off the campus (human decision 2026-12-18) — as its departure list (portal trip detail); `/push-notifications` updated (SOS channel dormant, the new alert); two-school + simulator scenario; needs M8R.4 **[opus] [review]**
+- [ ] M8R.14 Not on the bus (human decisions 2026-12-18, docs/09 V22): judged when a to-school trip ends at the campus, and after a from-school trip's three departure scans (M8R.13); a student of that route not marked absent and not found on **any** of the school's buses is recorded as not boarded (absent for the trip) and the transport admins are notified (staff push + portal); a later read on another bus clears it; docs/05 §3 updated; two-school tests + simulator scenario; needs M8R.4, M8R.13, M8R.27 **[opus] [review]**
+- [ ] M8R.26 Automatic trip start (human decision 2026-12-18, docs/09 V37): a scheduled trip that neither the driver nor an admin has started is started by the server once its planned start time has come and the bus's unit is reading cards; recorded as an automatic start; unit TRIP_START command and trip pushes as for an app start; the earlier `no_trip` reads are decided on the trip (M4.2a rule); the automatic end is M8R.29; docs/05 §1 updated; two-school tests + simulator scenario; needs M8R.4 **[opus] [review]**
+- [ ] M8R.30 Driver's phone position during a running trip (human decision 2026-12-18, A38): the crew app sends the phone's GPS position to a new crew endpoint while the trip runs (location permission for crew only, only during a running trip — mobile rule), kept only for the trip's end check (not the live map; manual marks still send none, M8R.10) and expiring with positions (docs/07 §3; privacy notice updated); reported in the background too, screen locked, with "always allow" and precise location (human decision 2026-12-18, docs/09 V39): `expo-task-manager` through `/add-dependency`, the location task stops when the trip ends, `.claude/rules/mobile.md` and the store declarations (docs/15, `mobile/store/listing.md`) updated; walker + two-school tests **[opus] [review]**
+- [ ] M8R.29 Automatic trip end (human decision 2026-12-18, docs/09 V37): a running trip ends by itself when the unit's cabin scan finds no cards on the bus **and** the driver's phone (M8R.30) is inside the campus geofence; ended at the time both hold, recorded as an automatic end, unit TRIP_END and trip pushes as for an app end; the 00:30 end of trips left running stays as today; docs/05 §1 updated; two-school tests + simulator scenario; needs M8R.13, M8R.26, M8R.30 **[opus] [review]**
+- [ ] M8R.6 Firmware Rev R logic in `src/logic/` (pure C++17, host tests, no board): per-card state table OUT / AT_DOOR / IN (2 reads in 3 s or one strong read, 60 s hold-off, thresholds from config), door watch while stopped, cabin scan 20 s after moving off (4 antennas, 12 s, switch only between rounds), from-school departure scans at the campus (at boarding, once more than half of the trip's riders in the config are read (confirmed 2026-12-18), and when moving off — docs/05 §3), stopped/moving from accelerometer + ignition, empty-bus scans at 2 and 10 min after ignition off, change-only output through the M8R.3 codec; fits ESP32-S3-MINI-1-N8 without PSRAM (A35); pins wait for M8R.21; needs M8R.3 **[review]**
+- [ ] M8R.17 Rev R hardware record and review tooling: `hardware/rev-r/SPEC.md` + `bom.csv` matching the Rev R sheets given to the PCB supplier (docs/12 §0: blocks, power, connectors, 4 antennas, door pod, pin table marked unverified, build B parts as candidates); refresh `/hw-design-review`, `/hw-bringup` and the `hardware-bringup` agent for Rev R (no camera, GNSS, SOS or SD; R300, SP4T, A7670C, LIS3DH, ignition, door pod) and for reviewing the files the supplier hands over (docs/09 V35); acceptance: `/hw-design-review` checks Rev R parts only **[review]**
+- [ ] M8R.18 Onboarding for Rev R (`onboarding/` only): `cards.csv` + `validate.py` (+ tests) accept EPC ids as M8R.5; `school-checklist.md` and `03-installation.md` drop the tap, SOS, GNSS and photo checks for the Rev R ones (antennas fitted, a door read and a cabin scan seen on `/admin → Units`, CSQ); the bus survey records the tracker vendor and the tracker's device id per bus (for M8R.2); needs M8R.5 **[review]**
+- [ ] M8R.19 Docs sweep for Rev R, wording only, no new rules: docs/01 product line and S6/S8/S9, docs/03 sizes without photos, docs/06 `make sim` line, docs/07 threat table (card swapping without photos), docs/10 unit cost from A33 (price V2 untouched), docs/15 store labels and SIM form factor; docs/01 Phase 1 acceptance = the seven pilot checks in docs/12 §0 + the V20 threshold (docs/09 V30, human decision 2026-12-18)
+- [-] M8R.15 Daily list of cards never read on any scan, for the attendant (docs/05 §3) **[review]** — waits for docs/09 V31 (when and where it is shown)
+- [-] M8R.2 Vendor GPS in the worker (when the API arrives): bus ↔ tracker id on `vehicles`, positions into `positions`/`vehicle_live` (live map, ETA, stop names come back with it), outbound HTTP only in the worker, secrets via config; a fake vendor in the simulator; turning `LIVE_LOCATION_ENABLED` on is a store release of the app (no `expo-updates`), so ship that build with or before the vendor feed — or make the switch server-driven first **[opus] [review]** — waits for M8R.1 (API docs and credentials). Decided (docs/09 V29): the worker polls on a schedule, every few minutes and when a unit reports a stop, within the vendor's rate limits; then split into one-session tasks (positions without a unit — `positions` needs `unit_id` and `seq` today; vendor adapter; feeding stop detection and fix alerts; turning the switches on)
+- [-] M8R.7 Board: Rev R schematic/layout review from exports (`/hw-design-review`), 2–3 supplier quotes for 32 units (R300, A7670C, SP4T) **[human] [review]** — waits for the PCB supplier's design, files and quote from the Rev R sheets (docs/09 V27, V35: files expected within about a week of 2026-12-18)
+- [-] M8R.21 Rev R bring-up (rig or first boards, `/hw-bringup`): measured pins into `board_pins.h` as a new HW_REV + PlatformIO env, 8 MB partition table with A/B OTA and the journal, CI builds it **[hw]** — waits for the M8R.20 rig to arrive, or boards from M8R.7
+- [-] M8R.22 Rev R drivers, each with `selfTest()`: R300 UART (frame parser in `src/logic/` with host tests), SP4T switching between rounds, LIS3DH + ignition, door pod LED and button, buzzer, tamper, VBUS sense; wired to the M8R.6 logic **[hw] [review]** — waits for M8R.21
+- [-] M8R.23 Journal in flash (7 days, seq, acked pointer; logic host-tested) + A7670C modem/MQTT/TLS (TinyGSM if it supports the A7670C, else `/add-dependency`), network time, backlog replay oldest-first, config/cmd, acks, backoff when a PUBACK doesn't come (from M7.2/M7.4) **[hw] [review]** — waits for M8R.21
+- [-] M8R.24 OTA A/B + signature verify + rollback, Rev R provisioning image and steps (new section at the end of docs/12), `/release-firmware` and `/provision-unit` updated for Rev R (from M7.5) **[opus] [review] [hw]** — waits for M8R.23
+- [-] M8R.25 Soak test: 8 h on the bench against the simulator's server with power cuts, no-signal periods and ignition cycles with empty-bus scans (from M7.6) **[hw]** — waits for M8R.24
+- [-] M8R.8 Pilot on 2 KSV buses (12 V + 24 V), 2 weeks, real cards: the seven checks in docs/12 §0 **[hw]** — waits for boards (M8R.7), firmware (M8R.25), server (M8R.4, M8R.12–M8R.14) and production (M9.1)
+- [-] M8R.9 Batch of 32 (30 buses + 2 spares): assembly, provisioning (Rev R steps from M8R.24), install, `/admin → Units` **[human] [hw]** — waits for a passed pilot (M8R.8, docs/09 V20)
 
 ### M8 — Hardware: SB-C1 carrier for the first schools *(superseded by M8R, 2026-12-18 — kept for history)* (≈ 5–7 weeks elapsed, mostly human + lead times)
 Process and gates: `hardware/README.md`; requirements: `hardware/sb-c1/SPEC.md`; decisions: docs/12.
-- [ ] M8.1 Designer engaged (docs/09 H9), KiCad 10.0.x installed, SPEC.md walked through and signed off; enclosure shortlist **[human]**
-- [ ] M8.2 Carrier + panel schematic using the M7.1 free-pin table; ERC clean; `/hw-design-review c1 schematic` → fixes **[review]**
-- [ ] M8.3 Layout (2-layer), DRC with schematic parity, 3D fit with the Waveshare model and enclosure; `/hw-design-review c1 layout` **[review]**
-- [ ] M8.4 Fab release (`checklists/fab-release.md`), two quotes, order 10 boards + parts + enclosure/harness samples **[human]**
-- [ ] M8.5 Bring-up on every board (`sb-c1/bringup-test.md` §1–§2); fill `board_pins.h` HW_REV 1; `pio run -e sb_c1` in CI green **[hw]**
-- [ ] M8.6 Heat gate, parked drain, ESD (`bringup-test.md` §3–§4); decide revB scope (battery/charger move?) **[hw]**
-- [ ] M8.7 Bus trial: one 12 V and one 24 V bus, two weeks, daily log **[hw]**
-- [ ] M8.8 Batch build for the first schools: assembler, goods-in checks, test jig, provisioning station (docs/12 §9) **[human] [hw]**
+- [-] M8.1 Designer engaged (docs/09 H9), KiCad 10.0.x installed, SPEC.md walked through and signed off; enclosure shortlist **[human]** — superseded by M8R (2026-12-18)
+- [-] M8.2 Carrier + panel schematic using the M7.1 free-pin table; ERC clean; `/hw-design-review c1 schematic` → fixes **[review]** — superseded by M8R (2026-12-18)
+- [-] M8.3 Layout (2-layer), DRC with schematic parity, 3D fit with the Waveshare model and enclosure; `/hw-design-review c1 layout` **[review]** — superseded by M8R (2026-12-18)
+- [-] M8.4 Fab release (`checklists/fab-release.md`), two quotes, order 10 boards + parts + enclosure/harness samples **[human]** — superseded by M8R (2026-12-18)
+- [-] M8.5 Bring-up on every board (`sb-c1/bringup-test.md` §1–§2); fill `board_pins.h` HW_REV 1; `pio run -e sb_c1` in CI green **[hw]** — superseded by M8R (2026-12-18)
+- [-] M8.6 Heat gate, parked drain, ESD (`bringup-test.md` §3–§4); decide revB scope (battery/charger move?) **[hw]** — superseded by M8R (2026-12-18)
+- [-] M8.7 Bus trial: one 12 V and one 24 V bus, two weeks, daily log **[hw]** — superseded by M8R (2026-12-18)
+- [-] M8.8 Batch build for the first schools: assembler, goods-in checks, test jig, provisioning station (docs/12 §9) **[human] [hw]** — superseded by M8R (2026-12-18)
 
 ### M9 — Launch and the onboarding pipeline (3 d build + per school)
 Registrations run from day 1 in parallel (docs/15 §1: start R1 D-U-N-S, R7 DLT entity, R10 M2MSP now).
-- [ ] M9.1 Production server: DNS (proxied + DNS-only), certbot, ufw, Nginx, compose, backups, monitoring (docs/15 §7)
+- [-] M9.1 Production on Previa's in-house edge server (human decision 2026-12-18, A37): CI-built amd64 images pushed to a private registry (GHCR) on a tag, deploy = `docker compose pull && up -d` with migrations first and rollback to the previous tag, the M11.1 compose, public HTTPS and MQTT :8883, TLS certificates, firewall, Nginx, encrypted off-site backups, monitoring, power/internet failure runbook; docs/06 §1 rewritten for the edge server, `.claude/rules/infra.md` and the CLAUDE.md hosting line updated (docs/15 §7) on a Lenovo ThinkEdge SE100 (x86-64, docs/09 V34) with a static IP, 443 and 8883 forwarded, UPS, a second internet line and off-site backups set up by Previa (V32, V33) — waits for the server purchase
 - [ ] M9.2 Importer for all seven templates (`onboarding/templates/README.md`): CSV/XLSX, dry-run report by row (no personal values), idempotent on natural keys, Geocoding for address-only stops; rules = `onboarding/validate.py` (shared fixtures) **[review]**
 - [ ] M9.3 `migrate seed --demo` from `onboarding/demo/` through the importer; `tenants.is_demo` suppresses SMS/push to real numbers and billing; store-review login (docs/07 S17) **[opus] [review]**
 - [ ] M9.4 `/admin` onboarding board (tenants by `onboarding_stage`, `go_live_on`), installer app flow (scan uid → bus → checks → `installed`), crew-app **route survey** mode, invite poster (QR) and invite SMS **[review]**
 - [ ] M9.5 Store submissions (organization accounts, docs/15 §2) with the demo school; privacy labels and Data safety from docs/07 §3 **[human]**
 - [ ] M9.6 Security floor walk-through (docs/07 §1); DPA and agreement templates reviewed by the lawyer (docs/09 L1) **[opus] [review]**
 - [ ] M9.7 First school through `onboarding/school-checklist.md` with extra hypercare; record real durations and update the capacity numbers in `onboarding/README.md`
-- [ ] M9.8 Next schools: staggered go-lives (≥ 1 week apart), renewal reminders and agent commission on every paid renewal (docs/10 §5)
+- [ ] M9.8 Next schools: staggered go-lives (≥ 1 week apart), renewal reminders (agent commission: M6.6, not in Phase 1; docs/10 §5 kept for later)
 
 ### M10 — SB-R1 integrated board *(superseded by M8R, 2026-12-18)*
-- [ ] M10.1 SB-R1 SPEC.md from `hardware/sb-r1/SPEC.md` + SB-C1 field issues; modem/GNSS choice (docs/09 H3)
-- [ ] M10.2 Schematic + 4-layer RF layout with an experienced RF reviewer; `/hw-design-review r1` at both gates **[review]**
-- [ ] M10.3 Pre-compliance RF/EMC scan; 10 boards; bring-up; HW_REV 2 pins; bus trial **[hw]**
-- [ ] M10.4 Compliance filings for R1 per the consultant (hardware/compliance.md); switch new installs to SB-R1
+- [-] M10.1 SB-R1 SPEC.md from `hardware/sb-r1/SPEC.md` + SB-C1 field issues; modem/GNSS choice (docs/09 H3) — superseded by M8R (2026-12-18)
+- [-] M10.2 Schematic + 4-layer RF layout with an experienced RF reviewer; `/hw-design-review r1` at both gates **[review]** — superseded by M8R (2026-12-18)
+- [-] M10.3 Pre-compliance RF/EMC scan; 10 boards; bring-up; HW_REV 2 pins; bus trial **[hw]** — superseded by M8R (2026-12-18)
+- [-] M10.4 Compliance filings for R1 per the consultant (hardware/compliance.md); switch new installs to SB-R1 — superseded by M8R (2026-12-18)
 
-**Estimate:** software M0–M6 ≈ 15.5 focused days (≈ 7–8 calendar days on 3 lanes with 3–4 Claude accounts);
-firmware M7 ≈ 6 days in parallel; **hardware M8 ≈ 5–7 weeks elapsed** (designer ~2 weeks, fab + assembly 1–3 weeks,
-bring-up and heat/ESD 1 week, bus trial 2 weeks) — start M8.1 now, M8.2 needs M7.1's pin table. Registrations
-(docs/15) take 2–4 weeks and start now. The first school installs when M8.7 and M9.1–M9.4 are done.
+### M11 — Staging for demos (human decision 2026-12-18, docs/02 A37) *(do first; then set Current milestone: M8R)*
+Staging runs the same compose as production. **For now it runs on Shubham's MacBook** (Docker + a Cloudflare Tunnel;
+human decision 2026-12-18, docs/09 V36), so it is up only while the Mac is on, awake and online. A Hostinger KVM 1 VPS
+in India is the later option. It holds demo data only: no real children's data, no SMS, no pushes to real numbers.
+- [ ] M11.1 Staging on the MacBook: `infra/staging/` compose override (images built locally for Apple silicon, memory caps for a laptop, `APP_ENV=staging` refusing SMS and real pushes), `make staging-up` / `staging-down`, migrations before `up`; a Cloudflare named tunnel publishes the portal and API at `staging.sumarg.previasoftwares.com` (no open ports; the tunnel token stays on the Mac, never in the repo; no MQTT exposed — the simulator runs on the same Mac); runbook in docs/06 (new section at the end): start, stop, keep awake while demoing, and the later move to a Hostinger VPS with the same compose; acceptance: the portal and API answer at the staging host from the Mac. Shubham installs Docker Desktop and `cloudflared` and creates the tunnel (infra edits need his OK); the CI image pipeline moves to M9.1 **[review]**
+- [ ] M11.2 Demo data for visuals (staging only; the seed refuses any database not marked staging): one demo school with campuses, 4 buses, routes with stops, ~60 students with guardians, crew and staff logins, a week of trips with boardings, alerts, incidents, absences, requests and announcements, plus a simulator run against staging for fresh trips; logins listed in the staging runbook; replaced later by M9.3's importer-based demo **[review]**
+- [ ] M11.3 Apps for viewers: an EAS `staging` profile (API = staging; Firebase optional, so push may be off), an internal-distribution Android APK link; iOS through TestFlight once the Apple account exists (docs/15), screen recordings until then; the portal link and demo logins in one shareable note; the same feature switches as production, simulated data allowed (docs/09 V38) **[human]** (Expo and Apple accounts) **[review]**
+
+**Estimate (replanned 2026-12-18):** software M0–M6 is built. First comes **M11 staging**, so people can see the
+portal and the apps while development continues. The long pole is the Rev R board: the PCB supplier's design and
+quote, fab and assembly, bring-up and the 2-bus KSV pilot (M8R.7, M8R.21–M8R.25, M8R.8). The bench rig (M8R.20) lets
+firmware start before the boards arrive. The server-side Rev R work needs no board. Registrations (docs/15) take 2–4
+weeks and start now. The pilot needs production live on the edge server (M9.1); the full KSV install (M8R.9) follows
+a passed pilot.
 
 ## Definition of Done
 1. Acceptance criteria restated and met; docs updated in the same commit.

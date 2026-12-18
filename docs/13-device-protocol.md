@@ -9,7 +9,7 @@ with `/device-protocol` (the `protocol-guardian` review applies).
 > changes), empty-bus scan results and stopped/moving/ignition state; it sends no GPS fixes and no photos. Position and
 > stops come from the bus tracker's vendor API, not from this protocol; Phase 1 has no SOS (docs/02 A34): a unit
 > `SOS` event is acked and stored (result `ignored`) but raises no alert while `SOS_ENABLED` is false. Those changes are **additive v1
-> changes made in M8 through `/device-protocol`** (schemas, examples, this page, firmware codec, ingest, simulator
+> changes made in M8R.3 through `/device-protocol`** (schemas, examples, this page, firmware codec, ingest, simulator
 > together — CLAUDE.md invariant 7); until then this page describes v1 as built.
 
 ## 1. Transport

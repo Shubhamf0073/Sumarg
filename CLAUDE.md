@@ -6,8 +6,9 @@ sees each student get on and off and scans the cabin after every stop; **positio
 existing GPS tracker through its vendor's API** (none until it is live), and **Phase 1 has no SOS** (docs/02 A33,
 A34; build plan M8R). Plus a **school portal**, **one
 Expo app** for parents and drivers, and Previa's superadmin.
-`https://sumarg.previasoftwares.com` · priced per student on a 12-month package (docs/10) · runs on the
-**shared** VPS beside Previa Cargo. **Phase 1** = live with the first schools.
+`https://sumarg.previasoftwares.com` · priced per student on a 12-month package (docs/10) · runs on
+Previa's **in-house edge server** (Docker; staging on Shubham's MacBook for now — docs/02 A37). **Phase 1** = live
+with the first schools.
 
 Stack: **Go 1.27** (chi, huma, pgx + sqlc, goose, embedded MQTT broker) · PostgreSQL 17 with **forced RLS** · React
 portal · Expo/React Native app · **PlatformIO firmware** (Arduino-ESP32 on ESP-IDF) · Docker Compose + Nginx +
@@ -54,5 +55,5 @@ make dev-db migrate seed run sim web app      make test test-integration fw-test
 
 ## Working style
 Restate acceptance criteria (2–3 lines) → smallest change → tests (two schools; host tests; a simulator scenario
-for the tap/live path) → `make lint test` → tick docs/08 → commit `<task id>: <what changed>`.
+for the door/scan/live path) → `make lint test` → tick docs/08 → commit `<task id>: <what changed>`.
 Ask before: new dependency, ADR change, production `infra/`, deleting data, `git push`, anything on real hardware.

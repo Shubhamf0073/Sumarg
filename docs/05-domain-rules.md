@@ -97,7 +97,7 @@ staff, guardians and Previa support are seen by all-campus users only). A studen
 request, docs/07 §3) needs `reports` and is itself audited (`student.exported`).
 
 ## 3. Attendance (boardings)
-**Rev R (human decision 2026-12-18, docs/02 A33; to build in M8 — until then the tap rules below are what runs):**
+**Rev R (human decision 2026-12-18, docs/02 A33; to build in M8R.4 and M8R.13 — until then the tap rules below are what runs):**
 no taps. The unit watches the door at stops (antennas D + C1, low power) and scans the cabin 20 s after the bus moves
 off (all four antennas, 12 s). It keeps one state per card per trip (OUT / AT_DOOR / IN; a door count needs 2 reads
 in 3 s or one strong read; 60 s hold-off between changes) and sends only changes plus each scan's list. The server
