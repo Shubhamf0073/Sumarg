@@ -4,6 +4,10 @@
 # through the tunnel: MQTT is not exposed (the simulator runs on the same Mac).
 tunnel: a8b40709-3e64-4ebf-aa1f-8e0bde2a3307          # sumarg-staging
 credentials-file: /Users/<you>/.cloudflared/a8b40709-3e64-4ebf-aa1f-8e0bde2a3307.json
+# HTTP/2 over IPv4: on the office network some QUIC connections to the edge stalled (requests hung ~12 s,
+# the app spun forever) and IPv6 to the edge had no route (2026-12-19).
+protocol: http2
+edge-ip-version: "4"
 
 ingress:
   - hostname: staging-sumarg.previasoftwares.com

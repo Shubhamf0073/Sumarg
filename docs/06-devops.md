@@ -113,7 +113,9 @@ tunnel reaches only the `web` container (portal and `/api`, on `127.0.0.1:8730`)
 3. Copy `infra/staging/cloudflared.example.yml` to `~/.cloudflared/sumarg-staging.yml` and put your user name in
    the credentials path. Use that dedicated name, not the default `config.yml`: another Previa tunnel on this Mac
    (`com.previa.stockstatement.cloudflared`, token-based) runs `cloudflared tunnel run` and would pick up a default
-   config file on its next restart.
+   config file on its next restart. The template sets `protocol: http2` and `edge-ip-version: "4"`: with QUIC, some
+   tunnel connections stalled on this network and about half of the requests hung for ~12 s (2026-12-19). If the
+   apps spin on sign-in, time a few `curl` calls to `/api/healthz`; any taking seconds point at the tunnel.
 4. Run `bash infra/staging/staging.sh init`. It writes the two env files from the `*.example` files, with fresh
    `openssl rand` secrets and matching app and platform passwords in both, mode 600. It never prints the secrets and
    never overwrites an existing file. Keep `APP_ENV=staging`, `SMS_PROVIDER=stub` and the FCM lines empty.

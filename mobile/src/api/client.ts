@@ -5,6 +5,40 @@ import type { paths } from "./schema";
 
 export const BASE_URL = process.env.EXPO_PUBLIC_API_URL ?? "https://sumarg.previasoftwares.com";
 
+/** How long a request may take before the app gives up and shows "Could not reach Sumarg". */
+export const REQUEST_TIMEOUT_MS = 20_000;
+
+export class RequestTimeout extends Error {
+  constructor() {
+    super("request timed out");
+    this.name = "RequestTimeout";
+  }
+}
+
+/**
+ * fetch with a time limit. A request lost on the way (a stalled tunnel connection, a dead mobile network) otherwise
+ * never settles and the screen spins forever. It aborts the request and rejects even if the platform ignores the abort.
+ */
+export function timedFetch(
+  ms: number = REQUEST_TIMEOUT_MS,
+  base: (input: Request) => Promise<Response> = (input) => globalThis.fetch(input),
+): (input: Request) => Promise<Response> {
+  return (input) => {
+    const ctl = new AbortController();
+    input.signal?.addEventListener("abort", () => ctl.abort());
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const timeout = new Promise<never>((_, reject) => {
+      timer = setTimeout(() => {
+        ctl.abort();
+        reject(new RequestTimeout());
+      }, ms);
+    });
+    return Promise.race([base(new Request(input, { signal: ctl.signal })), timeout]).finally(() =>
+      clearTimeout(timer),
+    );
+  };
+}
+
 const auth: Middleware = {
   async onRequest({ request }) {
     const token = currentToken();
@@ -31,5 +65,5 @@ const auth: Middleware = {
   },
 };
 
-export const api = createClient<paths>({ baseUrl: BASE_URL });
+export const api = createClient<paths>({ baseUrl: BASE_URL, fetch: timedFetch() });
 api.use(auth);

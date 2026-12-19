@@ -686,7 +686,9 @@ in India is the later option. It holds demo data only: no real children's data, 
   the top of driver Home and the end of My Trip; status bar clock and signal icons invisible on white headers; the
   camera "permission is off" card shows before the system prompt. Check the parent screens on the same build
   — code fixes in 4c3ffe1 (2026-12-19); waiting for a check on the next staging APK (driver screens, camera
-  prompt, status bar, clipped text, parent screens); tick after that
+  prompt, status bar, clipped text, parent screens); tick after that. Seen on that APK (2026-12-19): sign-in spun
+  forever (the staging tunnel stalled about half of the requests; the app now gives up after 20 s and shows "Could
+  not reach Sumarg"), and the status bar icons are still white on the light screens
 
 **Estimate (replanned 2026-12-18):** software M0–M6 is built. First comes **M11 staging**, so people can see the
 portal and the apps while development continues. The long pole is the Rev R board: the PCB supplier's design and
