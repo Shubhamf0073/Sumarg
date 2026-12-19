@@ -626,6 +626,12 @@ Registrations run from day 1 in parallel (docs/15 §1: start R1 D-U-N-S, R7 DLT 
 - [ ] M9.6 Security floor walk-through (docs/07 §1); DPA and agreement templates reviewed by the lawyer (docs/09 L1) **[opus] [review]**
 - [ ] M9.7 First school through `onboarding/school-checklist.md` with extra hypercare; record real durations and update the capacity numbers in `onboarding/README.md`
 - [ ] M9.8 Next schools: staggered go-lives (≥ 1 week apart), renewal reminders (agent commission: M6.6, not in Phase 1; docs/10 §5 kept for later)
+- [ ] M9.9 App dependency audit, with the next Expo SDK or React Native Firebase upgrade (`npx expo install --fix`) and
+  before M9.5: on 2026-12-19 `npm audit` in `mobile/` reported 49 (34 in the app: 12 high, 1 critical). Most come in
+  through `@react-native-firebase/app`'s web Firebase SDK (Firestore, gRPC: unused by the native app) and
+  `expo-router`'s `query-string`/`decode-uri-component`; the rest are build tools (`cross-spawn`, `tar`, `postcss`,
+  `image-size`). Never `npm audit fix --force` (it downgrades Firebase and Expo). Upgrade, re-run, note what remains and
+  why it is accepted in docs/07; keep the install scripts of `@firebase/util`, `protobufjs`, `fsevents` unapproved
 
 ### M10 — SB-R1 integrated board *(superseded by M8R, 2026-12-18)*
 - [-] M10.1 SB-R1 SPEC.md from `hardware/sb-r1/SPEC.md` + SB-C1 field issues; modem/GNSS choice (docs/09 H3) — superseded by M8R (2026-12-18)
