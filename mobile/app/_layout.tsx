@@ -51,8 +51,10 @@ function Gate() {
     if (target) router.replace(target);
   }, [target]);
 
-  // Every header is white whatever the phone's theme, so the clock and signal icons are always dark (M11.4: a phone
-  // in dark mode drew white icons on the white headers). A language change re-renders every screen.
+  // The app is light-only (app.json `userInterfaceStyle: light`, `androidStatusBar.barStyle: dark-content`): its
+  // colours are fixed, so the clock and signal icons are dark in the phone's light and dark mode alike. Expo's
+  // Android default is white icons, which this runtime setting alone did not override (M11.4). A language change
+  // re-renders every screen.
   return (
     <>
       <StatusBar barStyle="dark-content" />

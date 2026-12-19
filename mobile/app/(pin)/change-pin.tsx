@@ -9,9 +9,8 @@ import {
   View,
 } from "react-native";
 import { PIN_RE, SignInError, useChangePin } from "../../src/api/auth";
-import { api } from "../../src/api/client";
 import { t } from "../../src/i18n";
-import { clearSession } from "../../src/session/store";
+import { useSignOut } from "../../src/session/signOut";
 import { ui } from "../../src/ui/form";
 
 const digits = (v: string) => v.replace(/\D/g, "").slice(0, 6);
@@ -22,7 +21,7 @@ export default function ChangePin() {
   const [current, setCurrent] = useState("");
   const [next, setNext] = useState("");
   const [confirm, setConfirm] = useState("");
-  const [leaving, setLeaving] = useState(false);
+  const { signOut, leaving } = useSignOut();
   const change = useChangePin();
   const mismatch = confirm.length === 6 && confirm !== next;
   const valid = PIN_RE.test(current) && PIN_RE.test(next) && confirm === next;
@@ -30,15 +29,6 @@ export default function ChangePin() {
   const submit = () => {
     if (!valid || change.isPending) return;
     change.mutate({ current_pin: current, new_pin: next }, { onError: () => setCurrent("") });
-  };
-  const signOut = async () => {
-    setLeaving(true);
-    try {
-      await api.POST("/api/auth/logout");
-    } catch {
-      // offline: the session is dropped here anyway and expires on the server
-    }
-    await clearSession();
   };
   const err = change.error instanceof SignInError ? change.error.key : null;
 

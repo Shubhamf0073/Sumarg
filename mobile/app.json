@@ -5,7 +5,10 @@
     "scheme": "sumarg",
     "version": "0.1.0",
     "orientation": "portrait",
-    "userInterfaceStyle": "automatic",
+    "userInterfaceStyle": "light",
+    "androidStatusBar": {
+      "barStyle": "dark-content"
+    },
     "primaryColor": "#0f2f57",
     "ios": {
       "bundleIdentifier": "com.previasoftwares.sumarg",
