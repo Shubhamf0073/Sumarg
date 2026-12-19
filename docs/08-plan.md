@@ -675,10 +675,12 @@ in India is the later option. It holds demo data only: no real children's data, 
     navigator, `app/index.tsx` for `/`); second APK (build `fbe5d3ee`) in the demo note. Accepted on a real Android
     phone against staging: crew PIN sign-in, driver Home and My Trip with the demo trip, an incident with a photo sent
     (the Android half of the first-build "multipart incident upload" check). iOS: TestFlight once R2 exists
-- [x] M11.4 App fixes seen on the first staging APK (2026-12-19, Android): tab bar icons (none set, Android draws
+- [ ] M11.4 App fixes seen on the first staging APK (2026-12-19, Android): tab bar icons (none set, Android draws
   placeholder boxes); Android clips bold text (incident type chips "Breakdow", stop times "07:0"); empty white card at
   the top of driver Home and the end of My Trip; status bar clock and signal icons invisible on white headers; the
   camera "permission is off" card shows before the system prompt. Check the parent screens on the same build
+  — code fixes in 4c3ffe1 (2026-12-19); waiting for a check on the next staging APK (driver screens, camera
+  prompt, status bar, clipped text, parent screens); tick after that
 
 **Estimate (replanned 2026-12-18):** software M0–M6 is built. First comes **M11 staging**, so people can see the
 portal and the apps while development continues. The long pole is the Rev R board: the PCB supplier's design and
