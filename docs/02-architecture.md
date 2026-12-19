@@ -102,6 +102,8 @@ App: `react-native-screens` ~4.16.0 and `react-native-safe-area-context` ~5.6.0 
 expo-router's companion libraries, listed directly so they stay on Expo SDK 54's versions (M11.3, 2026-12-19). As
 bare peer dependencies, npm had installed screens 4.30, whose code fails React Native 0.81's codegen when
 bundling, and `expo install --check` does not see them. Move them with the Expo upgrade (`npx expo install --fix`).
+App: `@expo/vector-icons` ^15 (MIT, Expo's own, already installed as a dependency of `expo`) draws the tab bar
+icons from its bundled Ionicons font (M11.4, 2026-12-19); listed directly because the app imports it.
 
 ## 3. Request flows
 

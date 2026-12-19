@@ -1,5 +1,6 @@
 import { StyleSheet, Text, View } from "react-native";
 import { type StringKey, t } from "../i18n";
+import { bold } from "./font";
 
 /** Placeholder body for tab screens until the matching mobile-screen task lands. */
 export function Stub({ title }: { title: StringKey }) {
@@ -13,6 +14,6 @@ export function Stub({ title }: { title: StringKey }) {
 
 const styles = StyleSheet.create({
   box: { flex: 1, alignItems: "center", justifyContent: "center", gap: 8 },
-  title: { fontSize: 20, fontWeight: "700" },
+  title: { fontSize: 20, ...bold("700") },
   sub: { fontSize: 14, color: "#64748b" },
 });

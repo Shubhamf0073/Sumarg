@@ -4,6 +4,7 @@ import { useTrip } from "../../../src/api/parent";
 import { BOARDING_PHOTOS_ENABLED, LIVE_LOCATION_ENABLED } from "../../../src/features";
 import { t } from "../../../src/i18n";
 import { istTime } from "../../../src/parent/format";
+import { bold } from "../../../src/ui/font";
 import { Card, H, Line, Page, PhotoLink, Section, s } from "../../../src/ui/kit";
 
 /** A trip's timeline: every stop planned vs actual, and my children's board/alight events at their stops. */
@@ -47,12 +48,12 @@ export default function TripScreen() {
                   <Text
                     style={[
                       s.grow,
-                      { fontSize: 15, color: "#0f172a", fontWeight: mine ? "700" : "400" },
+                      { fontSize: 15, color: "#0f172a", ...bold(mine ? "700" : "400") },
                     ]}
                   >
                     {st.seq}. {st.name}
                   </Text>
-                  <Text style={{ color: "#475569" }}>{istTime(st.planned_at)}</Text>
+                  <Text style={[s.time, { color: "#475569" }]}>{istTime(st.planned_at)}</Text>
                 </View>
                 {st.skipped ? (
                   <Line tone="amber">{t("tripView.skipped")}</Line>

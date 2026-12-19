@@ -2,6 +2,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import * as Notifications from "expo-notifications";
 import { router, Slot, useRootNavigationState, useSegments } from "expo-router";
 import { useEffect, useRef } from "react";
+import { StatusBar } from "react-native";
 import { initLang, useLang } from "../src/i18n";
 import { createChannels, initPushHandler } from "../src/push/setup";
 import { tapTarget } from "../src/push/target";
@@ -50,8 +51,14 @@ function Gate() {
     if (target) router.replace(target);
   }, [target]);
 
-  // A language change re-renders every screen so each `t()` is read again.
-  return <Slot key={lang} />;
+  // Every header is white whatever the phone's theme, so the clock and signal icons are always dark (M11.4: a phone
+  // in dark mode drew white icons on the white headers). A language change re-renders every screen.
+  return (
+    <>
+      <StatusBar barStyle="dark-content" />
+      <Slot key={lang} />
+    </>
+  );
 }
 
 export default function RootLayout() {

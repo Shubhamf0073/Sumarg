@@ -1,5 +1,5 @@
 import { type BarcodeScanningResult, CameraView, useCameraPermissions } from "expo-camera";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Modal, StyleSheet, Text, View } from "react-native";
 import { type StringKey, t } from "../i18n";
 import { Button, s } from "../ui/kit";
@@ -20,6 +20,13 @@ export function CameraSheet(props: Props) {
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<StringKey | null>(null);
   const done = useRef(false);
+
+  // The first open asks Android/iOS for the camera; the "camera is off" card is only for a real refusal (M11.4: it
+  // showed before the system prompt had been seen).
+  const undecided = perm?.status === "undetermined";
+  useEffect(() => {
+    if (props.visible && undecided) void ask();
+  }, [props.visible, undecided, ask]);
 
   const onReady = async () => {
     done.current = false;
@@ -58,7 +65,7 @@ export function CameraSheet(props: Props) {
   return (
     <Modal visible={props.visible} animationType="slide" onRequestClose={props.onClose}>
       <View style={st.page}>
-        {!perm ? null : !perm.granted ? (
+        {!perm || undecided ? null : !perm.granted ? (
           <View style={[s.card, st.center]}>
             <Text style={s.line}>{t("crew.cameraDenied")}</Text>
             {perm.canAskAgain ? (

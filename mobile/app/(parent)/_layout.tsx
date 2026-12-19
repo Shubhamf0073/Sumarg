@@ -3,6 +3,7 @@ import { useEffect } from "react";
 import { registerPushToken } from "../../src/api/auth";
 import { LIVE_LOCATION_ENABLED } from "../../src/features";
 import { t, useLang } from "../../src/i18n";
+import { tabIcon } from "../../src/ui/tabIcon";
 
 /** Detail screens live in the parent group but not in the tab bar. */
 const HIDDEN = ["child/[id]", "trip/[id]", "absence", "requests", "request-new"] as const;
@@ -25,14 +26,30 @@ export default function ParentLayout() {
 
   return (
     <Tabs screenOptions={{ headerShown: true, tabBarActiveTintColor: "#1463ff" }}>
-      <Tabs.Screen name="parent-home" options={{ title: t("tab.home") }} />
-      <Tabs.Screen name="children" options={{ title: t("tab.children") }} />
+      <Tabs.Screen
+        name="parent-home"
+        options={{ title: t("tab.home"), tabBarIcon: tabIcon("home") }}
+      />
+      <Tabs.Screen
+        name="children"
+        options={{ title: t("tab.children"), tabBarIcon: tabIcon("people") }}
+      />
       <Tabs.Screen
         name="tracking"
-        options={{ title: t("tab.tracking"), href: LIVE_LOCATION_ENABLED ? undefined : null }}
+        options={{
+          title: t("tab.tracking"),
+          tabBarIcon: tabIcon("map"),
+          href: LIVE_LOCATION_ENABLED ? undefined : null,
+        }}
       />
-      <Tabs.Screen name="notifications" options={{ title: t("tab.notifications") }} />
-      <Tabs.Screen name="parent-more" options={{ title: t("tab.more") }} />
+      <Tabs.Screen
+        name="notifications"
+        options={{ title: t("tab.notifications"), tabBarIcon: tabIcon("notifications") }}
+      />
+      <Tabs.Screen
+        name="parent-more"
+        options={{ title: t("tab.more"), tabBarIcon: tabIcon("ellipsis-horizontal") }}
+      />
       {HIDDEN.map((name) => (
         <Tabs.Screen
           key={name}

@@ -14,6 +14,7 @@ import {
 import { ApiError, photoSource } from "../api/parent";
 import { type StringKey, t } from "../i18n";
 import { errorKey } from "../parent/format";
+import { bold } from "./font";
 
 /**
  * Parent screen building blocks. Colours are explicit on every surface so screens read the same in light and dark
@@ -103,8 +104,18 @@ export function Section({ title }: { title: StringKey }) {
   return <Text style={s.section}>{t(title)}</Text>;
 }
 
-export function Line({ children, tone }: { children: ReactNode; tone?: keyof typeof C }) {
-  return <Text style={[s.line, tone ? { color: C[tone] } : null]}>{children}</Text>;
+export function Line({
+  children,
+  tone,
+  time,
+}: {
+  children: ReactNode;
+  tone?: keyof typeof C;
+  time?: boolean;
+}) {
+  return (
+    <Text style={[s.line, tone ? { color: C[tone] } : null, time ? s.time : null]}>{children}</Text>
+  );
 }
 
 export function Empty({ text }: { text: StringKey }) {
@@ -216,15 +227,17 @@ export const s = StyleSheet.create({
   card: { backgroundColor: C.card, borderRadius: 14, padding: 14, gap: 6 },
   pressed: { opacity: 0.7 },
   skeleton: { height: 96, backgroundColor: "#e2e8f0" },
-  h: { fontSize: 18, fontWeight: "700", color: C.ink },
+  h: { fontSize: 18, ...bold("700"), color: C.ink },
   section: {
     fontSize: 13,
-    fontWeight: "700",
+    ...bold("700"),
     color: C.sub,
     marginTop: 8,
     textTransform: "uppercase",
   },
-  line: { fontSize: 15, color: C.ink },
+  line: { fontSize: 15, color: C.ink, ...bold("400") },
+  /** A time beside a growing title: never squeezed, the title wraps instead. */
+  time: { flexShrink: 0 },
   empty: { fontSize: 15, color: C.sub, textAlign: "center", paddingVertical: 24 },
   row: { flexDirection: "row", alignItems: "center", gap: 8 },
   grow: { flex: 1 },
@@ -243,7 +256,7 @@ export const s = StyleSheet.create({
   buttonSoft: { backgroundColor: "#dbeafe" },
   buttonDanger: { backgroundColor: C.red },
   buttonOff: { opacity: 0.5 },
-  buttonText: { color: "#ffffff", fontSize: 16, fontWeight: "600" },
+  buttonText: { color: "#ffffff", fontSize: 16, ...bold("600") },
   chips: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
   chip: {
     minHeight: 48,
@@ -255,8 +268,8 @@ export const s = StyleSheet.create({
     justifyContent: "center",
   },
   chipOn: { backgroundColor: C.blue, borderColor: C.blue },
-  chipText: { fontSize: 15, color: C.ink },
-  chipTextOn: { color: "#ffffff", fontWeight: "600" },
+  chipText: { fontSize: 15, color: C.ink, ...bold("400") },
+  chipTextOn: { color: "#ffffff", ...bold("600") },
   input: {
     minHeight: 50,
     borderWidth: 1,
@@ -268,11 +281,11 @@ export const s = StyleSheet.create({
     color: C.ink,
     backgroundColor: C.card,
   },
-  label: { fontSize: 14, fontWeight: "600", color: "#334155", marginTop: 8 },
+  label: { fontSize: 14, ...bold("600"), color: "#334155", marginTop: 8 },
   error: { color: C.red, fontSize: 14 },
   ok: { color: C.green, fontSize: 14 },
   link: { minHeight: 48, justifyContent: "center" },
-  linkText: { color: C.blue, fontSize: 15, fontWeight: "600" },
+  linkText: { color: C.blue, fontSize: 15, ...bold("600") },
   photoBox: { flex: 1, backgroundColor: "#000", alignItems: "center", justifyContent: "center" },
   photo: { width: "100%", height: "80%" },
   photoGone: { color: "#fff", fontSize: 16, padding: 24, textAlign: "center" },

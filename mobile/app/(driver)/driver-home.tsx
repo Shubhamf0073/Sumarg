@@ -15,9 +15,7 @@ export default function DriverHome() {
   const current = pickTrip(trips);
   return (
     <Page q={q} hasData={!!q.data}>
-      <Card>
-        <SosButton tripId={current?.status === "started" ? current.id : undefined} />
-      </Card>
+      <SosButton tripId={current?.status === "started" ? current.id : undefined} />
       {trips.length === 0 ? <Empty text="crew.noTrips" /> : null}
       {trips.map((tr) => (
         <TripCard key={tr.id} trip={tr} />

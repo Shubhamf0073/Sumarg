@@ -21,6 +21,7 @@ import { SosButton } from "../../src/driver/SosButton";
 import { LIVE_LOCATION_ENABLED } from "../../src/features";
 import { type StringKey, t, tf } from "../../src/i18n";
 import { errorKey, plannedAt } from "../../src/parent/format";
+import { bold } from "../../src/ui/font";
 import { Button, C, Card, Chips, Empty, H, Line, Page, s } from "../../src/ui/kit";
 
 const codeOf = (e: unknown) => (e instanceof ApiError ? e.code : undefined);
@@ -62,9 +63,7 @@ function TripBody({ trip }: { trip: CrewTrip }) {
       {can.start || can.inspect ? <StartCard trip={trip} enabled={can.start} /> : null}
       {can.mark ? <Marking trip={trip} /> : <Stops trip={trip} />}
       {can.end ? <EndCard trip={trip} /> : null}
-      <Card>
-        <SosButton tripId={trip.status === "started" ? trip.id : undefined} />
-      </Card>
+      <SosButton tripId={trip.status === "started" ? trip.id : undefined} />
     </>
   );
 }
@@ -290,7 +289,9 @@ function Stops({ trip, onPick }: { trip: CrewTrip; onPick?: (s: CrewStudent) => 
                 {st.seq}. {st.name}
               </H>
             </View>
-            <Line tone="sub">{plannedAt(trip.planned_start, st.planned_offset_s)}</Line>
+            <Line tone="sub" time>
+              {plannedAt(trip.planned_start, st.planned_offset_s)}
+            </Line>
           </View>
           {(st.students ?? []).map((k) => (
             <StudentRow key={k.id} student={k} onPick={onPick} />
@@ -353,5 +354,5 @@ const st = StyleSheet.create({
     borderTopColor: C.line,
     paddingVertical: 6,
   },
-  badge: { fontSize: 14, fontWeight: "700" },
+  badge: { fontSize: 14, ...bold("700") },
 });

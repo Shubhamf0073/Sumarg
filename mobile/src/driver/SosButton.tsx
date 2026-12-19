@@ -5,7 +5,8 @@ import { ApiError } from "../api/parent";
 import { SOS_ENABLED } from "../features";
 import { t, tf } from "../i18n";
 import { errorKey, istTime } from "../parent/format";
-import { Button, C, s } from "../ui/kit";
+import { bold } from "../ui/font";
+import { Button, C, Card, s } from "../ui/kit";
 import { newKey } from "./logic";
 import { phonePosition } from "./position";
 
@@ -14,8 +15,13 @@ import { phonePosition } from "./position";
  * retry after a network failure raises the same alert, not a second one.
  */
 export function SosButton(props: { tripId?: number }) {
-  // Phase 1 has no SOS (src/features.ts); the hooks below never mount.
-  return SOS_ENABLED ? <SosButtonOn {...props} /> : null;
+  // Phase 1 has no SOS (src/features.ts); the hooks below never mount. The card is drawn here, not by the screen, so
+  // an SOS that is off leaves no empty card behind (M11.4).
+  return SOS_ENABLED ? (
+    <Card>
+      <SosButtonOn {...props} />
+    </Card>
+  ) : null;
 }
 
 function SosButtonOn({ tripId }: { tripId?: number }) {
@@ -88,7 +94,7 @@ const st = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
   },
-  sosText: { color: "#fff", fontSize: 32, fontWeight: "800" },
+  sosText: { color: "#fff", fontSize: 32, ...bold("800") },
   hint: { color: C.sub, fontSize: 14, textAlign: "center" },
   shade: { flex: 1, backgroundColor: "rgba(15,23,42,0.6)", justifyContent: "center", padding: 16 },
   sheet: { gap: 12 },
