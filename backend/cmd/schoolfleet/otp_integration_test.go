@@ -584,6 +584,25 @@ func TestOTPWorker(t *testing.T) {
 	if st, _ := status(b); st != "skipped" || len(sms.to(mB)) != 0 {
 		t.Fatalf("demo: %s", st)
 	}
+	// With the stub sender (local and staging only) a demo school's code is logged, never sent, and it signs in:
+	// that is how viewers of the staging demo sign in as parents.
+	var logged bytes.Buffer
+	stub := worker.OTPSender{DB: e.plat, Keys: e.keys, SMS: worker.StubSMS{Log: slog.New(slog.NewJSONHandler(&logged, nil))},
+		Log: slog.New(slog.DiscardHandler)}
+	e.do(t, otpCall(b.code, mB))
+	if err := stub.Drain(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	var line struct {
+		Msg, Mobile, Code string
+	}
+	if err := json.Unmarshal(logged.Bytes(), &line); err != nil || line.Code == "" || line.Mobile != "******"+mB[6:] {
+		t.Fatalf("demo with stub: log %q (%v)", logged.String(), err)
+	}
+	if st, data := status(b); st != "sent" || data != "{}" || len(sms.to(mB)) != 0 {
+		t.Fatalf("demo with stub: %s %s", st, data)
+	}
+	wantCode(t, "demo code from the stub log", e.do(t, verifyCall(b.code, mB, line.Code, installOne)), http.StatusOK, "")
 
 	// Gateway failures: retried with a delay, then failed after 3 attempts; the error never carries the code.
 	sms.fail = errors.New("msg91: http 500")

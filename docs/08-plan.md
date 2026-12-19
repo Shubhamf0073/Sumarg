@@ -690,7 +690,9 @@ in India is the later option. It holds demo data only: no real children's data, 
   forever (the staging tunnel stalled about half of the requests; the app now gives up after 20 s and shows "Could
   not reach Sumarg"), and the status bar icons were still white (Expo's Android default; now set in app.json, app
   light-only in both phone modes). Crew had no sign-out (driver More was a stub): added, shared with parents and the
-  PIN screen, never waits more than 5 s for the server. Check all of it on the next staging APK
+  PIN screen, never waits more than 5 s for the server. Parents could not sign in on staging at all: the worker
+  skipped every demo-school SMS before the stub that logs the code; now only a real gateway skips a demo school, and
+  the runbook names the worker's log. Check all of it on the next staging APK
 
 **Estimate (replanned 2026-12-18):** software M0–M6 is built. First comes **M11 staging**, so people can see the
 portal and the apps while development continues. The long pole is the Rev R board: the PCB supplier's design and

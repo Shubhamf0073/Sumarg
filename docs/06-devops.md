@@ -98,7 +98,7 @@ Cloudflare's free Universal SSL covers only `*.previasoftwares.com`: `staging.su
 (2026-12-18).
 
 **What is different from production.** `APP_ENV=staging` makes the Go config refuse a real SMS provider and any FCM
-settings: OTP codes and pushes go only to the logs (`make staging-logs SVC=api`), so staging never reaches a real
+settings: OTP codes and pushes go only to the worker's log (`make staging-logs SVC=worker`), so staging never reaches a real
 person. Maps keys are optional (without them, routes save without a path). There are no units and no MQTT over TLS.
 Plain MQTT is published on the Mac's `127.0.0.1:1884` only, for the simulator. The API has no published port. The
 tunnel reaches only the `web` container (portal and `/api`, on `127.0.0.1:8730`). Postgres data lives in the
@@ -169,7 +169,9 @@ before loading, and the Go seed refuses it anyway.
 | Attendant 1–4 (Bus 1–4) | 9800000201–9800000204 | driver app, `DEMO_PIN` |
 | Parents (e.g. Parent A of Student-1) | 9100000001, 9100000003, … (odd numbers) | parent app, OTP |
 
-Parents sign in with an OTP. Staging sends no SMS, so read the code from `make staging-logs SVC=api`. A fixed demo
+Parents sign in with an OTP. Staging sends no SMS: the worker logs the code (`make staging-logs SVC=worker`, line
+`stub sms: login code`, mobile shown by its last 4 digits). The demo school's codes are logged only with this stub
+sender; a real SMS gateway skips a demo school (its mobiles are made up). A fixed demo
 OTP for viewers comes with M9.3. Known gap until M8R: the demo shows boardings as card taps (`rfid`). The Rev R
 unit is tapless. The demo has no boarding photos, `unknown_card` alerts or SOS, as on Rev R. M9.3's importer-based
 demo replaces this seed.

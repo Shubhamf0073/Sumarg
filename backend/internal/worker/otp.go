@@ -139,7 +139,9 @@ func (w OTPSender) settle(ctx context.Context, r platformq.ClaimSMSRow) error {
 	switch {
 	case r.Stale:
 		return skip("expired before sending")
-	case r.IsDemo:
+	case r.IsDemo && !isStub(w.SMS):
+		// A demo school's mobiles are made up; a real gateway must never text them. The stub only logs the code
+		// (it exists in local and staging only), which is how viewers of the staging demo sign in as parents.
 		return skip("demo school: no SMS to real numbers")
 	case !r.AppEnabled:
 		return skip("guardian app disabled")
@@ -189,4 +191,13 @@ func oneRow(n int64, err error) error {
 		return errNotQueued
 	}
 	return err
+}
+
+// isStub reports whether SMS only logs (SMS_PROVIDER=stub, refused by config outside local and staging).
+func isStub(s SMSSender) bool {
+	switch s.(type) {
+	case StubSMS, *StubSMS:
+		return true
+	}
+	return false
 }
