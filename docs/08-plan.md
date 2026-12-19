@@ -681,7 +681,7 @@ in India is the later option. It holds demo data only: no real children's data, 
     navigator, `app/index.tsx` for `/`); second APK (build `fbe5d3ee`) in the demo note. Accepted on a real Android
     phone against staging: crew PIN sign-in, driver Home and My Trip with the demo trip, an incident with a photo sent
     (the Android half of the first-build "multipart incident upload" check). iOS: TestFlight once R2 exists
-- [ ] M11.4 App fixes seen on the first staging APK (2026-12-19, Android): tab bar icons (none set, Android draws
+- [x] M11.4 App fixes seen on the first staging APK (2026-12-19, Android): tab bar icons (none set, Android draws
   placeholder boxes); Android clips bold text (incident type chips "Breakdow", stop times "07:0"); empty white card at
   the top of driver Home and the end of My Trip; status bar clock and signal icons invisible on white headers; the
   camera "permission is off" card shows before the system prompt. Check the parent screens on the same build
@@ -695,7 +695,8 @@ in India is the later option. It holds demo data only: no real children's data, 
   the runbook names the worker's log. Checked on build 430ad054 (light mode): status bar, tab icons, driver screens,
   "Breakdown" and the driver's stop times pass; plain (non-bold) text still clipped ("07:0" on the parent trip
   timeline, the notification time, "Coming" for "Coming soon."), so every screen now uses one Text that names the
-  Android font, and lint refuses react-native's Text. Check all of it on the next staging APK
+  Android font, and lint refuses react-native's Text. Verified by Shubham on build bd8e6f14 (2026-12-20, Android,
+  light and dark mode): text, status bar, tab icons, camera prompt, sign-out, request timeout, driver and parent screens
 
 **Estimate (replanned 2026-12-18):** software M0–M6 is built. First comes **M11 staging**, so people can see the
 portal and the apps while development continues. The long pole is the Rev R board: the PCB supplier's design and
