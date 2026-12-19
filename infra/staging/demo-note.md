@@ -1,6 +1,6 @@
 # Sumarg demo — portal and apps
 
-<!-- Shubham: fill in the APK link, then copy everything below the line into the message you share. Send the
+<!-- Shubham: after each new `eas build --profile staging --platform android`, replace the APK link; then copy everything below the line into the message you share. Send the
      password and PIN in a separate message to the same people only (`grep ^DEMO_` on `infra/staging/.env` on the Mac; never paste that output into git or a group chat).
      Never write them into this file: it is in git. -->
 
@@ -20,7 +20,7 @@ name is a label such as "Student-7" or "Parent A of Student-7". Nothing here rea
 | Transport Manager, Bopal campus | 9800000003 | the demo password |
 | Transport Manager, Satellite campus | 9800000004 | the demo password |
 
-**Phone app (Android):** <APK LINK — from `eas build --profile staging --platform android`>
+**Phone app (Android):** https://expo.dev/accounts/previasoftwares-in/projects/sumarg/builds/9e5efde0-5248-446d-bcaf-5f09779aca4f
 Open the link on the phone, download it and allow the install. The demo app is called "Sumarg Staging" and installs
 next to the real app, if you have that too. The iPhone app comes through TestFlight later. Until then, ask for a screen
 recording.

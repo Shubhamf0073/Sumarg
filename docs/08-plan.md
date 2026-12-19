@@ -667,6 +667,10 @@ in India is the later option. It holds demo data only: no real children's data, 
     Check on the first builds: the APK calls the staging host (profile `env` vs. a future preview-environment
     variable of the same name); an iOS staging build starts without `GoogleService-Info.plist`. Known gap until
     M9.3: viewers can't sign in as a parent without Shubham reading the OTP from the logs
+  - 2026-12-19: EAS project under the organization `previasoftwares-in` (`previasoftwares` was taken); first
+    staging APK built on EAS (build `9e5efde0`), link in the demo note. Fixed the JS bundle: expo-router's
+    `react-native-screens` / `react-native-safe-area-context` pinned to SDK 54's versions. Still Shubham's: install
+    on one Android phone and sign in against staging
 
 **Estimate (replanned 2026-12-18):** software M0–M6 is built. First comes **M11 staging**, so people can see the
 portal and the apps while development continues. The long pole is the Rev R board: the PCB supplier's design and
