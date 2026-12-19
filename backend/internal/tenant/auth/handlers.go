@@ -399,20 +399,31 @@ func me(ctx context.Context, _ *struct{}) (*meOut, error) {
 		return nil, ErrUnauthenticated
 	}
 	b := meFrom(p)
-	sw := features.From(ctx)
-	if sw.LiveLocation || sw.BoardingPhotos { // both off (Phase 1): no query
-		tx, ok := db.TxFrom(ctx)
-		if !ok {
-			return nil, errors.New("auth: me outside the request transaction")
-		}
-		st, err := tenantq.New(tx).SchoolFeatureSettings(ctx)
-		if err != nil {
-			return nil, fmt.Errorf("auth: me: %w", err)
-		}
-		sw = sw.School(st.LiveLocation, st.PhotoOnTap)
+	sw, err := SchoolFeatures(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("auth: me: %w", err)
 	}
 	b.Features = FeaturesFrom(sw)
 	return &meOut{Body: b}, nil
+}
+
+// SchoolFeatures is the request's school's product switches: the server config (features.From) combined with the
+// school's own settings, read in the request transaction. GET /api/me reports them; the parent live and photo
+// endpoints enforce them (M8R.11a). Both server halves off (Phase 1): no query.
+func SchoolFeatures(ctx context.Context) (features.Switches, error) {
+	sw := features.From(ctx)
+	if !sw.LiveLocation && !sw.BoardingPhotos {
+		return sw, nil
+	}
+	tx, ok := db.TxFrom(ctx)
+	if !ok {
+		return features.Switches{}, errors.New("auth: features outside the request transaction")
+	}
+	st, err := tenantq.New(tx).SchoolFeatureSettings(ctx)
+	if err != nil {
+		return features.Switches{}, fmt.Errorf("school features: %w", err)
+	}
+	return sw.School(st.LiveLocation, st.PhotoOnTap), nil
 }
 
 // SessionOnly authenticates without opening the request transaction (logout).

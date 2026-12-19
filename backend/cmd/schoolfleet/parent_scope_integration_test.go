@@ -88,7 +88,13 @@ func TestParentScope(t *testing.T) {
 		if b, err = seedFamily(ctx, tx, "B (same school)", t1, campus1, bus1, 2); err != nil {
 			return err
 		}
-		c, err = seedFamily(ctx, tx, "C (other school)", t2, campus2, bus2, 1)
+		if c, err = seedFamily(ctx, tx, "C (other school)", t2, campus2, bus2, 1); err != nil {
+			return err
+		}
+		// live location and photos on for both schools, so the walk reaches the scope checks behind the switches
+		// (the switches themselves: TestParentFeatureSwitches)
+		_, err = tx.Exec(ctx, `INSERT INTO tenant_settings (tenant_id, live_location, photo_on_tap)
+			VALUES ($1, true, true), ($2, true, true)`, t1, t2)
 		return err
 	})
 	if err != nil {
@@ -105,7 +111,8 @@ func TestParentScope(t *testing.T) {
 	t.Cleanup(app.Close)
 	keys := testOTPKeys(t)
 	r := chi.NewRouter()
-	mountAPI(r, auth.Deps{DB: db.Bind(app), OTP: keys}, adminauth.Deps{}, routes.Deps{}, nil, "", features.Switches{})
+	mountAPI(r, auth.Deps{DB: db.Bind(app), OTP: keys}, adminauth.Deps{}, routes.Deps{}, nil, "",
+		features.Switches{LiveLocation: true, BoardingPhotos: true})
 	inPlat := func(ctx context.Context, fn func(pgx.Tx) error) error { return platformdb.InPlatform(ctx, plat, fn) }
 	headers := map[int64]http.Header{}
 	for _, p := range []isolation.Principal{a, b, c} {
@@ -150,6 +157,126 @@ func TestParentScope(t *testing.T) {
 	}
 	if problems := w.Check(ctx); len(problems) > 0 {
 		t.Fatalf("parent scope:\n%s", strings.Join(problems, "\n"))
+	}
+}
+
+// TestParentFeatureSwitches: the parent live and photo endpoints follow the product switches (M8R.11a) — a feature
+// is readable only when the server config and the school's own setting are both on; otherwise the caller's own ids
+// answer the same 404 as another family's. School A has both settings on, school C has none (off).
+func TestParentFeatureSwitches(t *testing.T) {
+	appURL, platURL := os.Getenv("TEST_APP_URL"), os.Getenv("TEST_PLATFORM_URL")
+	if appURL == "" || platURL == "" {
+		t.Skip("TEST_APP_URL / TEST_PLATFORM_URL not set")
+	}
+	ctx := t.Context()
+	plat, err := platformdb.Open(ctx, config.Secret(platURL), db.Options{Name: "test-parent-switches", MaxConns: 2})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(plat.Close)
+	var a, c, d isolation.Principal
+	err = platformdb.InPlatform(ctx, plat, func(tx pgx.Tx) error {
+		suffix := strings.ToLower(rand.Text()[:10])
+		t3, campus3, bus3, err := seedSchool(ctx, tx, "sw-d-"+suffix)
+		if err != nil {
+			return err
+		}
+		if d, err = seedFamily(ctx, tx, "D", t3, campus3, bus3, 1); err != nil {
+			return err
+		}
+		// school D: live location on, photos off — each setting is read on its own
+		if _, err = tx.Exec(ctx, `INSERT INTO tenant_settings (tenant_id, live_location, photo_on_tap)
+			VALUES ($1, true, false)`, t3); err != nil {
+			return err
+		}
+		t1, campus1, bus1, err := seedSchool(ctx, tx, "sw-a-"+suffix)
+		if err != nil {
+			return err
+		}
+		t2, campus2, bus2, err := seedSchool(ctx, tx, "sw-c-"+suffix)
+		if err != nil {
+			return err
+		}
+		if a, err = seedFamily(ctx, tx, "A", t1, campus1, bus1, 1); err != nil {
+			return err
+		}
+		if c, err = seedFamily(ctx, tx, "C", t2, campus2, bus2, 1); err != nil {
+			return err
+		}
+		_, err = tx.Exec(ctx, `INSERT INTO tenant_settings (tenant_id, live_location, photo_on_tap) VALUES ($1, true, true)`, t1)
+		return err
+	})
+	if err != nil {
+		t.Fatalf("seed: %v", err)
+	}
+	app, err := db.OpenApp(ctx, config.Secret(appURL), db.Options{Name: "test-parent-switches-app", MaxConns: 4})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(app.Close)
+	keys := testOTPKeys(t)
+	router := func(sw features.Switches) http.Handler {
+		r := chi.NewRouter()
+		mountAPI(r, auth.Deps{DB: db.Bind(app), OTP: keys}, adminauth.Deps{}, routes.Deps{}, nil, "", sw)
+		return r
+	}
+	inPlat := func(ctx context.Context, fn func(pgx.Tx) error) error { return platformdb.InPlatform(ctx, plat, fn) }
+	headers := map[int64]http.Header{}
+	for _, p := range []isolation.Principal{a, c, d} {
+		install := "switches-" + strings.ToLower(rand.Text())
+		tok, err := otpSignIn(ctx, router(features.Switches{}), keys, inPlat, p.Tenant, p.Guardian, install)
+		if err != nil {
+			t.Fatalf("sign-in for %s: %v", p.Name, err)
+		}
+		headers[p.Guardian] = http.Header{"Authorization": {"Bearer " + tok}, auth.InstallHeader: {install}}
+	}
+	live := func(p isolation.Principal) string { return fmt.Sprintf("/api/parent/live/%d", p.IDs[isolation.Route]) }
+	photo := func(p isolation.Principal) string {
+		return fmt.Sprintf("/api/parent/boardings/%d/photo", p.IDs[isolation.Boarding])
+	}
+	both := features.Switches{LiveLocation: true, BoardingPhotos: true}
+	for _, tc := range []struct {
+		name string
+		sw   features.Switches
+		who  isolation.Principal
+		path string
+		want int
+	}{
+		{"config off: A's live", features.Switches{}, a, live(a), http.StatusNotFound},
+		{"config off: A's photo", features.Switches{}, a, photo(a), http.StatusNotFound},
+		{"config on: A's live", both, a, live(a), http.StatusOK},
+		{"config on: A's photo", both, a, photo(a), http.StatusOK},
+		{"config on, school C off: C's live", both, c, live(c), http.StatusNotFound},
+		{"config on, school C off: C's photo", both, c, photo(c), http.StatusNotFound},
+		{"only live on: A's live", features.Switches{LiveLocation: true}, a, live(a), http.StatusOK},
+		{"only live on: A's photo", features.Switches{LiveLocation: true}, a, photo(a), http.StatusNotFound},
+		{"only photos on: A's live", features.Switches{BoardingPhotos: true}, a, live(a), http.StatusNotFound},
+		{"only photos on: A's photo", features.Switches{BoardingPhotos: true}, a, photo(a), http.StatusOK},
+		{"SOS on alone: A's live", features.Switches{SOS: true}, a, live(a), http.StatusNotFound},
+		{"config on, school D live only: D's live", both, d, live(d), http.StatusOK},
+		{"config on, school D live only: D's photo", both, d, photo(d), http.StatusNotFound},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			req := httptest.NewRequestWithContext(ctx, http.MethodGet, tc.path, nil)
+			req.Header = headers[tc.who.Guardian].Clone()
+			rec := httptest.NewRecorder()
+			router(tc.sw).ServeHTTP(rec, req)
+			if rec.Code != tc.want {
+				t.Fatalf("GET %s = %d %s, want %d", tc.path, rec.Code, rec.Body.String(), tc.want)
+			}
+			if tc.want == http.StatusNotFound && !strings.Contains(rec.Body.String(), `"not_found"`) {
+				t.Fatalf("GET %s: want the not_found body of a foreign id, got %s", tc.path, rec.Body.String())
+			}
+		})
+	}
+	// signed out: 401 comes before the switch's 404
+	for _, path := range []string{live(a), photo(a)} {
+		req := httptest.NewRequestWithContext(ctx, http.MethodGet, path, nil)
+		rec := httptest.NewRecorder()
+		router(features.Switches{}).ServeHTTP(rec, req)
+		if rec.Code != http.StatusUnauthorized {
+			t.Fatalf("signed out GET %s = %d %s, want 401", path, rec.Code, rec.Body.String())
+		}
 	}
 }
 

@@ -128,11 +128,20 @@ func GetBoard(ctx context.Context) (*Board, error) {
 }
 
 // ForParent is the tracking screen for a route carrying one of the guardian's children (else 404), only while the
-// route's trip runs (else 409 no_trip; docs/07 S2).
+// route's trip runs (else 409 no_trip; docs/07 S2). While live location is off for the school (config
+// LIVE_LOCATION_ENABLED and tenant_settings.live_location, M8R.11a) every route is a 404, so an old app build or a
+// direct call can't read positions the apps hide.
 func ForParent(ctx context.Context, routeID int64) (*ParentLive, error) {
 	p, q, m, err := start(ctx, perms.Children)
 	if err != nil {
 		return nil, err
+	}
+	sw, err := auth.SchoolFeatures(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if !sw.LiveLocation {
+		return nil, errRouteNotFound
 	}
 	r, err := q.ParentLiveRoute(ctx, routeID, p.GuardianID)
 	if errors.Is(err, pgx.ErrNoRows) {

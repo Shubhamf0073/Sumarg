@@ -100,6 +100,7 @@ func lat(t *testing.T, m map[string]any) any {
 // scoped per school, campus, guardian and crew member (docs/04, invariant 3, docs/07 S2).
 func TestLiveEndpoints(t *testing.T) {
 	e, a, b := newAuthEnv(t)
+	e.schoolFeaturesOn(t, a, b)
 	la, lb := e.liveSchool(t, a), e.liveSchool(t, b)
 
 	// School B's vehicle ids are its own; the map is keyed by school, so put B's bus at another place.

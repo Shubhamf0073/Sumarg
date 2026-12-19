@@ -476,6 +476,16 @@ func TestLoginDailyCaps(t *testing.T) {
 	wantCode(t, "next day", e.do(t, c), http.StatusOK, "")
 }
 
+// schoolFeaturesOn turns on the schools' halves of live location and boarding photos (tenant_settings), for tests
+// of the parent live and photo endpoints, which answer 404 while a half is off (M8R.11a).
+func (e *authEnv) schoolFeaturesOn(t *testing.T, schools ...school) {
+	t.Helper()
+	for _, s := range schools {
+		e.exec(t, `INSERT INTO tenant_settings (tenant_id, live_location, photo_on_tap) VALUES ($1, true, true)
+			ON CONFLICT (tenant_id) DO UPDATE SET live_location = true, photo_on_tap = true`, s.id)
+	}
+}
+
 // closeDailyCap puts a user at the daily cap, as if 50 failures from many addresses had just happened.
 func (e *authEnv) closeDailyCap(t *testing.T, userID int64) {
 	t.Helper()

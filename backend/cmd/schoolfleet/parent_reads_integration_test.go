@@ -84,6 +84,7 @@ func (e *authEnv) parentReadsSchool(t *testing.T, s school) parentReadsSchool {
 
 func TestParentReads(t *testing.T) {
 	e, a, b := newAuthEnv(t)
+	e.schoolFeaturesOn(t, a, b)
 	pa, pb := e.parentReadsSchool(t, a), e.parentReadsSchool(t, b)
 
 	install := "install-reads-" + strings.ToLower(randomMobile(t))

@@ -22,6 +22,7 @@ import (
 // each stop's offset from the last trips — every school on its own data.
 func TestTripStopsAndETA(t *testing.T) {
 	e, a, b := newAuthEnv(t)
+	e.schoolFeaturesOn(t, a, b)
 	ctx := t.Context()
 	la, lb := e.liveSchool(t, a), e.liveSchool(t, b)
 

@@ -263,11 +263,20 @@ func tripChildren(rows []tenantq.ParentTripChildrenRow) []ParentTripChild {
 	return out
 }
 
-// PhotoPath is the storage key and type of my child's boarding photo while it is kept (else 404).
+// PhotoPath is the storage key and type of my child's boarding photo while it is kept (else 404). While boarding
+// photos are off for the school (config BOARDING_PHOTOS_ENABLED and tenant_settings.photo_on_tap, M8R.11a) every
+// photo is a 404, so an old app build or a direct call can't fetch what the apps hide.
 func PhotoPath(ctx context.Context, boardingID int64) (key, contentType string, err error) {
 	p, q, err := start(ctx)
 	if err != nil {
 		return "", "", err
+	}
+	sw, err := auth.SchoolFeatures(ctx)
+	if err != nil {
+		return "", "", err
+	}
+	if !sw.BoardingPhotos {
+		return "", "", errPhotoNotFound
 	}
 	r, err := q.ParentBoardingPhoto(ctx, boardingID, p.GuardianID)
 	if errors.Is(err, pgx.ErrNoRows) {
