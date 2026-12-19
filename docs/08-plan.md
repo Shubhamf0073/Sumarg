@@ -657,7 +657,7 @@ in India is the later option. It holds demo data only: no real children's data, 
     Shared demo password and PIN in the staging env file. Postgres on 127.0.0.1:5433. Fixed `make` overriding
     staging's compose ports. Guards also refuse trial and past-due schools. Reviewed. Accepted on staging: the seed
     loaded and a re-run is a no-op; the R-02 trip passed. Known gap until M8R: boardings read as card taps
-- [ ] M11.3 Apps for viewers: an EAS `staging` profile (API = staging; Firebase optional, so push may be off), an internal-distribution Android APK link; iOS through TestFlight once the Apple account exists (docs/15), screen recordings until then; the portal link and demo logins in one shareable note; the same feature switches as production, simulated data allowed (docs/09 V38) **[human]** (Expo and Apple accounts) **[review]**
+- [x] M11.3 Apps for viewers: an EAS `staging` profile (API = staging; Firebase optional, so push may be off), an internal-distribution Android APK link; iOS through TestFlight once the Apple account exists (docs/15), screen recordings until then; the portal link and demo logins in one shareable note; the same feature switches as production, simulated data allowed (docs/09 V38) **[human]** (Expo and Apple accounts) **[review]**
   - 2026-12-19: `staging` EAS profile (internal APK, staging API, EAS *preview* environment); `APP_VARIANT=staging`
     in `app.config.ts` builds "Sumarg Staging" as `com.previasoftwares.sumarg.staging` without Firebase (push off);
     feature switches are production's; config tests; shareable `infra/staging/demo-note.md` (no password or PIN);
@@ -671,6 +671,14 @@ in India is the later option. It holds demo data only: no real children's data, 
     staging APK built on EAS (build `9e5efde0`), link in the demo note. Fixed the JS bundle: expo-router's
     `react-native-screens` / `react-native-safe-area-context` pinned to SDK 54's versions. Still Shubham's: install
     on one Android phone and sign in against staging
+  - 2026-12-19: fixed the app start (built apps opened on "Unmatched Route": the root layout now always renders the
+    navigator, `app/index.tsx` for `/`); second APK (build `fbe5d3ee`) in the demo note. Accepted on a real Android
+    phone against staging: crew PIN sign-in, driver Home and My Trip with the demo trip, an incident with a photo sent
+    (the Android half of the first-build "multipart incident upload" check). iOS: TestFlight once R2 exists
+- [ ] M11.4 App fixes seen on the first staging APK (2026-12-19, Android): tab bar icons (none set, Android draws
+  placeholder boxes); Android clips bold text (incident type chips "Breakdow", stop times "07:0"); empty white card at
+  the top of driver Home and the end of My Trip; status bar clock and signal icons invisible on white headers; the
+  camera "permission is off" card shows before the system prompt. Check the parent screens on the same build
 
 **Estimate (replanned 2026-12-18):** software M0–M6 is built. First comes **M11 staging**, so people can see the
 portal and the apps while development continues. The long pole is the Rev R board: the PCB supplier's design and
