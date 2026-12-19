@@ -20,10 +20,13 @@ name is a label such as "Student-7" or "Parent A of Student-7". Nothing here rea
 | Transport Manager, Bopal campus | 9800000003 | the demo password |
 | Transport Manager, Satellite campus | 9800000004 | the demo password |
 
-**Phone app (Android):** https://expo.dev/accounts/previasoftwares-in/projects/sumarg/builds/9e5efde0-5248-446d-bcaf-5f09779aca4f
+**Phone app (Android):** https://expo.dev/accounts/previasoftwares-in/projects/sumarg/builds/fbe5d3ee-50a2-4e21-a60e-ffce26ebd5cf
 Open the link on the phone, download it and allow the install. The demo app is called "Sumarg Staging" and installs
 next to the real app, if you have that too. The iPhone app comes through TestFlight later. Until then, ask for a screen
 recording.
+
+In the app, enter school code `demo`. Drivers and attendants tap **"Driver or attendant? Sign in with your PIN"**
+at the bottom of the first screen. The first screen itself is the parent sign-in, which uses a one-time code.
 
 | Sign in as | Mobile number | With |
 |---|---|---|
