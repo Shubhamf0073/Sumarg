@@ -55,6 +55,8 @@ npm expo-location
 npm expo-camera
 npm react-native
 npm react-native-maps
+npm react-native-screens  # expo-router native screens, pinned to Expo SDK 54 version (M11.3 build fix), verified by Shubham, 2026-12-19
+npm react-native-safe-area-context  # expo-router safe areas, pinned to Expo SDK 54 version (M11.3 build fix), verified by Shubham, 2026-12-19
 npm jest
 npm jest-expo
 npm eas-cli
