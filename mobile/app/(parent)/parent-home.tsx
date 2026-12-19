@@ -3,7 +3,7 @@ import { View } from "react-native";
 import { type TodayTrip, useHome, useMarkRead, useSetLanguage } from "../../src/api/parent";
 import { LIVE_LOCATION_ENABLED } from "../../src/features";
 import { LANG_NAMES, t, tf } from "../../src/i18n";
-import { istDate, istTime, tripStateKey } from "../../src/parent/format";
+import { istDate, istTime, plannedAt, tripStateKey } from "../../src/parent/format";
 import { useLangSuggestion } from "../../src/parent/langPrompt";
 import { Button, Card, Empty, H, Line, Page, Section, s } from "../../src/ui/kit";
 import { Text } from "../../src/ui/text";
@@ -27,8 +27,11 @@ function TripRow({ trip }: { trip: TodayTrip }) {
     <View style={{ gap: 4, paddingTop: 8, borderTopWidth: 1, borderTopColor: "#e2e8f0" }}>
       <Text style={{ fontSize: 13, color: "#475569" }}>
         {t(trip.direction === "to_school" ? "dir.to_school" : "dir.from_school")} ·{" "}
-        {trip.route.code} · {trip.planned_start}
-        {trip.stop ? ` · ${trip.stop.name}` : ""}
+        {trip.route.code} ·{" "}
+        {/* The child's stop and its time, as on the child card; no stop set → the route's start. */}
+        {trip.stop
+          ? `${trip.stop.name} · ${plannedAt(trip.planned_start, trip.stop.planned_offset_s)}`
+          : trip.planned_start}
       </Text>
       <Line tone={key in TONE ? TONE[key as keyof typeof TONE] : undefined}>{t(key)}</Line>
       {times.length ? <Line>{times.join(" · ")}</Line> : null}

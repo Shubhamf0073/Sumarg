@@ -67,8 +67,9 @@ type ParentRouteRef struct {
 
 // ParentStopRef names a stop.
 type ParentStopRef struct {
-	ID   int64  `json:"id"`
-	Name string `json:"name"`
+	ID             int64  `json:"id"`
+	Name           string `json:"name"`
+	PlannedOffsetS int32  `json:"planned_offset_s" doc:"seconds after the route's planned start: the child's stop time"`
 }
 
 // ParentTodayTrip is one direction of a child's day.

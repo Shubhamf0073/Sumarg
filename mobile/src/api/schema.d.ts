@@ -3039,6 +3039,11 @@ export interface components {
             /** Format: int64 */
             id: number;
             name: string;
+            /**
+             * Format: int32
+             * @description seconds after the route's planned start: the child's stop time
+             */
+            planned_offset_s: number;
         };
         ParentTodayTrip: {
             /** @description marked absent today for this direction */

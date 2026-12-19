@@ -120,7 +120,7 @@ func homeChildren(legs []tenantq.ParentHomeLegsRow) []ParentHomeChild {
 			StartedAt: l.StartedAt, EndedAt: l.EndedAt, BoardedAt: l.BoardedAt, AlightedAt: l.AlightedAt,
 			Absent: l.Absent}
 		if l.StopID != nil {
-			t.Stop = &ParentStopRef{ID: *l.StopID, Name: deref(l.StopName)}
+			t.Stop = &ParentStopRef{ID: *l.StopID, Name: deref(l.StopName), PlannedOffsetS: deref(l.StopOffsetS)}
 		}
 		if l.TripStatus != nil {
 			t.Status = *l.TripStatus
@@ -317,9 +317,10 @@ func clockString(t pgtype.Time) string {
 	return fmt.Sprintf("%02d:%02d", m/60, m%60)
 }
 
-func deref(s *string) string {
-	if s == nil {
-		return ""
+func deref[T any](p *T) T {
+	var zero T
+	if p == nil {
+		return zero
 	}
-	return *s
+	return *p
 }

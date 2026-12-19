@@ -167,7 +167,7 @@ before loading, and the Go seed refuses it anyway.
 | Transport Manager 2 (Satellite campus) | 9800000004 | portal, `DEMO_PASSWORD` |
 | Driver 1–4 (Bus 1–4) | 9800000101–9800000104 | driver app, `DEMO_PIN` |
 | Attendant 1–4 (Bus 1–4) | 9800000201–9800000204 | driver app, `DEMO_PIN` |
-| Parents (e.g. Parent A of Student-1) | 9100000001, 9100000003, … (odd numbers) | parent app, OTP |
+| Parents (e.g. Parent A of Student-1) | 9100000001, 9100000002, 9100000005, 9100000006, 9100000007, … (Parent A = 2n+1, Parent B = 2n+2 for every other family; siblings share their parents, so e.g. 9100000003 does not exist) | parent app, OTP |
 
 Parents sign in with an OTP. Staging sends no SMS: the worker logs the code (`make staging-logs SVC=worker`, line
 `stub sms: login code`, mobile shown by its last 4 digits). The demo school's codes are logged only with this stub

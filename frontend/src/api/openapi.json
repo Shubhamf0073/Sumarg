@@ -4307,11 +4307,17 @@
           },
           "name": {
             "type": "string"
+          },
+          "planned_offset_s": {
+            "description": "seconds after the route's planned start: the child's stop time",
+            "format": "int32",
+            "type": "integer"
           }
         },
         "required": [
           "id",
-          "name"
+          "name",
+          "planned_offset_s"
         ],
         "type": "object"
       },

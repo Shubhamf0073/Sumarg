@@ -28,7 +28,7 @@ func TestRouteStart(t *testing.T) {
 func TestHomeChildren(t *testing.T) {
 	rows := []tenantq.ParentHomeLegsRow{
 		{ID: 1, Name: "Asha", Direction: ptr("to_school"), RouteID: ptr(int64(10)), TripID: ptr(int64(100)),
-			TripStatus: ptr("started"), StopID: ptr(int64(5)), StopName: ptr("Gate")},
+			TripStatus: ptr("started"), StopID: ptr(int64(5)), StopName: ptr("Gate"), StopOffsetS: ptr(int32(1440))},
 		{ID: 1, Name: "Asha", Direction: ptr("from_school"), RouteID: ptr(int64(11)), Absent: true},
 		{ID: 2, Name: "Ravi"}, // no route
 	}
@@ -37,7 +37,7 @@ func TestHomeChildren(t *testing.T) {
 		t.Fatalf("homeChildren = %+v", got)
 	}
 	to, from := got[0].Trips[0], got[0].Trips[1]
-	if to.Status != "started" || to.Stop == nil || to.Stop.ID != 5 || from.Status != "none" || !from.Absent ||
+	if to.Status != "started" || to.Stop == nil || to.Stop.ID != 5 || to.Stop.PlannedOffsetS != 1440 || from.Status != "none" || !from.Absent ||
 		from.Stop != nil || from.TripID != nil {
 		t.Fatalf("legs = %+v / %+v", to, from)
 	}

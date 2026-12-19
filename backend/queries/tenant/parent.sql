@@ -27,7 +27,7 @@ WITH kids AS (
 )
 SELECT k.id, k.name, k.class_name, k.section,
        l.direction, r.id AS route_id, r.code AS route_code, r.name AS route_name, r.planned_start,
-       s.id AS stop_id, s.name AS stop_name,
+       s.id AS stop_id, s.name AS stop_name, s.planned_offset_s AS stop_offset_s,
        t.id AS trip_id, t.status AS trip_status, t.started_at, t.ended_at,
        bd.at AS boarded_at, al.at AS alighted_at,
        EXISTS (SELECT 1 FROM absences a
