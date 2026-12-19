@@ -51,7 +51,7 @@ Every account below checks the **legal name exactly as on the PAN/GST/incorporat
   staff; the app is not directed at children), a service-account key for EAS Submit (secret → EAS).
 
 ## 3. Expo / EAS (R4)
-Organization `previasoftwares` on expo.dev; project linked to `mobile/app.json`. Build credentials are managed by
+Organization `previasoftwares-in` on expo.dev (`previasoftwares` was taken); project linked to `mobile/app.json`. Build credentials are managed by
 EAS (iOS certificates/profiles, Android upload key). `google-services.json` and `GoogleService-Info.plist` are
 uploaded as **EAS file secrets**, not committed (`.claude/settings.json` denies reading them). `mobile/app.config.ts`
 reads them from the EAS environment variables `GOOGLE_SERVICES_JSON`, `GOOGLE_SERVICE_INFO_PLIST`,

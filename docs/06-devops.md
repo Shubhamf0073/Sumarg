@@ -179,7 +179,7 @@ also leaves Firebase out, so push is off. Staging sends no pushes anyway, and th
 only the production id. The profile reads the EAS **preview** environment, never *production*, so no production
 secret goes into a demo build. Without Maps keys there, the map stays blank, and the live map is hidden anyway. The
 feature switches are the production ones (`mobile/src/features.ts`, docs/09 V38). Once (Shubham): `cd mobile &&
-eas login && eas init` links the project to the `previasoftwares` organization (commit the `extra.eas.projectId` it
+eas login && eas init` links the project to the `previasoftwares-in` organization (commit the `extra.eas.projectId` it
 writes into `app.json`). Each time: `eas build --profile staging --platform android`. EAS prints a page link at the
 end; anyone with the link can install the APK. iOS: an internal build needs the Apple Developer account (docs/15
 R2) and each iPhone registered (`eas device:create`), so use TestFlight once R2 exists and screen recordings until

@@ -96,7 +96,7 @@ has a field for that split, so the answers describe the app's behaviour.
 
 ### One-time setup (human, after docs/15 R2–R5)
 1. `npm i -g eas-cli` on the release machine (a global CLI tool, not a project dependency), `eas login` with the
-   `previasoftwares` organization account. In `mobile/`, `eas init` links the project (writes
+   `previasoftwares-in` organization account. In `mobile/`, `eas init` links the project (writes
    `extra.eas.projectId` into `app.json`; commit that).
 2. EAS environment variables, environment **production**, visibility as given (docs/15 §3):
 

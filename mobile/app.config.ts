@@ -12,7 +12,7 @@ function pluginName(p: NonNullable<ExpoConfig["plugins"]>[number]): string {
 
 /**
  * Build-time values that must not live in git (docs/15 §3, docs/06 §5). On EAS they are environment variables of
- * the `previasoftwares/sumarg` project:
+ * the `previasoftwares-in/sumarg` project:
  *   GOOGLE_SERVICES_JSON       file variable → path of google-services.json (Firebase, Android)
  *   GOOGLE_SERVICE_INFO_PLIST  file variable → path of GoogleService-Info.plist (Firebase, iOS)
  *   ANDROID_MAPS_API_KEY       secret → Maps SDK for Android key (package + SHA-1 restricted)
