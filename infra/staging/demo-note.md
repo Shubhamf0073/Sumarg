@@ -20,7 +20,7 @@ name is a label such as "Student-7" or "Parent A of Student-7". Nothing here rea
 | Transport Manager, Bopal campus | 9800000003 | the demo password |
 | Transport Manager, Satellite campus | 9800000004 | the demo password |
 
-**Phone app (Android):** https://expo.dev/accounts/previasoftwares-in/projects/sumarg/builds/bd8e6f14-88f3-439e-a7eb-b1d93ec6330b
+**Phone app (Android):** https://expo.dev/accounts/previasoftwares-in/projects/sumarg/builds/c1f1a26e-5ba0-4ba6-b916-586168ae1b1c
 Open the link on the phone, download it and allow the install. The demo app is called "Sumarg Staging" and installs
 next to the real app, if you have that too. The iPhone app comes through TestFlight later. Until then, ask for a screen
 recording.
