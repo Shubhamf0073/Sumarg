@@ -1,5 +1,5 @@
 import { describe, expect, it } from "@jest/globals";
-import { homeGroup, LANDING, type Session } from "./principal";
+import { homeGroup, LANDING, redirectTarget, type Session } from "./principal";
 
 const parent: Session = { token: "t1.x", principal: "parent" };
 const driver: Session = { token: "t1.y", principal: "driver" };
@@ -23,5 +23,33 @@ describe("homeGroup", () => {
     for (const g of ["(auth)", "(parent)", "(driver)", "(pin)"] as const) {
       expect(LANDING[g]).toContain(g);
     }
+  });
+});
+
+describe("redirectTarget", () => {
+  it("waits for the session and the navigator", () => {
+    expect(redirectTarget(false, true, null, undefined)).toBeNull();
+    expect(redirectTarget(true, false, null, undefined)).toBeNull();
+  });
+
+  it("sends the start address to the user's landing screen", () => {
+    expect(redirectTarget(true, true, null, undefined)).toBe("/(auth)/login");
+    expect(redirectTarget(true, true, parent, undefined)).toBe("/(parent)/parent-home");
+    expect(redirectTarget(true, true, driver, undefined)).toBe("/(driver)/driver-home");
+    expect(redirectTarget(true, true, { ...driver, mustChangePin: true }, undefined)).toBe(
+      "/(pin)/change-pin",
+    );
+  });
+
+  it("moves a user out of another group or the not-found screen", () => {
+    expect(redirectTarget(true, true, null, "(parent)")).toBe("/(auth)/login");
+    expect(redirectTarget(true, true, parent, "(driver)")).toBe("/(parent)/parent-home");
+    expect(redirectTarget(true, true, driver, "+not-found")).toBe("/(driver)/driver-home");
+  });
+
+  it("stays when the user is already in their group", () => {
+    expect(redirectTarget(true, true, null, "(auth)")).toBeNull();
+    expect(redirectTarget(true, true, parent, "(parent)")).toBeNull();
+    expect(redirectTarget(true, true, { ...driver, mustChangePin: true }, "(pin)")).toBeNull();
   });
 });

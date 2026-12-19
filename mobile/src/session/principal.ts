@@ -24,3 +24,19 @@ export function homeGroup(session: Session | null): Group {
   if (session.principal === "parent") return "(parent)";
   return session.mustChangePin ? "(pin)" : "(driver)";
 }
+
+/**
+ * Where the root layout sends the user, or null to stay. Nothing moves until the session is loaded and the root
+ * navigator is mounted (expo-router refuses navigation before that). Any screen outside the user's group — the start
+ * address `/`, a stale deep link, another group — goes to that group's landing screen.
+ */
+export function redirectTarget(
+  ready: boolean,
+  navigatorReady: boolean,
+  session: Session | null,
+  group: string | undefined,
+): (typeof LANDING)[Group] | null {
+  if (!ready || !navigatorReady) return null;
+  const wanted = homeGroup(session);
+  return group === wanted ? null : LANDING[wanted];
+}

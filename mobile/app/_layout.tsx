@@ -1,11 +1,11 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import * as Notifications from "expo-notifications";
-import { Redirect, router, Slot, useSegments } from "expo-router";
+import { router, Slot, useRootNavigationState, useSegments } from "expo-router";
 import { useEffect, useRef } from "react";
 import { initLang, useLang } from "../src/i18n";
 import { createChannels, initPushHandler } from "../src/push/setup";
 import { tapTarget } from "../src/push/target";
-import { homeGroup, LANDING } from "../src/session/principal";
+import { homeGroup, redirectTarget } from "../src/session/principal";
 import { loadSession, useSession } from "../src/session/store";
 
 const queryClient = new QueryClient({
@@ -15,7 +15,7 @@ const queryClient = new QueryClient({
 initLang();
 initPushHandler();
 
-/** The session's principal decides which group a signed-in user may be in. */
+/** The session's principal decides which group a signed-in user may be in (`redirectTarget`). */
 function Gate() {
   const { ready, session } = useSession();
   const group = useSegments()[0];
@@ -41,11 +41,15 @@ function Gate() {
     void createChannels();
   }, [lang]);
 
-  if (!ready) return null;
+  // The navigator must be on screen from the first render: expo-router cannot navigate before it mounts, and a
+  // root layout that rendered only a <Redirect> left a built app on "Unmatched Route" for `/` (M11.3, 2026-12-19).
+  // So the Slot always renders, and the move to the user's group waits for the session and the navigator.
+  const navigatorReady = Boolean(useRootNavigationState()?.key);
+  const target = redirectTarget(ready, navigatorReady, session, group);
+  useEffect(() => {
+    if (target) router.replace(target);
+  }, [target]);
 
-  if (group !== wanted) {
-    return <Redirect href={LANDING[wanted]} />;
-  }
   // A language change re-renders every screen so each `t()` is read again.
   return <Slot key={lang} />;
 }
