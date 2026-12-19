@@ -432,6 +432,24 @@ func (q *Queries) RevokeUserSessions(ctx context.Context, userID *int64) error {
 	return err
 }
 
+const schoolFeatureSettings = `-- name: SchoolFeatureSettings :one
+SELECT coalesce((SELECT live_location FROM tenant_settings), false)::boolean AS live_location,
+       coalesce((SELECT photo_on_tap FROM tenant_settings), false)::boolean AS photo_on_tap
+`
+
+type SchoolFeatureSettingsRow struct {
+	LiveLocation bool
+	PhotoOnTap   bool
+}
+
+// GET /api/me: this school's half of the live-location and photo switches (the server config is the other half).
+func (q *Queries) SchoolFeatureSettings(ctx context.Context) (SchoolFeatureSettingsRow, error) {
+	row := q.db.QueryRow(ctx, schoolFeatureSettings)
+	var i SchoolFeatureSettingsRow
+	err := row.Scan(&i.LiveLocation, &i.PhotoOnTap)
+	return i, err
+}
+
 const secretForChange = `-- name: SecretForChange :one
 SELECT password_hash, pin_hash FROM users WHERE id = $1 AND is_active
 `

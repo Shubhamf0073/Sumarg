@@ -143,7 +143,7 @@ func setup(ctx context.Context, cfg config.Config, log *slog.Logger) (*app.Runti
 		}
 	})
 	return &app.Runtime{
-		Routes: func(r chi.Router) { mountAPI(r, deps, admin, rt, liveMap, cfg.FilesDir, cfg.SOSEnabled) },
+		Routes: func(r chi.Router) { mountAPI(r, deps, admin, rt, liveMap, cfg.FilesDir, cfg.Features()) },
 		API: []func(context.Context) error{
 			func(ctx context.Context) error { return listenLive(ctx, deps.DB, liveMap, log) },
 		},

@@ -1,4 +1,4 @@
-import { LIVE_LOCATION_ENABLED } from "../features";
+import { currentFeatures } from "../features";
 import type { StringKey } from "../i18n";
 
 /** Business times are IST (UTC+05:30, no DST); the phone's own time zone doesn't matter. */
@@ -116,7 +116,7 @@ export function decodePolyline(encoded: string): { latitude: number; longitude: 
 /** Where a notification's deep link goes in the parent app; null = nowhere (just read it). */
 export function deepLink(
   data: Record<string, unknown>,
-  live = LIVE_LOCATION_ENABLED,
+  live = currentFeatures().live_location,
 ): { pathname: string; params?: Record<string, string> } | null {
   const id = (k: string) => {
     const v = data[k];

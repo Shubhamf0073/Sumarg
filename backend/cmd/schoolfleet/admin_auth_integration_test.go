@@ -109,6 +109,12 @@ func TestAdminPasskeyEnrolSignInSignOut(t *testing.T) {
 		int64(me.body["id"].(float64)) != userID {
 		t.Fatalf("me after enrolment: %d %s", me.code, me.raw)
 	}
+	// The server halves of the product switches (all on in this env, M8R.11).
+	if me := e.adminMe(t, first); me.body["features"] == nil ||
+		me.body["features"].(map[string]any)["live_location"] != true ||
+		me.body["features"].(map[string]any)["boarding_photos"] != true || me.body["features"].(map[string]any)["sos"] != true {
+		t.Fatalf("admin me features: %s", me.raw)
+	}
 	var n int
 	e.q(t, `SELECT count(*) FROM platform_audit_log WHERE platform_user_id = $1 AND action = 'passkey.enrolled'`,
 		&n, userID)

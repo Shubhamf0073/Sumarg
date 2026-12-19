@@ -55,7 +55,8 @@ the app API · MDM-style app attestation (Play Integrity / App Attest) for drive
 - **Privacy notice, Phase 1 on Rev R (M8R.10, 2026-12-18):** the notice and store labels (docs/15) describe what is
   collected today: the UHF card read on the bus (board/alight time, bus, trip), no photos of children, no location
   from the unit, no SOS. Bus position from the tracker vendor's API (A34) is added to the notice when M8R.2 goes live,
-  together with the parent live map, ETA and stop names (`LIVE_LOCATION_ENABLED` in `mobile/src/features.ts`).
+  together with the parent live map, ETA and stop names (`features.live_location` from `GET /api/me`: config `LIVE_LOCATION_ENABLED` and the school's
+  `tenant_settings.live_location`, M8R.11 — the notice goes out before either is turned on for a school).
 
 ## 4. Threats specific to this product
 

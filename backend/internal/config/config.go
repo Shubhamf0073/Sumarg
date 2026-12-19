@@ -22,6 +22,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/Shubhamf0073/previa-school-fleet/backend/internal/shared/features"
 	base "github.com/Shubhamf0073/previa-school-fleet/backend/platform/config"
 )
 
@@ -64,6 +65,12 @@ type Config struct {
 	// SOSEnabled switches the crew app's SOS on. Off for every school in Phase 1 (human decision 2026-12-18, docs/02
 	// A34): POST /api/crew/sos answers 403 sos_disabled.
 	SOSEnabled bool `env:"SOS_ENABLED" envDefault:"false"`
+	// LiveLocationEnabled and BoardingPhotosEnabled are the server halves of the parents' live map / ETA / stop names
+	// and of boarding photo links (M8R.11): off until the tracker vendor's positions flow (M8R.2) — Rev R has no GNSS
+	// or camera (docs/02 A33, A34). Each school also needs its own setting (tenant_settings.live_location,
+	// photo_on_tap); GET /api/me reports a feature on only when both are.
+	LiveLocationEnabled   bool `env:"LIVE_LOCATION_ENABLED" envDefault:"false"`
+	BoardingPhotosEnabled bool `env:"BOARDING_PHOTOS_ENABLED" envDefault:"false"`
 
 	// FilesDir holds photos and documents (docs/02 A11): ingest writes tap photos under it, host Nginx serves them
 	// by X-Accel. An absolute path outside APP_ENV=local (/data/files in the containers).
@@ -311,4 +318,9 @@ func requireAll(appEnv base.Env, vars map[string]string) []error {
 		errs = append(errs, fmt.Errorf("%s is required when APP_ENV=%s", name, appEnv))
 	}
 	return errs
+}
+
+// Features are the product switches the API reports and enforces (internal/shared/features).
+func (c Config) Features() features.Switches {
+	return features.Switches{SOS: c.SOSEnabled, LiveLocation: c.LiveLocationEnabled, BoardingPhotos: c.BoardingPhotosEnabled}
 }

@@ -62,11 +62,12 @@ run: ## API + worker + ingest in one process (:8000 HTTP, :1883/:8883 MQTT)
 web: ## Vite dev server on :5173 (proxies /api and /b to :8000)
 	cd frontend && npm run dev
 
-test: ## Unit tests (no database) + simulator host tests + portal/app typecheck + firmware logic tests
+test: ## Unit tests (no database) + simulator host tests + portal/app typecheck + app jest tests + firmware logic tests
 	cd backend && go test ./...
 	cd tools/simulator && go test ./...
 	cd frontend && npm run typecheck
 	cd mobile && npm run typecheck
+	cd mobile && npm test
 	$(MAKE) fw-test
 
 test-integration: ## Isolation, numbering, permissions on sf_test with two tenants (needs make dev-db migrate)

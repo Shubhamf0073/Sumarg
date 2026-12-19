@@ -61,6 +61,8 @@ npm @expo/vector-icons  # tab bar icons (M11.4), verified by Shubham, 2026-12-19
 npm jest
 npm jest-expo
 npm eas-cli
+npm @testing-library/react-native  # M8R.11 render tests (dev only), pinned 13.3.3 (uses jest-expo's react-test-renderer), verified by Shubham, 2026-12-20
+  npm react-test-renderer  # peer of @testing-library/react-native, pinned 19.1.0 = React 19.1 and what jest-expo already ships (M8R.11), verified by Shubham, 2026-12-20
 
 # ---------- firmware (PlatformIO registry; pinned in firmware/platformio.ini) ----------
 # Not enforced by guard_deps (pio installs from platformio.ini); `pio pkg install` is in the settings ask list.

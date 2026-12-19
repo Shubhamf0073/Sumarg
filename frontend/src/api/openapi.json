@@ -170,11 +170,34 @@
         ],
         "type": "object"
       },
+      "AdminFeaturesBody": {
+        "additionalProperties": false,
+        "properties": {
+          "boarding_photos": {
+            "type": "boolean"
+          },
+          "live_location": {
+            "type": "boolean"
+          },
+          "sos": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "sos",
+          "live_location",
+          "boarding_photos"
+        ],
+        "type": "object"
+      },
       "AdminMeBody": {
         "additionalProperties": false,
         "properties": {
           "email": {
             "type": "string"
+          },
+          "features": {
+            "$ref": "#/components/schemas/AdminFeaturesBody"
           },
           "id": {
             "format": "int64",
@@ -197,7 +220,8 @@
           "id",
           "name",
           "email",
-          "role"
+          "role",
+          "features"
         ],
         "type": "object"
       },
@@ -1864,6 +1888,29 @@
         ],
         "type": "object"
       },
+      "FeaturesBody": {
+        "additionalProperties": false,
+        "properties": {
+          "boarding_photos": {
+            "description": "photo links on boardings (config BOARDING_PHOTOS_ENABLED and tenant_settings.photo_on_tap)",
+            "type": "boolean"
+          },
+          "live_location": {
+            "description": "parents' live map, Track the bus, stop names (config LIVE_LOCATION_ENABLED and tenant_settings.live_location)",
+            "type": "boolean"
+          },
+          "sos": {
+            "description": "crew SOS button, portal siren (config SOS_ENABLED)",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "sos",
+          "live_location",
+          "boarding_photos"
+        ],
+        "type": "object"
+      },
       "FieldError": {
         "additionalProperties": false,
         "properties": {
@@ -3349,6 +3396,10 @@
             ],
             "type": "string"
           },
+          "features": {
+            "$ref": "#/components/schemas/FeaturesBody",
+            "description": "product switches for this school (M8R.11), on GET /api/me only: the apps hide what is off"
+          },
           "guardian": {
             "$ref": "#/components/schemas/GuardianBody",
             "description": "parent"
@@ -4719,6 +4770,10 @@
             ],
             "type": "string"
           },
+          "features": {
+            "$ref": "#/components/schemas/FeaturesBody",
+            "description": "product switches for this school (M8R.11), on GET /api/me only: the apps hide what is off"
+          },
           "guardian": {
             "$ref": "#/components/schemas/GuardianBody",
             "description": "parent"
@@ -5929,7 +5984,8 @@
             "type": "integer"
           },
           "photo_on_tap": {
-            "default": true,
+            "default": false,
+            "description": "off by default: Rev R takes no photos",
             "type": "boolean"
           },
           "photo_retention_days": {

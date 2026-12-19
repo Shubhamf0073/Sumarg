@@ -244,7 +244,7 @@ const configUnits = `-- name: ConfigUnits :many
 
 SELECT u.id, u.uid, u.tenant_id::bigint AS tenant_id, u.vehicle_id, u.status, u.cfg_ver, u.cfg_hash,
        t.code AS tenant_code, COALESCE(s.speed_limit_kmph, 40)::smallint AS speed_limit_kmph,
-       COALESCE(s.photo_on_tap, true)::boolean AS photo_on_tap,
+       COALESCE(s.photo_on_tap, false)::boolean AS photo_on_tap,  -- no settings row: no photos (M8R.11)
        COALESCE(vr.ver, 0)::bigint AS roster_ver
 FROM bus_units u
 JOIN tenants t ON t.id = u.tenant_id

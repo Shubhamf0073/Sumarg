@@ -2,7 +2,7 @@ import { useState } from "react";
 import { Modal, Pressable, StyleSheet, View } from "react-native";
 import { useSOS } from "../api/crew";
 import { ApiError } from "../api/parent";
-import { SOS_ENABLED } from "../features";
+import { useFeatures } from "../features";
 import { t, tf } from "../i18n";
 import { errorKey, istTime } from "../parent/format";
 import { bold } from "../ui/font";
@@ -16,9 +16,9 @@ import { phonePosition } from "./position";
  * retry after a network failure raises the same alert, not a second one.
  */
 export function SosButton(props: { tripId?: number }) {
-  // Phase 1 has no SOS (src/features.ts); the hooks below never mount. The card is drawn here, not by the screen, so
+  // Phase 1 has no SOS (server switch, src/features.ts); the hooks below never mount. The card is drawn here, not by the screen, so
   // an SOS that is off leaves no empty card behind (M11.4).
-  return SOS_ENABLED ? (
+  return useFeatures().sos ? (
     <Card>
       <SosButtonOn {...props} />
     </Card>

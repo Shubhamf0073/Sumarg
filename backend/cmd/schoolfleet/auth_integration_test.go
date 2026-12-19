@@ -20,6 +20,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/Shubhamf0073/previa-school-fleet/backend/internal/admin/adminauth"
+	"github.com/Shubhamf0073/previa-school-fleet/backend/internal/shared/features"
 	"github.com/Shubhamf0073/previa-school-fleet/backend/internal/shared/live"
 	"github.com/Shubhamf0073/previa-school-fleet/backend/internal/shared/otp"
 	"github.com/Shubhamf0073/previa-school-fleet/backend/internal/tenant/auth"
@@ -66,7 +67,13 @@ type school struct {
 	driverID int64
 }
 
+// newAuthEnv has every product switch on: the sos tests exercise the dormant path, /api/me the school halves.
 func newAuthEnv(t *testing.T) (*authEnv, school, school) {
+	t.Helper()
+	return newAuthEnvWith(t, features.Switches{SOS: true, LiveLocation: true, BoardingPhotos: true})
+}
+
+func newAuthEnvWith(t *testing.T, sw features.Switches) (*authEnv, school, school) {
 	t.Helper()
 	appURL, platURL := os.Getenv("TEST_APP_URL"), os.Getenv("TEST_PLATFORM_URL")
 	if appURL == "" || platURL == "" {
@@ -130,7 +137,8 @@ func newAuthEnv(t *testing.T) (*authEnv, school, school) {
 	}
 	lm := live.NewMap()
 	mountAPI(r, auth.Deps{DB: db.Bind(app), Origins: []string{testOrigin}, OTP: keys, Device: device,
-		Limits: auth.NewLimits(fake)}, admin, routes.Deps{Router: router, BrowserKey: testMapsKey}, lm, t.TempDir(), true) // SOS on: the sos tests exercise the dormant path
+		Limits: auth.NewLimits(fake)}, admin, routes.Deps{Router: router, BrowserKey: testMapsKey}, lm, t.TempDir(),
+		sw)
 	env := &authEnv{h: r, clock: fake, keys: keys, plat: inPlat, router: router, live: lm, appDB: db.Bind(app)}
 	env.exec = func(t *testing.T, sql string, args ...any) {
 		t.Helper()
@@ -864,5 +872,62 @@ func TestPINConcurrentLogins(t *testing.T) {
 		if live != 1 {
 			t.Fatalf("round %d: %d live driver sessions, want 1", round, live)
 		}
+	}
+}
+
+// TestMeFeatures (M8R.11): /api/me reports live location and boarding photos per school — on only when the server
+// switch (all on in this env) and the school's own setting are; a school without a settings row gets neither. SOS
+// follows the server switch alone. Login bodies carry no features (the apps read /api/me).
+func TestMeFeatures(t *testing.T) {
+	e, a, b := newAuthEnv(t)
+	// photo_on_tap left to its default, which is now off (Rev R takes no photos).
+	e.exec(t, `INSERT INTO tenant_settings (tenant_id, live_location) VALUES ($1, true)`, a.id)
+
+	feats := func(r resp) map[string]any {
+		t.Helper()
+		wantCode(t, "me", r, http.StatusOK, "")
+		f, ok := r.body["features"].(map[string]any)
+		if !ok {
+			t.Fatalf("me without features: %s", r.raw)
+		}
+		return f
+	}
+	sidA, _ := e.portalSession(t, a)
+	if f := feats(e.do(t, meWithCookie(sidA))); f["live_location"] != true || f["boarding_photos"] != false || f["sos"] != true {
+		t.Fatalf("school A features %v", f)
+	}
+	tokB := e.pinSession(t, b, "install-features-b")
+	if f := feats(e.do(t, meWithBearer(tokB, "install-features-b"))); f["live_location"] != false || f["boarding_photos"] != false {
+		t.Fatalf("school B (no settings row) features %v", f)
+	}
+	e.exec(t, `INSERT INTO tenant_settings (tenant_id, photo_on_tap) VALUES ($1, true)`, b.id)
+	if f := feats(e.do(t, meWithBearer(tokB, "install-features-b"))); f["live_location"] != false || f["boarding_photos"] != true {
+		t.Fatalf("school B features %v", f)
+	}
+	if f := feats(e.do(t, meWithCookie(sidA))); f["live_location"] != true || f["boarding_photos"] != false {
+		t.Fatalf("school A changed with B's settings: %v", f)
+	}
+	if r := e.do(t, portalLoginCall(a.code, ownerMobile, ownerPass)); r.body["features"] != nil {
+		t.Fatalf("login body carries features: %s", r.raw)
+	}
+}
+
+// TestMeFeaturesServerOff (M8R.11): with the server switches off (Phase 1), a school's own settings turn nothing on,
+// and /api/admin/me reports the server halves as off too.
+func TestMeFeaturesServerOff(t *testing.T) {
+	e, a, _ := newAuthEnvWith(t, features.Switches{})
+	e.exec(t, `INSERT INTO tenant_settings (tenant_id, live_location, photo_on_tap) VALUES ($1, true, true)`, a.id)
+	sid, _ := e.portalSession(t, a)
+	r := e.do(t, meWithCookie(sid))
+	wantCode(t, "me", r, http.StatusOK, "")
+	if f, _ := r.body["features"].(map[string]any); f["live_location"] != false || f["boarding_photos"] != false ||
+		f["sos"] != false {
+		t.Fatalf("features with the server switches off: %s", r.raw)
+	}
+	_, token := e.seedAdmin(t, adminauth.RoleSupport)
+	me := e.adminMe(t, signedIn(t, e.enrol(t, token, newPasskey())))
+	if f, _ := me.body["features"].(map[string]any); me.code != http.StatusOK || f["live_location"] != false ||
+		f["boarding_photos"] != false || f["sos"] != false {
+		t.Fatalf("admin me with the server switches off: %d %s", me.code, me.raw)
 	}
 }

@@ -1,12 +1,41 @@
+import { useQuery } from "@tanstack/react-query";
+import { api } from "./api/client";
+
 /**
- * Product switches. SOS is off for every school in Phase 1 (human decision 2026-12-18, docs/02 A34, docs/05 §7):
- * the crew's SOS button is hidden. The server's SOS endpoints stay, unused.
+ * Product switches, from the server (M8R.11): `GET /api/me` reports them for the signed-in school, so turning one on
+ * needs no app release. Live location and boarding photos are on only when the server config and the school's own
+ * setting are; SOS follows the config. Everything is off until the answer arrives, and stays off if it fails.
+ *
+ * Phase 1 has all of them off (docs/02 A33, A34): no crew SOS button; no Tracking tab, "Track the bus", ETA or stop
+ * names for parents (until the tracker vendor's positions flow, M8R.2); no photo links on boardings.
  */
-export const SOS_ENABLED = false;
-/**
- * Rev R units send no position (docs/02 A34): until the tracker vendor's GPS API is live (M8R.2) parents get no live
- * map, no ETA and no stop names — the Tracking tab and "Track the bus" are hidden. Turn on with M8R.2.
- */
-export const LIVE_LOCATION_ENABLED = false;
-/** Rev R units take no boarding photos (docs/02 A33): photo links stay hidden on boardings. */
-export const BOARDING_PHOTOS_ENABLED = false;
+export type Features = { sos: boolean; live_location: boolean; boarding_photos: boolean };
+
+export const FEATURES_OFF: Features = { sos: false, live_location: false, boarding_photos: false };
+
+export const meKey = ["me"] as const;
+
+let latest: Features = FEATURES_OFF;
+
+/** The last switches the server reported, for code outside React (a tapped push's link). */
+export function currentFeatures(): Features {
+  return latest;
+}
+
+/** Forgets the switches (sign-out): the next school's come from its own /api/me. */
+export function resetFeatures() {
+  latest = FEATURES_OFF;
+}
+
+async function loadFeatures(): Promise<Features> {
+  const { data, response } = await api.GET("/api/me");
+  if (!response.ok || !data) throw new Error(`me: ${response.status}`);
+  latest = data.features ?? FEATURES_OFF;
+  return latest;
+}
+
+/** The signed-in school's switches; off while loading, offline or on an error. */
+export function useFeatures(): Features {
+  const q = useQuery({ queryKey: meKey, queryFn: loadFeatures, staleTime: 5 * 60_000 });
+  return q.data ?? FEATURES_OFF;
+}

@@ -135,7 +135,7 @@ type SettingsIn struct {
 	ApproachMinutes       int16 `json:"approach_minutes" minimum:"1" maximum:"30" default:"5" required:"false"`
 	DelayAlertMinutes     int16 `json:"delay_alert_minutes" minimum:"3" maximum:"60" default:"10" required:"false"`
 	SpeedLimitKmph        int16 `json:"speed_limit_kmph" minimum:"20" maximum:"80" default:"40" required:"false"`
-	PhotoOnTap            bool  `json:"photo_on_tap" default:"true" required:"false"`
+	PhotoOnTap            bool  `json:"photo_on_tap" default:"false" required:"false" doc:"off by default: Rev R takes no photos"`
 	PhotoRetentionDays    int16 `json:"photo_retention_days" minimum:"1" maximum:"90" default:"30" required:"false"`
 	PositionRetentionDays int16 `json:"position_retention_days" minimum:"7" maximum:"90" default:"30" required:"false"`
 	SMSFallback           bool  `json:"sms_fallback" default:"false" required:"false"`

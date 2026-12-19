@@ -1731,8 +1731,14 @@ export interface components {
             /** @enum {string} */
             status: "open" | "acknowledged" | "resolved";
         };
+        AdminFeaturesBody: {
+            boarding_photos: boolean;
+            live_location: boolean;
+            sos: boolean;
+        };
         AdminMeBody: {
             email: string;
+            features: components["schemas"]["AdminFeaturesBody"];
             /** Format: int64 */
             id: number;
             name: string;
@@ -2266,6 +2272,14 @@ export interface components {
             /** @description from the enrolment link's #fragment */
             token: string;
         };
+        FeaturesBody: {
+            /** @description photo links on boardings (config BOARDING_PHOTOS_ENABLED and tenant_settings.photo_on_tap) */
+            boarding_photos: boolean;
+            /** @description parents' live map, Track the bus, stop names (config LIVE_LOCATION_ENABLED and tenant_settings.live_location) */
+            live_location: boolean;
+            /** @description crew SOS button, portal siren (config SOS_ENABLED) */
+            sos: boolean;
+        };
         FieldError: {
             /** @description What is wrong with it */
             message: string;
@@ -2729,6 +2743,8 @@ export interface components {
         MeBody: {
             /** @enum {string} */
             client: "web" | "driver_app" | "parent_app";
+            /** @description product switches for this school (M8R.11), on GET /api/me only: the apps hide what is off */
+            features?: components["schemas"]["FeaturesBody"];
             /** @description parent */
             guardian?: components["schemas"]["GuardianBody"];
             /** @description docs/05 §2 code names; a UI hint, the API enforces them */
@@ -3162,6 +3178,8 @@ export interface components {
         PinLoginOutBody: {
             /** @enum {string} */
             client: "web" | "driver_app" | "parent_app";
+            /** @description product switches for this school (M8R.11), on GET /api/me only: the apps hide what is off */
+            features?: components["schemas"]["FeaturesBody"];
             /** @description parent */
             guardian?: components["schemas"]["GuardianBody"];
             /** @description docs/05 §2 code names; a UI hint, the API enforces them */
@@ -3545,7 +3563,10 @@ export interface components {
              * @default 10
              */
             delay_alert_minutes: number;
-            /** @default true */
+            /**
+             * @description off by default: Rev R takes no photos
+             * @default false
+             */
             photo_on_tap: boolean;
             /**
              * Format: int32

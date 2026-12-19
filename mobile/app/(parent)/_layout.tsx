@@ -1,7 +1,7 @@
 import { Tabs } from "expo-router";
 import { useEffect } from "react";
 import { registerPushToken } from "../../src/api/auth";
-import { LIVE_LOCATION_ENABLED } from "../../src/features";
+import { useFeatures } from "../../src/features";
 import { t, useLang } from "../../src/i18n";
 import { tabIcon } from "../../src/ui/tabIcon";
 
@@ -18,6 +18,7 @@ const HIDDEN_TITLES = {
 /** Parent tab set (mirrors the demo's parentA bar). */
 export default function ParentLayout() {
   useLang(); // tab titles follow a language change
+  const features = useFeatures();
 
   // After sign-in and on every start with a stored session: FCM rotates tokens, the server keeps the newest.
   useEffect(() => {
@@ -39,7 +40,7 @@ export default function ParentLayout() {
         options={{
           title: t("tab.tracking"),
           tabBarIcon: tabIcon("map"),
-          href: LIVE_LOCATION_ENABLED ? undefined : null,
+          href: features.live_location ? undefined : null,
         }}
       />
       <Tabs.Screen

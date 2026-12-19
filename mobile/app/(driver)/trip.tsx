@@ -18,7 +18,7 @@ import { CameraSheet } from "../../src/driver/CameraSheet";
 import { actions, newKey, type Place, pickTrip, placeOf, tally } from "../../src/driver/logic";
 import { phonePosition } from "../../src/driver/position";
 import { SosButton } from "../../src/driver/SosButton";
-import { LIVE_LOCATION_ENABLED } from "../../src/features";
+import { useFeatures } from "../../src/features";
 import { type StringKey, t, tf } from "../../src/i18n";
 import { errorKey, plannedAt } from "../../src/parent/format";
 import { bold } from "../../src/ui/font";
@@ -186,6 +186,7 @@ const RESULT: Record<MarkResult["result"], StringKey> = {
 /** Marks on the running trip: tap a child (reason sheet) or scan the ID card's QR. One key per mark attempt. */
 function Marking({ trip }: { trip: CrewTrip }) {
   const mark = useMark(trip.id);
+  const features = useFeatures();
   const [who, setWho] = useState<{ student: CrewStudent; key: string } | null>(null);
   const [reason, setReason] = useState<"card_forgotten" | "reader_fault">("card_forgotten");
   const [scan, setScan] = useState(false);
@@ -193,7 +194,7 @@ function Marking({ trip }: { trip: CrewTrip }) {
 
   const send = async (key: string, body: MarkRequest, studentId?: number, after?: () => void) => {
     // Rev R until M8R.2: no stop names for parents (docs/05 §3), so no phone position for the server to match a stop.
-    const pos = LIVE_LOCATION_ENABLED ? await phonePosition(false) : undefined;
+    const pos = features.live_location ? await phonePosition(false) : undefined;
     mark.mutate({ key, body: { ...body, ...(pos ?? {}) }, studentId }, { onSuccess: after });
   };
   const onQR = (data: string) => {

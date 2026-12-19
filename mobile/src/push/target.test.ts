@@ -37,7 +37,7 @@ describe("tapTarget", () => {
       pathname: "/(parent)/child/[id]",
       params: { id: "7" },
     });
-    // No live map until M8R.2 (LIVE_LOCATION_ENABLED): a tracking push opens the trip.
+    // Live location off (the server says so in /api/me; off until it answers): a tracking push opens the trip.
     expect(tapTarget(req({ screen: "tracking", trip_id: "3" }), parent)).toEqual({
       pathname: "/(parent)/trip/[id]",
       params: { id: "3" },

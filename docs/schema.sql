@@ -244,7 +244,7 @@ CREATE TABLE tenant_settings (
     approach_minutes           smallint NOT NULL DEFAULT 5  CHECK (approach_minutes BETWEEN 1 AND 30),
     delay_alert_minutes        smallint NOT NULL DEFAULT 10 CHECK (delay_alert_minutes BETWEEN 3 AND 60),
     speed_limit_kmph           smallint NOT NULL DEFAULT 40 CHECK (speed_limit_kmph BETWEEN 20 AND 80),
-    photo_on_tap               boolean  NOT NULL DEFAULT true,
+    photo_on_tap               boolean  NOT NULL DEFAULT false,   -- Rev R takes no photos (docs/02 A33)
     photo_retention_days       smallint NOT NULL DEFAULT 30 CHECK (photo_retention_days BETWEEN 1 AND 90),
     position_retention_days    smallint NOT NULL DEFAULT 30 CHECK (position_retention_days BETWEEN 7 AND 90),
     parent_sees_live_only_on_trip boolean NOT NULL DEFAULT true,
@@ -255,7 +255,8 @@ CREATE TABLE tenant_settings (
     updated_at                 timestamptz NOT NULL DEFAULT now(),
     school_days                smallint[] NOT NULL DEFAULT '{1,2,3,4,5}'   -- ISO weekdays (1 = Mon) with trips (docs/05 §1)
                                CHECK (cardinality(school_days) BETWEEN 1 AND 7
-                                      AND school_days <@ '{1,2,3,4,5,6,7}'::smallint[])
+                                      AND school_days <@ '{1,2,3,4,5,6,7}'::smallint[]),
+    live_location              boolean  NOT NULL DEFAULT false    -- parents' live map/ETA/stop names, with config LIVE_LOCATION_ENABLED (M8R.11)
 );
 
 CREATE TABLE campuses (

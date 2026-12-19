@@ -9,7 +9,7 @@ import {
   useResolveAlert,
 } from "../api/inbox";
 import { formatDate, formatTime } from "../lib/dates";
-import { SOS_ENABLED } from "../lib/features";
+import { useFeatures } from "../lib/features";
 import { can } from "../lib/perms";
 import { Field } from "../shell/field";
 
@@ -198,6 +198,7 @@ function AlertRow({
 }
 
 function AlertDetail({ alert: a, canAct }: { alert: InboxAlert; canAct: boolean }) {
+  const { sos } = useFeatures();
   const ack = useAckFromInbox();
   const resolve = useResolveAlert();
   const clear = useClearUnitSOS();
@@ -230,7 +231,7 @@ function AlertDetail({ alert: a, canAct }: { alert: InboxAlert; canAct: boolean 
               Acknowledge
             </button>
           )}
-          {SOS_ENABLED && a.can_clear_unit && (
+          {sos && a.can_clear_unit && (
             <button
               className="btn btn-outline"
               type="button"

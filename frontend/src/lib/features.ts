@@ -1,7 +1,22 @@
+import { useAdminMe } from "../api/admin";
+import { useMe } from "../api/auth";
+
 /**
- * Product switches. SOS is off for every school in Phase 1 (human decision 2026-12-18, docs/02 A34, docs/05 §7):
- * no SOS siren in the portal and no "Clear SOS at the unit". Past SOS alerts still list and resolve as alerts.
+ * Product switches, from the server (M8R.11): `GET /api/me` reports them per school and `GET /api/admin/me` the
+ * server-wide halves, so turning one on needs no portal release. Off until the answer arrives. Phase 1 has all of
+ * them off (docs/02 A33, A34): no SOS siren, no "Clear SOS at the unit", no tap-photo settings in the new-school
+ * wizard. Past SOS alerts still list and resolve as alerts.
  */
-export const SOS_ENABLED = false;
-/** Rev R units take no boarding photos (docs/02 A33): the new-school wizard hides the tap-photo settings. */
-export const BOARDING_PHOTOS_ENABLED = false;
+export type Features = { sos: boolean; live_location: boolean; boarding_photos: boolean };
+
+export const FEATURES_OFF: Features = { sos: false, live_location: false, boarding_photos: false };
+
+/** The signed-in school's switches. */
+export function useFeatures(): Features {
+  return useMe().data?.features ?? FEATURES_OFF;
+}
+
+/** The server-wide switches, for Previa staff screens. */
+export function useAdminFeatures(): Features {
+  return useAdminMe().data?.features ?? FEATURES_OFF;
+}

@@ -13,6 +13,7 @@ import (
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/jackc/pgx/v5"
 
+	"github.com/Shubhamf0073/previa-school-fleet/backend/internal/shared/features"
 	"github.com/Shubhamf0073/previa-school-fleet/backend/internal/store/tenantq"
 	"github.com/Shubhamf0073/previa-school-fleet/backend/platform/db"
 	"github.com/Shubhamf0073/previa-school-fleet/backend/platform/httpx"
@@ -103,6 +104,20 @@ type MeBody struct {
 	School      schoolBody    `json:"school"`
 	ReadOnly    bool          `json:"read_only" doc:"suspended school or Previa support view: writes are refused"`
 	Permissions []string      `json:"permissions" doc:"docs/05 §2 code names; a UI hint, the API enforces them"`
+	Features    *FeaturesBody `json:"features,omitempty" doc:"product switches for this school (M8R.11), on GET /api/me only: the apps hide what is off"`
+}
+
+// FeaturesBody is what the apps and the portal show. Live location and boarding photos are on only when both the
+// server config and the school's setting are (internal/shared/features); SOS follows the config alone.
+type FeaturesBody struct {
+	SOS            bool `json:"sos" doc:"crew SOS button, portal siren (config SOS_ENABLED)"`
+	LiveLocation   bool `json:"live_location" doc:"parents' live map, Track the bus, stop names (config LIVE_LOCATION_ENABLED and tenant_settings.live_location)"`
+	BoardingPhotos bool `json:"boarding_photos" doc:"photo links on boardings (config BOARDING_PHOTOS_ENABLED and tenant_settings.photo_on_tap)"`
+}
+
+// FeaturesFrom is the response shape of s.
+func FeaturesFrom(s features.Switches) *FeaturesBody {
+	return &FeaturesBody{SOS: s.SOS, LiveLocation: s.LiveLocation, BoardingPhotos: s.BoardingPhotos}
 }
 
 func meFrom(p *Principal) MeBody {
@@ -383,7 +398,21 @@ func me(ctx context.Context, _ *struct{}) (*meOut, error) {
 	if !ok {
 		return nil, ErrUnauthenticated
 	}
-	return &meOut{Body: meFrom(p)}, nil
+	b := meFrom(p)
+	sw := features.From(ctx)
+	if sw.LiveLocation || sw.BoardingPhotos { // both off (Phase 1): no query
+		tx, ok := db.TxFrom(ctx)
+		if !ok {
+			return nil, errors.New("auth: me outside the request transaction")
+		}
+		st, err := tenantq.New(tx).SchoolFeatureSettings(ctx)
+		if err != nil {
+			return nil, fmt.Errorf("auth: me: %w", err)
+		}
+		sw = sw.School(st.LiveLocation, st.PhotoOnTap)
+	}
+	b.Features = FeaturesFrom(sw)
+	return &meOut{Body: b}, nil
 }
 
 // SessionOnly authenticates without opening the request transaction (logout).

@@ -18,6 +18,11 @@ WHERE mobile = @mobile;
 -- Login response: the school the session belongs to (RLS shows only the current tenant's row).
 SELECT id, code, display_name FROM tenants WHERE id = app_tenant();
 
+-- name: SchoolFeatureSettings :one
+-- GET /api/me: this school's half of the live-location and photo switches (the server config is the other half).
+SELECT coalesce((SELECT live_location FROM tenant_settings), false)::boolean AS live_location,
+       coalesce((SELECT photo_on_tap FROM tenant_settings), false)::boolean AS photo_on_tap;
+
 -- name: ClaimLoginAttempt :one
 -- Portal / driver app login, before the secret is verified: count the attempt as a failure up front, atomically, and
 -- only while the user's daily cap over every address isn't reached (docs/05 §10). No row = capped: every try,

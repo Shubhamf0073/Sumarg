@@ -78,7 +78,8 @@ func TestDownlinkTwoSchools(t *testing.T) {
 	ca, cb, cs := m[A.unit], m[B.unit], m[spare]
 	if ca.TenantCode != a.code || cb.TenantCode != b.code || len(ca.Cards) != 0 || len(ca.Routes) != 1 ||
 		ca.Routes[0].ID != A.route || len(ca.Routes[0].Stops) != 1 || ca.Routes[0].Start == "" ||
-		ca.SpeedKmh != 40 || !ca.PhotoOnTap || ca.Trip != nil || ca.Routes[0].Trip != 0 {
+		ca.SpeedKmh != 40 || ca.PhotoOnTap || // no settings row: defaults, no photos (M8R.11)
+		ca.Trip != nil || ca.Routes[0].Trip != 0 {
 		t.Fatalf("A config input: %+v", ca)
 	}
 	if cs.UnitID != spare || cs.VehicleID != nil || len(cs.Routes) != 0 || len(cs.Cards) != 0 {

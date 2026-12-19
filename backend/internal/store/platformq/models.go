@@ -574,6 +574,7 @@ type TenantSetting struct {
 	SmsFallback              bool
 	UpdatedAt                time.Time
 	SchoolDays               []int16
+	LiveLocation             bool
 }
 
 type Trip struct {

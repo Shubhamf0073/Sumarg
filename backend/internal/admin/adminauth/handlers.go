@@ -15,6 +15,7 @@ import (
 	"github.com/go-webauthn/webauthn/webauthn"
 	"github.com/jackc/pgx/v5"
 
+	"github.com/Shubhamf0073/previa-school-fleet/backend/internal/shared/features"
 	"github.com/Shubhamf0073/previa-school-fleet/backend/internal/store/platformq"
 	"github.com/Shubhamf0073/previa-school-fleet/backend/platform/httpx"
 	"github.com/Shubhamf0073/previa-school-fleet/backend/platform/ratelimit"
@@ -69,6 +70,16 @@ type AdminMeBody struct {
 	Name  string `json:"name"`
 	Email string `json:"email"`
 	Role  string `json:"role" enum:"superadmin,support,billing,installer"`
+	// Features are the server halves of the product switches (M8R.11): the new-school wizard hides the tap-photo
+	// settings while boarding photos are off.
+	Features AdminFeaturesBody `json:"features"`
+}
+
+// AdminFeaturesBody: the server config's switches (SOS_ENABLED, LIVE_LOCATION_ENABLED, BOARDING_PHOTOS_ENABLED).
+type AdminFeaturesBody struct {
+	SOS            bool `json:"sos"`
+	LiveLocation   bool `json:"live_location"`
+	BoardingPhotos bool `json:"boarding_photos"`
 }
 
 type client struct {
@@ -365,7 +376,9 @@ func me(ctx context.Context, _ *struct{}) (*meOut, error) {
 	if p == nil {
 		return nil, ErrUnauthenticated
 	}
-	return &meOut{Body: AdminMeBody{ID: p.UserID, Name: p.Name, Email: p.Email, Role: p.Role}}, nil
+	sw := features.From(ctx)
+	return &meOut{Body: AdminMeBody{ID: p.UserID, Name: p.Name, Email: p.Email, Role: p.Role,
+		Features: AdminFeaturesBody{SOS: sw.SOS, LiveLocation: sw.LiveLocation, BoardingPhotos: sw.BoardingPhotos}}}, nil
 }
 
 // ── helpers ──

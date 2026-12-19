@@ -1,8 +1,9 @@
-import { router, useLocalSearchParams } from "expo-router";
+import { Redirect, router, useLocalSearchParams } from "expo-router";
 import { useMemo } from "react";
 import { StyleSheet, View } from "react-native";
 import MapView, { Marker, Polyline, PROVIDER_GOOGLE } from "react-native-maps";
 import { ApiError, useHome, useLive, useTrip } from "../../src/api/parent";
+import { useFeatures } from "../../src/features";
 import { t, tf } from "../../src/i18n";
 import { decodePolyline, istTime, minutesUntil } from "../../src/parent/format";
 import { useScreenActive } from "../../src/parent/useScreenActive";
@@ -36,6 +37,11 @@ function useRunningRoutes() {
 }
 
 export default function Tracking() {
+  // Live location off for this school (M8R.11): no map, whatever routed here — the tab and push links are hidden too.
+  return useFeatures().live_location ? <TrackingOn /> : <Redirect href="/(parent)/parent-home" />;
+}
+
+function TrackingOn() {
   const params = useLocalSearchParams<{ route_id?: string; trip_id?: string }>();
   const active = useScreenActive();
   const { home, routes } = useRunningRoutes();

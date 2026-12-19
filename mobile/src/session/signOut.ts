@@ -1,6 +1,7 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { api } from "../api/client";
+import { resetFeatures } from "../features";
 import { clearSession } from "./store";
 
 /** How long sign-out waits for the server before dropping the session on the phone anyway. */
@@ -47,7 +48,10 @@ export function useSignOut() {
     try {
       await signOut({
         logout: () => api.POST("/api/auth/logout"),
-        clearCache: () => qc.clear(),
+        clearCache: () => {
+          qc.clear();
+          resetFeatures();
+        },
         clearSession,
       });
     } finally {

@@ -1,7 +1,7 @@
 import { useLocalSearchParams } from "expo-router";
 import { View } from "react-native";
 import { useTrip } from "../../../src/api/parent";
-import { BOARDING_PHOTOS_ENABLED, LIVE_LOCATION_ENABLED } from "../../../src/features";
+import { useFeatures } from "../../../src/features";
 import { t } from "../../../src/i18n";
 import { istTime } from "../../../src/parent/format";
 import { bold } from "../../../src/ui/font";
@@ -12,6 +12,7 @@ import { Text } from "../../../src/ui/text";
 export default function TripScreen() {
   const id = Number(useLocalSearchParams<{ id: string }>().id) || 0;
   const q = useTrip(id);
+  const features = useFeatures();
   const trip = q.data;
 
   return (
@@ -70,7 +71,7 @@ export default function TripScreen() {
                       {istTime(e.at)}
                       {e.method === "manual" ? ` · ${t("event.manual")}` : ""}
                     </Line>
-                    {BOARDING_PHOTOS_ENABLED && e.has_photo ? (
+                    {features.boarding_photos && e.has_photo ? (
                       <PhotoLink boardingId={e.boarding_id} />
                     ) : null}
                   </View>
@@ -83,7 +84,7 @@ export default function TripScreen() {
             <>
               {/* Rev R has no position until M8R.2, so every event lands here: not "away from stops". */}
               <Section
-                title={LIVE_LOCATION_ENABLED ? "tripView.awayFromStops" : "tripView.events"}
+                title={features.live_location ? "tripView.awayFromStops" : "tripView.events"}
               />
               {(trip.children ?? []).flatMap((c) =>
                 (c.events ?? [])
@@ -94,7 +95,7 @@ export default function TripScreen() {
                         {c.name} · {t(e.kind === "board" ? "event.board" : "event.alight")}{" "}
                         {istTime(e.at)}
                       </Line>
-                      {BOARDING_PHOTOS_ENABLED && e.has_photo ? (
+                      {features.boarding_photos && e.has_photo ? (
                         <PhotoLink boardingId={e.boarding_id} />
                       ) : null}
                     </Card>

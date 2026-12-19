@@ -1,7 +1,7 @@
 import { type FormEvent, useState } from "react";
 import { Link } from "react-router";
 import { useCreateSchool, type WizardBody } from "../api/schools";
-import { BOARDING_PHOTOS_ENABLED } from "../lib/features";
+import { useAdminFeatures } from "../lib/features";
 import { rupees } from "../lib/money";
 import { Field } from "../shell/field";
 import { OneTimeLink } from "./schools";
@@ -37,7 +37,7 @@ const initial: WizardBody = {
     approach_minutes: 5,
     delay_alert_minutes: 10,
     speed_limit_kmph: 40,
-    photo_on_tap: BOARDING_PHOTOS_ENABLED,
+    photo_on_tap: false, // the server default too: Rev R takes no photos (docs/02 A33)
     photo_retention_days: 30,
     position_retention_days: 30,
     sms_fallback: false,
@@ -74,6 +74,7 @@ export function SchoolWizard() {
   const [step, setStep] = useState(0);
   const [b, setB] = useState<WizardBody>(initial);
   const create = useCreateSchool();
+  const features = useAdminFeatures();
   const campuses = b.campuses ?? [];
 
   const school = (k: keyof WizardBody["school"], v: string) =>
@@ -345,7 +346,7 @@ export function SchoolWizard() {
                 />
               </Field>
             ))}
-            {BOARDING_PHOTOS_ENABLED && (
+            {features.boarding_photos && (
               <>
                 <Field label="Keep tap photos (days)">
                   <input

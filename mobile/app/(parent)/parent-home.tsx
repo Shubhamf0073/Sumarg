@@ -1,7 +1,7 @@
 import { router } from "expo-router";
 import { View } from "react-native";
 import { type TodayTrip, useHome, useMarkRead, useSetLanguage } from "../../src/api/parent";
-import { LIVE_LOCATION_ENABLED } from "../../src/features";
+import { useFeatures } from "../../src/features";
 import { LANG_NAMES, t, tf } from "../../src/i18n";
 import { istDate, istTime, plannedAt, tripStateKey } from "../../src/parent/format";
 import { useLangSuggestion } from "../../src/parent/langPrompt";
@@ -18,7 +18,7 @@ const TONE = {
 
 function TripRow({ trip }: { trip: TodayTrip }) {
   const key = tripStateKey(trip);
-  const live = LIVE_LOCATION_ENABLED && trip.status === "started" && !trip.absent;
+  const live = useFeatures().live_location && trip.status === "started" && !trip.absent;
   const times = [
     trip.boarded_at ? tf("trip.boardedAt", { time: istTime(trip.boarded_at) }) : null,
     trip.alighted_at ? tf("trip.alightedAt", { time: istTime(trip.alighted_at) }) : null,

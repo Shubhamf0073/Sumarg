@@ -104,6 +104,10 @@ bare peer dependencies, npm had installed screens 4.30, whose code fails React N
 bundling, and `expo install --check` does not see them. Move them with the Expo upgrade (`npx expo install --fix`).
 App: `@expo/vector-icons` ^15 (MIT, Expo's own, already installed as a dependency of `expo`) draws the tab bar
 icons from its bundled Ionicons font (M11.4, 2026-12-19); listed directly because the app imports it.
+App tests (dev only, not in the bundle): `@testing-library/react-native` 13.3.3 (MIT, Callstack, no install scripts)
+renders screens in jest for the M8R.11 feature-switch tests, with its peer `react-test-renderer` pinned 19.1.0 (= React
+19.1, the version jest-expo already ships). 14.x needs a further `test-renderer` package; npm otherwise picks the latest
+`react-test-renderer`, which needs a newer React. Move both with the Expo/React upgrade (2026-12-20).
 
 ## 3. Request flows
 

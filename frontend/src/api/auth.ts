@@ -37,6 +37,7 @@ export function useLogin() {
     onSuccess: (me) => {
       qc.clear();
       qc.setQueryData(ME, me);
+      void qc.invalidateQueries({ queryKey: ME }); // the login body has no features: read them from /api/me
       try {
         localStorage.setItem(SCHOOL_CODE_KEY, me.school.code);
       } catch {
