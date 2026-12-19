@@ -1,9 +1,10 @@
 import { router } from "expo-router";
-import { Text, View } from "react-native";
+import { View } from "react-native";
 import { useRequests } from "../../src/api/parent";
 import { t } from "../../src/i18n";
 import { istDate } from "../../src/parent/format";
 import { Button, Card, Empty, H, Line, Page } from "../../src/ui/kit";
+import { Text } from "../../src/ui/text";
 
 const STATUS_TONE = { open: "amber", approved: "green", rejected: "red", closed: "sub" } as const;
 

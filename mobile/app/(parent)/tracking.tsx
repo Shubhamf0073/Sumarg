@@ -1,12 +1,13 @@
 import { router, useLocalSearchParams } from "expo-router";
 import { useMemo } from "react";
-import { StyleSheet, Text, View } from "react-native";
+import { StyleSheet, View } from "react-native";
 import MapView, { Marker, Polyline, PROVIDER_GOOGLE } from "react-native-maps";
 import { ApiError, useHome, useLive, useTrip } from "../../src/api/parent";
 import { t, tf } from "../../src/i18n";
 import { decodePolyline, istTime, minutesUntil } from "../../src/parent/format";
 import { useScreenActive } from "../../src/parent/useScreenActive";
 import { Button, Card, Chips, Empty, ErrorBanner, H, Line, Page, s } from "../../src/ui/kit";
+import { Text } from "../../src/ui/text";
 
 /** Routes running now for my children, one entry per route (siblings on one bus share it). */
 function useRunningRoutes() {

@@ -5,13 +5,13 @@ import {
   KeyboardAvoidingView,
   Platform,
   Pressable,
-  Text,
   TextInput,
   View,
 } from "react-native";
 import { CODE_RE, SignInError, useRequestCode, useVerifyCode } from "../../src/api/auth";
 import { t } from "../../src/i18n";
 import { ui } from "../../src/ui/form";
+import { Text } from "../../src/ui/text";
 
 /** Seconds before "send a new code" is offered (the server allows 3 codes per mobile per hour). */
 const RESEND_AFTER = 60;

@@ -1,11 +1,12 @@
 import { router } from "expo-router";
-import { Text, View } from "react-native";
+import { View } from "react-native";
 import { type TodayTrip, useHome, useMarkRead, useSetLanguage } from "../../src/api/parent";
 import { LIVE_LOCATION_ENABLED } from "../../src/features";
 import { LANG_NAMES, t, tf } from "../../src/i18n";
 import { istDate, istTime, tripStateKey } from "../../src/parent/format";
 import { useLangSuggestion } from "../../src/parent/langPrompt";
 import { Button, Card, Empty, H, Line, Page, Section, s } from "../../src/ui/kit";
+import { Text } from "../../src/ui/text";
 
 const TONE = {
   "trip.absent": "amber",

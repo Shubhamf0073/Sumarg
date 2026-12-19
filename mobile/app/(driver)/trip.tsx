@@ -1,6 +1,6 @@
 import { useLocalSearchParams } from "expo-router";
 import { useState } from "react";
-import { Modal, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
+import { Modal, Pressable, StyleSheet, TextInput, View } from "react-native";
 import {
   type CrewStudent,
   type CrewTrip,
@@ -23,6 +23,7 @@ import { type StringKey, t, tf } from "../../src/i18n";
 import { errorKey, plannedAt } from "../../src/parent/format";
 import { bold } from "../../src/ui/font";
 import { Button, C, Card, Chips, Empty, H, Line, Page, s } from "../../src/ui/kit";
+import { Text } from "../../src/ui/text";
 
 const codeOf = (e: unknown) => (e instanceof ApiError ? e.code : undefined);
 

@@ -1,17 +1,55 @@
 {
   "$schema": "https://biomejs.dev/schemas/2.6.8/schema.json",
   "files": {
-    "includes": ["app/**", "src/**", "app.config.ts", "!src/api/schema.d.ts"]
+    "includes": [
+      "app/**",
+      "src/**",
+      "app.config.ts",
+      "!src/api/schema.d.ts"
+    ]
   },
-  "formatter": { "indentStyle": "space", "indentWidth": 2, "lineWidth": 100 },
+  "formatter": {
+    "indentStyle": "space",
+    "indentWidth": 2,
+    "lineWidth": 100
+  },
   "linter": {
     "enabled": true,
     "rules": {
       "preset": "recommended",
       "correctness": {
-        "noReactNativeRawText": { "level": "error", "options": { "skip": ["H", "Line"] } }
+        "noReactNativeRawText": {
+          "level": "error",
+          "options": {
+            "skip": [
+              "H",
+              "Line"
+            ]
+          }
+        }
+      },
+      "style": {
+        "noRestrictedImports": {
+          "level": "error",
+          "options": {
+            "paths": {
+              "react-native": {
+                "importNames": [
+                  "Text"
+                ],
+                "message": "Use Text from src/ui/text: Android clips text without a named font (M11.4)."
+              }
+            }
+          }
+        }
       }
     }
   },
-  "assist": { "actions": { "source": { "organizeImports": "on" } } }
+  "assist": {
+    "actions": {
+      "source": {
+        "organizeImports": "on"
+      }
+    }
+  }
 }

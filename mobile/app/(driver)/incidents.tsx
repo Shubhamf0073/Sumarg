@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Image, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import { Image, Pressable, ScrollView, StyleSheet, TextInput, View } from "react-native";
 import { useReportIncident, useToday } from "../../src/api/crew";
 import { ApiError } from "../../src/api/parent";
 import { CameraSheet } from "../../src/driver/CameraSheet";
@@ -7,6 +7,7 @@ import { newKey, pickTrip } from "../../src/driver/logic";
 import { t, tf } from "../../src/i18n";
 import { errorKey } from "../../src/parent/format";
 import { Button, Card, Chips, H, Line, s } from "../../src/ui/kit";
+import { Text } from "../../src/ui/text";
 
 const KINDS = [
   "breakdown",

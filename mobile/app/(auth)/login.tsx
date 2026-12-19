@@ -5,7 +5,6 @@ import {
   KeyboardAvoidingView,
   Platform,
   Pressable,
-  Text,
   TextInput,
   View,
 } from "react-native";
@@ -18,6 +17,7 @@ import {
 } from "../../src/api/auth";
 import { t } from "../../src/i18n";
 import { ui } from "../../src/ui/form";
+import { Text } from "../../src/ui/text";
 
 /** Parent sign-in, step 1: school code (from the invite) and mobile → an SMS code. */
 export default function Login() {

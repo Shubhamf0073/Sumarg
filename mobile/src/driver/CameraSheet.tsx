@@ -1,8 +1,9 @@
 import { type BarcodeScanningResult, CameraView, useCameraPermissions } from "expo-camera";
 import { useEffect, useRef, useState } from "react";
-import { Modal, StyleSheet, Text, View } from "react-native";
+import { Modal, StyleSheet, View } from "react-native";
 import { type StringKey, t } from "../i18n";
 import { Button, s } from "../ui/kit";
+import { Text } from "../ui/text";
 import { base64Bytes, MAX_PHOTO_BYTES, PHOTO_QUALITIES, smallPictureSize } from "./logic";
 
 type Props =

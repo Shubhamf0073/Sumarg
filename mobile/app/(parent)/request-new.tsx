@@ -1,6 +1,6 @@
 import { router } from "expo-router";
 import { useState } from "react";
-import { ActivityIndicator, ScrollView, Text, TextInput, View } from "react-native";
+import { ActivityIndicator, ScrollView, TextInput, View } from "react-native";
 import {
   ApiError,
   type RequestFields,
@@ -12,6 +12,7 @@ import { t } from "../../src/i18n";
 import { errorKey } from "../../src/parent/format";
 import { requestDetails } from "../../src/parent/request";
 import { Button, Card, Chips, s } from "../../src/ui/kit";
+import { Text } from "../../src/ui/text";
 
 type Kind = RequestFields["kind"];
 type Relation = NonNullable<RequestFields["details"]["relation"]>;

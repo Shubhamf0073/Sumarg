@@ -1,11 +1,12 @@
 import { useLocalSearchParams } from "expo-router";
-import { Text, View } from "react-native";
+import { View } from "react-native";
 import { useTrip } from "../../../src/api/parent";
 import { BOARDING_PHOTOS_ENABLED, LIVE_LOCATION_ENABLED } from "../../../src/features";
 import { t } from "../../../src/i18n";
 import { istTime } from "../../../src/parent/format";
 import { bold } from "../../../src/ui/font";
 import { Card, H, Line, Page, PhotoLink, Section, s } from "../../../src/ui/kit";
+import { Text } from "../../../src/ui/text";
 
 /** A trip's timeline: every stop planned vs actual, and my children's board/alight events at their stops. */
 export default function TripScreen() {

@@ -5,7 +5,6 @@ import {
   KeyboardAvoidingView,
   Platform,
   Pressable,
-  Text,
   TextInput,
   View,
 } from "react-native";
@@ -19,6 +18,7 @@ import {
 } from "../../src/api/auth";
 import { t } from "../../src/i18n";
 import { ui } from "../../src/ui/form";
+import { Text } from "../../src/ui/text";
 
 /** Driver/attendant sign-in: school code, mobile and PIN. On success the root layout moves to the driver tabs, or to
  * the change-PIN screen while the PIN is the one the school set. */

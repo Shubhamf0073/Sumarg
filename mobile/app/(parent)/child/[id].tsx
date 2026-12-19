@@ -1,10 +1,11 @@
 import { router, useLocalSearchParams } from "expo-router";
-import { Text, View } from "react-native";
+import { View } from "react-native";
 import { ApiError, useCancelAbsence, useChild } from "../../../src/api/parent";
 import { BOARDING_PHOTOS_ENABLED, LIVE_LOCATION_ENABLED } from "../../../src/features";
 import { t } from "../../../src/i18n";
 import { errorKey, istDate, istTime, plannedAt } from "../../../src/parent/format";
 import { Button, Card, Empty, H, Line, Page, PhotoLink, Section, s } from "../../../src/ui/kit";
+import { Text } from "../../../src/ui/text";
 
 /** A child's card: routes and stop, other guardians, standing absences (cancel), the last 14 days of boardings. */
 export default function ChildScreen() {

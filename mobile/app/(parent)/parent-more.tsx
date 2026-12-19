@@ -1,10 +1,10 @@
 import { router } from "expo-router";
-import { Text } from "react-native";
 import { ApiError, useHome, useSetLanguage } from "../../src/api/parent";
 import { currentLang, LANG_NAMES, LANGS, t, useLang } from "../../src/i18n";
 import { errorKey } from "../../src/parent/format";
 import { useSignOut } from "../../src/session/signOut";
 import { Button, Card, Chips, Page, Section, s } from "../../src/ui/kit";
+import { Text } from "../../src/ui/text";
 
 /** More: language (app + push, Phase 1's only setting), requests, sign out. */
 export default function ParentMore() {

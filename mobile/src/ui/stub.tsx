@@ -1,6 +1,7 @@
-import { StyleSheet, Text, View } from "react-native";
+import { StyleSheet, View } from "react-native";
 import { type StringKey, t } from "../i18n";
 import { bold } from "./font";
+import { Text } from "./text";
 
 /** Placeholder body for tab screens until the matching mobile-screen task lands. */
 export function Stub({ title }: { title: StringKey }) {

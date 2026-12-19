@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Modal, Pressable, StyleSheet, Text, View } from "react-native";
+import { Modal, Pressable, StyleSheet, View } from "react-native";
 import { useSOS } from "../api/crew";
 import { ApiError } from "../api/parent";
 import { SOS_ENABLED } from "../features";
@@ -7,6 +7,7 @@ import { t, tf } from "../i18n";
 import { errorKey, istTime } from "../parent/format";
 import { bold } from "../ui/font";
 import { Button, C, Card, s } from "../ui/kit";
+import { Text } from "../ui/text";
 import { newKey } from "./logic";
 import { phonePosition } from "./position";
 

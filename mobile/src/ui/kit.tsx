@@ -8,13 +8,13 @@ import {
   RefreshControl,
   ScrollView,
   StyleSheet,
-  Text,
   View,
 } from "react-native";
 import { ApiError, photoSource } from "../api/parent";
 import { type StringKey, t } from "../i18n";
 import { errorKey } from "../parent/format";
 import { bold } from "./font";
+import { Text } from "./text";
 
 /**
  * Parent screen building blocks. Colours are explicit on every surface so screens read the same in light and dark

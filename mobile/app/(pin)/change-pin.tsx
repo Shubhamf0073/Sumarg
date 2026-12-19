@@ -4,7 +4,6 @@ import {
   KeyboardAvoidingView,
   Platform,
   Pressable,
-  Text,
   TextInput,
   View,
 } from "react-native";
@@ -12,6 +11,7 @@ import { PIN_RE, SignInError, useChangePin } from "../../src/api/auth";
 import { t } from "../../src/i18n";
 import { useSignOut } from "../../src/session/signOut";
 import { ui } from "../../src/ui/form";
+import { Text } from "../../src/ui/text";
 
 const digits = (v: string) => v.replace(/\D/g, "").slice(0, 6);
 

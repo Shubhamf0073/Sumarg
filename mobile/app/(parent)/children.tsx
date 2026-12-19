@@ -1,7 +1,7 @@
 import { router } from "expo-router";
-import { Text } from "react-native";
 import { useHome } from "../../src/api/parent";
 import { Card, Empty, H, Page } from "../../src/ui/kit";
+import { Text } from "../../src/ui/text";
 
 /** My children (from home's list, no extra call); a tap opens the child's card. */
 export default function Children() {

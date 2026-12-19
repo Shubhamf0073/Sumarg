@@ -1,10 +1,11 @@
 import { router, useLocalSearchParams } from "expo-router";
 import { useState } from "react";
-import { ScrollView, Text, TextInput } from "react-native";
+import { ScrollView, TextInput } from "react-native";
 import { type AbsenceFields, ApiError, useHome, useMarkAbsent } from "../../src/api/parent";
 import { t } from "../../src/i18n";
 import { absenceDates, errorKey } from "../../src/parent/format";
 import { Button, Card, Chips, Line, s } from "../../src/ui/kit";
+import { Text } from "../../src/ui/text";
 
 type Direction = AbsenceFields["direction"];
 

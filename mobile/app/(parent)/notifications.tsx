@@ -1,8 +1,9 @@
 import { router } from "expo-router";
-import { Text, View } from "react-native";
+import { View } from "react-native";
 import { useNotifications } from "../../src/api/parent";
 import { deepLink, istDate, istTime } from "../../src/parent/format";
-import { Button, Card, Empty, H, Line, Page } from "../../src/ui/kit";
+import { Button, Card, Empty, H, Line, Page, s } from "../../src/ui/kit";
+import { Text } from "../../src/ui/text";
 
 /** My pushes of the last 30 days, newest first; a tap follows the push's deep link. */
 export default function Notifications() {
@@ -20,7 +21,7 @@ export default function Notifications() {
               <View style={{ flex: 1 }}>
                 <H>{n.title}</H>
               </View>
-              <Text style={{ color: "#475569", fontSize: 13 }}>
+              <Text style={[s.time, { color: "#475569", fontSize: 13 }]}>
                 {istDate(n.at)} {istTime(n.at)}
               </Text>
             </View>
