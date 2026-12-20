@@ -419,6 +419,26 @@ func (q *Queries) GetSchoolPackageForEdit(ctx context.Context, tenantID int64, i
 	return i, err
 }
 
+const getSchoolSwitches = `-- name: GetSchoolSwitches :one
+SELECT coalesce(s.live_location, false)::boolean AS live_location,
+       coalesce(s.photo_on_tap, false)::boolean AS photo_on_tap
+FROM tenants t LEFT JOIN tenant_settings s ON s.tenant_id = t.id
+WHERE t.id = $1
+`
+
+type GetSchoolSwitchesRow struct {
+	LiveLocation bool
+	PhotoOnTap   bool
+}
+
+// School page: the school's halves of the parent features (M8R.11b); no settings row reads as off.
+func (q *Queries) GetSchoolSwitches(ctx context.Context, id int64) (GetSchoolSwitchesRow, error) {
+	row := q.db.QueryRow(ctx, getSchoolSwitches, id)
+	var i GetSchoolSwitchesRow
+	err := row.Scan(&i.LiveLocation, &i.PhotoOnTap)
+	return i, err
+}
+
 const insertPlatformAuditTenant = `-- name: InsertPlatformAuditTenant :exec
 INSERT INTO platform_audit_log (platform_user_id, actor_name, action, tenant_id, entity, entity_id, summary, changes,
                                 ip, request_id)
@@ -591,6 +611,28 @@ func (q *Queries) ListSchools(ctx context.Context, after int64, lim int32) ([]Li
 	return items, nil
 }
 
+const lockSchoolSwitches = `-- name: LockSchoolSwitches :one
+SELECT coalesce(s.live_location, false)::boolean AS live_location,
+       coalesce(s.photo_on_tap, false)::boolean AS photo_on_tap
+FROM tenants t LEFT JOIN tenant_settings s ON s.tenant_id = t.id
+WHERE t.id = $1
+FOR NO KEY UPDATE OF t
+`
+
+type LockSchoolSwitchesRow struct {
+	LiveLocation bool
+	PhotoOnTap   bool
+}
+
+// School page → switches: the values now, the school row locked so two admins' saves run one after the other
+// (NO KEY UPDATE: the school's other writes, which only need its key, are not held up). No row → no such school.
+func (q *Queries) LockSchoolSwitches(ctx context.Context, id int64) (LockSchoolSwitchesRow, error) {
+	row := q.db.QueryRow(ctx, lockSchoolSwitches, id)
+	var i LockSchoolSwitchesRow
+	err := row.Scan(&i.LiveLocation, &i.PhotoOnTap)
+	return i, err
+}
+
 const reactivateSchoolLogin = `-- name: ReactivateSchoolLogin :execrows
 UPDATE users SET is_active = true, password_hash = $1, must_change_secret = true, version = version + 1
 WHERE tenant_id = $2 AND id = $3 AND role IN ('owner','admin') AND NOT is_active
@@ -691,6 +733,19 @@ func (q *Queries) SetSchoolStatus(ctx context.Context, status string, reason *st
 	var status_2 string
 	err := row.Scan(&status_2)
 	return status_2, err
+}
+
+const setSchoolSwitches = `-- name: SetSchoolSwitches :exec
+INSERT INTO tenant_settings (tenant_id, live_location, photo_on_tap)
+VALUES ($1, $2, $3)
+ON CONFLICT (tenant_id) DO UPDATE
+SET live_location = EXCLUDED.live_location, photo_on_tap = EXCLUDED.photo_on_tap, updated_at = now()
+`
+
+// School page → switches: store both (a school without a settings row gets one with the other defaults).
+func (q *Queries) SetSchoolSwitches(ctx context.Context, tenantID int64, liveLocation bool, photoOnTap bool) error {
+	_, err := q.db.Exec(ctx, setSchoolSwitches, tenantID, liveLocation, photoOnTap)
+	return err
 }
 
 const spendUserSecretLinks = `-- name: SpendUserSecretLinks :exec

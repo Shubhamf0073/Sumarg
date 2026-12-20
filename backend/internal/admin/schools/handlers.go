@@ -27,6 +27,7 @@ const (
 	PathReactivate = "/api/admin/schools/{id}/users/{user_id}/reactivate"
 	PathStatus     = "/api/admin/schools/{id}/status"
 	PathPackage    = "/api/admin/schools/{id}/package/{package_id}"
+	PathSwitches   = "/api/admin/schools/{id}/switches"
 )
 
 // Who may do what. Superadmin always may (adminauth.Require).
@@ -98,6 +99,11 @@ func Register(api huma.API) {
 		Errors: []int{http.StatusUnauthorized, http.StatusForbidden, http.StatusNotFound, http.StatusConflict,
 			http.StatusUnprocessableEntity},
 	}, editPackageOp)
+	huma.Register(api, huma.Operation{
+		OperationID: "schools-set-switches", Method: http.MethodPatch, Path: PathSwitches, Tags: tags,
+		Summary: "Set the school's halves of the parent features (live location, boarding photos); each takes effect only while its config half is on",
+		Errors:  []int{http.StatusUnauthorized, http.StatusForbidden, http.StatusNotFound, http.StatusConflict},
+	}, setSwitchesOp)
 }
 
 // ── shapes ──
@@ -259,6 +265,14 @@ type SchoolDetail struct {
 	Campuses         []CampusRow `json:"campuses"`
 	Logins           []LoginRow  `json:"logins"`
 	Package          *PackageRow `json:"package" doc:"null = no active package"`
+	Switches         Switches    `json:"switches"`
+}
+
+// Switches are the school's halves of the parent features (tenant_settings; M8R.11b): a feature is on for the
+// school's parents only while its config half (GET /api/admin/me features) is on too.
+type Switches struct {
+	LiveLocation bool `json:"live_location" doc:"live map, ETA and stop names; with config LIVE_LOCATION_ENABLED"`
+	PhotoOnTap   bool `json:"photo_on_tap" doc:"boarding photo links; with config BOARDING_PHOTOS_ENABLED"`
 }
 
 // CampusRow is a campus on the school page.
@@ -451,4 +465,29 @@ func editPackageOp(ctx context.Context, in *packageIn) (*packageOut, error) {
 		return nil, err
 	}
 	return &packageOut{Body: *row}, nil
+}
+
+type switchesIn struct {
+	ID   int64 `path:"id" minimum:"1"`
+	Body struct {
+		From Switches `json:"from" doc:"the values you saw (409 if they changed)"`
+		Switches
+	}
+	ip *netip.Addr
+}
+
+func (in *switchesIn) Resolve(ctx huma.Context) []error { in.ip = adminauth.ClientIP(ctx); return nil }
+
+type switchesOut struct{ Body Switches }
+
+func setSwitchesOp(ctx context.Context, in *switchesIn) (*switchesOut, error) {
+	p, err := adminauth.Require(ctx, writers...)
+	if err != nil {
+		return nil, err
+	}
+	sw, err := setSwitches(ctx, p, in.ip, in.ID, in.Body.From, in.Body.Switches)
+	if err != nil {
+		return nil, err
+	}
+	return &switchesOut{Body: *sw}, nil
 }

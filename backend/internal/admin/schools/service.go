@@ -35,6 +35,8 @@ var (
 		"That school code is already used. Pick another one.")
 	errStageChanged = httpx.NewError(http.StatusConflict, "stage_changed",
 		"Someone moved this school meanwhile. Reload and try again.")
+	errSwitchesChanged = httpx.NewError(http.StatusConflict, "switches_changed",
+		"Someone changed these switches meanwhile. Reload and try again.")
 	errCampusDup = httpx.NewError(http.StatusUnprocessableEntity, "campus_code_duplicate",
 		"Two campuses have the same code.")
 	errAgent = httpx.NewError(http.StatusUnprocessableEntity, "agent_invalid",
@@ -240,6 +242,11 @@ func getSchool(ctx context.Context, id int64) (*SchoolDetail, error) {
 			d.Campuses = append(d.Campuses, CampusRow{ID: c.ID, Code: c.Code, Name: c.Name, Lat: c.Lat, Lon: c.Lon,
 				GeofenceM: c.GeofenceM, IsActive: c.IsActive})
 		}
+		sw, err := q.GetSchoolSwitches(ctx, id)
+		if err != nil {
+			return err
+		}
+		d.Switches = Switches{LiveLocation: sw.LiveLocation, PhotoOnTap: sw.PhotoOnTap}
 		users, err := q.ListSchoolPortalUsers(ctx, id)
 		if err != nil {
 			return err
@@ -305,6 +312,55 @@ func moveStage(ctx context.Context, p *adminauth.Principal, ip *netip.Addr, id i
 		return "", nil, err
 	}
 	return row.OnboardingStage, dateOut(row.GoLiveOn), nil
+}
+
+// setSwitches stores the school's halves of the parent features if they are still from (409 otherwise); the same
+// values again write nothing. The school row is locked for the read-compare-write, so two saves don't interleave.
+func setSwitches(ctx context.Context, p *adminauth.Principal, ip *netip.Addr, id int64, from, to Switches) (
+	*Switches, error) {
+	inPlatform, err := adminauth.Platform(ctx)
+	if err != nil {
+		return nil, err
+	}
+	err = inPlatform(ctx, func(tx pgx.Tx) error {
+		q := platformq.New(tx)
+		cur, err := q.LockSchoolSwitches(ctx, id)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return errNotFound
+		}
+		if err != nil {
+			return err
+		}
+		if (Switches{LiveLocation: cur.LiveLocation, PhotoOnTap: cur.PhotoOnTap}) != from {
+			return errSwitchesChanged
+		}
+		if from == to {
+			return nil
+		}
+		if err := q.SetSchoolSwitches(ctx, id, to.LiveLocation, to.PhotoOnTap); err != nil {
+			return err
+		}
+		changes := map[string]any{
+			"before": map[string]bool{"live_location": from.LiveLocation, "photo_on_tap": from.PhotoOnTap},
+			"after":  map[string]bool{"live_location": to.LiveLocation, "photo_on_tap": to.PhotoOnTap},
+		}
+		return audit(ctx, q, p, ip, id, "school.switches_changed", "tenant", id,
+			"Parent features: "+switchSummary(to), changes)
+	})
+	if err != nil {
+		return nil, err
+	}
+	return &to, nil
+}
+
+func switchSummary(s Switches) string {
+	onOff := func(b bool) string {
+		if b {
+			return "on"
+		}
+		return "off"
+	}
+	return "live location " + onOff(s.LiveLocation) + ", boarding photos " + onOff(s.PhotoOnTap)
 }
 
 // reissueLink replaces a portal user's set-password links with a new one (the old ones stop working).

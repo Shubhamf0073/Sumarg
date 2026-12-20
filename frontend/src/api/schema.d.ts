@@ -192,6 +192,23 @@ export interface paths {
         patch: operations["schools-set-status"];
         trace?: never;
     };
+    "/api/admin/schools/{id}/switches": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Set the school's halves of the parent features (live location, boarding photos); each takes effect only while its config half is on */
+        patch: operations["schools-set-switches"];
+        trace?: never;
+    };
     "/api/admin/schools/{id}/users/{user_id}/deactivate": {
         parameters: {
             query?: never;
@@ -3485,6 +3502,7 @@ export interface components {
             status: "trial" | "active" | "past_due" | "suspended" | "cancelled";
             /** @description set while suspended */
             suspend_reason: string | null;
+            switches: components["schemas"]["Switches"];
         };
         SchoolIn: {
             address: string;
@@ -3859,6 +3877,20 @@ export interface components {
             transport: boolean;
             /** Format: int32 */
             version: number;
+        };
+        Switches: {
+            /** @description live map, ETA and stop names; with config LIVE_LOCATION_ENABLED */
+            live_location: boolean;
+            /** @description boarding photo links; with config BOARDING_PHOTOS_ENABLED */
+            photo_on_tap: boolean;
+        };
+        SwitchesInBody: {
+            /** @description the values you saw (409 if they changed) */
+            from: components["schemas"]["Switches"];
+            /** @description live map, ETA and stop names; with config LIVE_LOCATION_ENABLED */
+            live_location: boolean;
+            /** @description boarding photo links; with config BOARDING_PHOTOS_ENABLED */
+            photo_on_tap: boolean;
         };
         Trip: {
             attendant: components["schemas"]["CrewRef"];
@@ -4954,6 +4986,86 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["StatusOutBody"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+        };
+    };
+    "schools-set-switches": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SwitchesInBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Switches"];
                 };
             };
             /** @description Unauthorized */

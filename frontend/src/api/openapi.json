@@ -5676,6 +5676,9 @@
               "string",
               "null"
             ]
+          },
+          "switches": {
+            "$ref": "#/components/schemas/Switches"
           }
         },
         "required": [
@@ -5693,6 +5696,7 @@
           "campuses",
           "logins",
           "package",
+          "switches",
           "id",
           "code",
           "display_name",
@@ -6747,6 +6751,47 @@
           "section",
           "transport",
           "status"
+        ],
+        "type": "object"
+      },
+      "Switches": {
+        "additionalProperties": false,
+        "properties": {
+          "live_location": {
+            "description": "live map, ETA and stop names; with config LIVE_LOCATION_ENABLED",
+            "type": "boolean"
+          },
+          "photo_on_tap": {
+            "description": "boarding photo links; with config BOARDING_PHOTOS_ENABLED",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "live_location",
+          "photo_on_tap"
+        ],
+        "type": "object"
+      },
+      "SwitchesInBody": {
+        "additionalProperties": false,
+        "properties": {
+          "from": {
+            "$ref": "#/components/schemas/Switches",
+            "description": "the values you saw (409 if they changed)"
+          },
+          "live_location": {
+            "description": "live map, ETA and stop names; with config LIVE_LOCATION_ENABLED",
+            "type": "boolean"
+          },
+          "photo_on_tap": {
+            "description": "boarding photo links; with config BOARDING_PHOTOS_ENABLED",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "from",
+          "live_location",
+          "photo_on_tap"
         ],
         "type": "object"
       },
@@ -8887,6 +8932,109 @@
           }
         },
         "summary": "Change a school's billing status (allowed transitions only; suspend/cancel need a reason; cancelled is final)",
+        "tags": [
+          "admin-schools"
+        ]
+      }
+    },
+    "/api/admin/schools/{id}/switches": {
+      "patch": {
+        "operationId": "schools-set-switches",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SwitchesInBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Switches"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Set the school's halves of the parent features (live location, boarding photos); each takes effect only while its config half is on",
         "tags": [
           "admin-schools"
         ]

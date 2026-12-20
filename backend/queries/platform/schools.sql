@@ -177,3 +177,26 @@ RETURNING version;
 -- name: SetSchoolPrice :exec
 -- School page → edit package: the school's price follows its active package's (the next package starts from it).
 UPDATE tenants SET price_per_student_paise = @price_per_student_paise, updated_at = now() WHERE id = @id;
+
+-- name: GetSchoolSwitches :one
+-- School page: the school's halves of the parent features (M8R.11b); no settings row reads as off.
+SELECT coalesce(s.live_location, false)::boolean AS live_location,
+       coalesce(s.photo_on_tap, false)::boolean AS photo_on_tap
+FROM tenants t LEFT JOIN tenant_settings s ON s.tenant_id = t.id
+WHERE t.id = @id;
+
+-- name: LockSchoolSwitches :one
+-- School page → switches: the values now, the school row locked so two admins' saves run one after the other
+-- (NO KEY UPDATE: the school's other writes, which only need its key, are not held up). No row → no such school.
+SELECT coalesce(s.live_location, false)::boolean AS live_location,
+       coalesce(s.photo_on_tap, false)::boolean AS photo_on_tap
+FROM tenants t LEFT JOIN tenant_settings s ON s.tenant_id = t.id
+WHERE t.id = @id
+FOR NO KEY UPDATE OF t;
+
+-- name: SetSchoolSwitches :exec
+-- School page → switches: store both (a school without a settings row gets one with the other defaults).
+INSERT INTO tenant_settings (tenant_id, live_location, photo_on_tap)
+VALUES (@tenant_id, @live_location, @photo_on_tap)
+ON CONFLICT (tenant_id) DO UPDATE
+SET live_location = EXCLUDED.live_location, photo_on_tap = EXCLUDED.photo_on_tap, updated_at = now();

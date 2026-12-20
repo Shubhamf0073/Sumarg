@@ -17,8 +17,10 @@ import {
   useSchool,
   useSchools,
   useSetStatus,
+  useSetSwitches,
 } from "../api/schools";
 import { formatDate } from "../lib/dates";
+import { useAdminFeatures } from "../lib/features";
 import { paiseFromRupees, rupees } from "../lib/money";
 
 const STATUS_BADGE: Record<string, string> = {
@@ -217,6 +219,8 @@ function SchoolView({ s }: { s: SchoolDetail }) {
 
       <Billing s={s} />
 
+      <ParentFeatures key={`${s.switches.live_location}.${s.switches.photo_on_tap}`} s={s} />
+
       <section className="card mt16">
         <div className="card-h">
           <span className="card-t">Campuses · package</span>
@@ -376,6 +380,77 @@ function Logins({ s }: { s: SchoolDetail }) {
 }
 
 const NEEDS_REASON: Status[] = ["suspended", "cancelled"];
+
+/**
+ * The school's halves of the parent features (M8R.11b; support or superadmin save, the API enforces). A feature is
+ * on for parents only while the server's config half is on too. The photo switch hides while boarding photos are
+ * off on this server, like the wizard.
+ */
+function ParentFeatures({ s }: { s: SchoolDetail }) {
+  const me = useAdminMe();
+  const server = useAdminFeatures();
+  const set = useSetSwitches(s.id);
+  const [live, setLive] = useState(s.switches.live_location);
+  const [photo, setPhoto] = useState(s.switches.photo_on_tap);
+  const role = me.data?.role;
+  const canWrite = role === "support" || role === "superadmin";
+  const changed = live !== s.switches.live_location || photo !== s.switches.photo_on_tap;
+  return (
+    <section className="card mt16">
+      <div className="card-h">
+        <span className="card-t">Parent features</span>
+      </div>
+      <form
+        className="card-b"
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (!changed) return;
+          set.mutate({ from: s.switches, live_location: live, photo_on_tap: photo });
+        }}
+      >
+        <label className="row" style={{ gap: 8 }}>
+          <input
+            type="checkbox"
+            checked={live}
+            disabled={!canWrite}
+            onChange={(e) => setLive(e.target.checked)}
+          />
+          <span>Live location — parents' live map, ETA and stop names</span>
+        </label>
+        <p className="mut fs12">
+          {server.live_location
+            ? "On for this school's parents when ticked."
+            : "Stored only: live location is off on this server (LIVE_LOCATION_ENABLED)."}{" "}
+          Send the school's parents the updated privacy notice before turning this on (docs/07 §3).
+        </p>
+        {server.boarding_photos && (
+          <>
+            <label className="row mt8" style={{ gap: 8 }}>
+              <input
+                type="checkbox"
+                checked={photo}
+                disabled={!canWrite}
+                onChange={(e) => setPhoto(e.target.checked)}
+              />
+              <span>Boarding photos — photo links on parents' boarding history</span>
+            </label>
+            <p className="mut fs12">On for this school's parents when ticked.</p>
+          </>
+        )}
+        {canWrite && (
+          <button
+            className="btn btn-primary mt8"
+            type="submit"
+            disabled={!changed || set.isPending}
+          >
+            Save
+          </button>
+        )}
+        {set.error && <p role="alert">{set.error.message}</p>}
+      </form>
+    </section>
+  );
+}
 
 /** Billing (billing role or superadmin; the API enforces): status changes and edits to the active package. */
 function Billing({ s }: { s: SchoolDetail }) {

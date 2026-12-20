@@ -187,3 +187,21 @@ export function useEditPackage(id: number, packageId: number) {
     onSettled: () => qc.invalidateQueries({ queryKey: SCHOOLS }),
   });
 }
+
+/** The school's halves of the parent features (M8R.11b); each is on for parents only with its config half. */
+export type Switches = components["schemas"]["Switches"];
+
+export function useSetSwitches(id: number) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (body: { from: Switches } & Switches) => {
+      const { data, error, response } = await api.PATCH("/api/admin/schools/{id}/switches", {
+        params: { path: { id } },
+        body,
+      });
+      if (error || !data) fail(response.status, error?.message, "Could not save the switches.");
+      return data;
+    },
+    onSettled: () => qc.invalidateQueries({ queryKey: SCHOOLS }),
+  });
+}
