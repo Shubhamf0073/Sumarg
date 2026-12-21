@@ -159,8 +159,8 @@ type Alert struct {
 var (
 	nameRE = regexp.MustCompile(`^[a-z][a-z0-9-]{1,15}$`) // school codes are "sim-<name>-a-xxxxxx" (≤ 30)
 	codeRE = regexp.MustCompile(`^[A-Z0-9-]{2,12}$`)
-	// 4/7/10-byte UIDs (docs/13 §3). UHF EPC ids (24/32 hex, M8R.3) wait for rfid_cards to take them (M8R.5).
-	cardRE = regexp.MustCompile(`^(?:[0-9A-F]{8}|[0-9A-F]{14}|[0-9A-F]{20})$`)
+	// protocol.CardIDPattern (docs/13 §3): 4/7/10-byte UIDs or UHF EPC ids of 96/128 bits, as rfid_cards (M8R.5).
+	cardRE = regexp.MustCompile(`^(?:[0-9A-F]{8}|[0-9A-F]{14}|[0-9A-F]{20}|[0-9A-F]{24}|[0-9A-F]{32})$`)
 	kindRE = regexp.MustCompile(`^[A-Z_]{2,24}$`) // unit_events.kind
 )
 

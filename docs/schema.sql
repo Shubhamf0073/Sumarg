@@ -507,7 +507,9 @@ CREATE TABLE rfid_cards (
     id            bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     tenant_id     bigint  NOT NULL REFERENCES tenants(id),
     student_id    bigint  NOT NULL,
-    uid           text    NOT NULL CHECK (uid ~ '^[0-9A-F]{8,20}$'),   -- card UID, hex
+    uid           text    NOT NULL                     -- card id, uppercase hex, the lengths of protocol.CardIDPattern
+                  CONSTRAINT rfid_cards_uid_check      -- (docs/13 §3): a 13.56 MHz UID of 4/7/10 bytes or a UHF EPC of
+                  CHECK (uid ~ '^([0-9A-F]{8}|[0-9A-F]{14}|[0-9A-F]{20}|[0-9A-F]{24}|[0-9A-F]{32})$'),   -- 96/128 bits
     issued_at     timestamptz NOT NULL DEFAULT now(),
     revoked_at    timestamptz,
     revoke_reason text,

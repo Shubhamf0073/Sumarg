@@ -2,15 +2,18 @@ import { useState } from "react";
 import { useIssueCard, useRevokeCard, useStudent } from "../api/students";
 import { formatDate } from "../lib/dates";
 
-/** Same rule as the server (students.NormalizeUID): separators dropped, uppercased, hex of a 4/7/10-byte UID. */
+/**
+ * Same rule as the server (students.NormalizeUID): separators dropped, uppercased; hex of a UHF EPC (96/128 bits, 24/32
+ * characters) or of an older 13.56 MHz card's 4/7/10-byte UID (8/14/20).
+ */
 export function normalizeUID(s: string): string | null {
   const u = s.replace(/[\s:-]/g, "").toUpperCase();
-  return /^[0-9A-F]+$/.test(u) && [8, 14, 20].includes(u.length) ? u : null;
+  return /^[0-9A-F]+$/.test(u) && [8, 14, 20, 24, 32].includes(u.length) ? u : null;
 }
 
 /**
- * A student's RFID card. The USB desk reader is a keyboard: with the UID box focused, a tap types the UID and Enter,
- * which issues the card. A new card replaces the current one; the buses carrying the student get it with their next
+ * A student's RFID card. The USB UHF desk reader, in keyboard mode, types the card's EPC and Enter into the focused
+ * box, which issues the card; or staff type the id printed on it. A new card replaces the current one; the buses carrying the student get it with their next
  * roster (docs/13 §6).
  */
 export function StudentCardForm({
@@ -67,8 +70,8 @@ export function StudentCardForm({
             autoComplete="off"
             spellCheck={false}
             maxLength={64}
-            aria-label="Card UID"
-            placeholder="Tap the card on the desk reader, or type the UID"
+            aria-label="Card id"
+            placeholder="Hold the card on the desk reader, or type its id"
             style={{ minWidth: 320, fontFamily: "monospace" }}
             value={uid}
             onChange={(e) => setUid(e.target.value)}
@@ -78,8 +81,8 @@ export function StudentCardForm({
           </button>
           {uid.trim() !== "" && !normal && (
             <span className="mut fs12">
-              8, 14 or 20 hex characters. A 10-digit number means the reader is set to decimal: set
-              it to hex.
+              24 or 32 hex characters (8, 14 or 20 for an older card). Only digits means the reader
+              may be set to decimal: set it to hex.
             </span>
           )}
         </form>

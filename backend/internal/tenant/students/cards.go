@@ -21,7 +21,8 @@ import (
 
 var (
 	errUID = httpx.NewError(http.StatusUnprocessableEntity, "uid_invalid",
-		"That isn't a card UID: expect 8, 14 or 20 hex characters. Set the desk reader to hex output, or type the UID.")
+		"That isn't a card id: expect 24 or 32 hex characters (a UHF card's EPC), or 8, 14 or 20 (an older card). "+
+			"Set the desk reader to hex output, or type the id.")
 	errCardInUse = httpx.NewError(http.StatusConflict, "card_in_use",
 		"That card is already issued to another student. Revoke it there first.")
 	errStudentLeft = httpx.NewError(http.StatusConflict, "student_left",
@@ -37,16 +38,17 @@ type Card struct {
 
 var hexUID = regexp.MustCompile(`^[0-9A-F]+$`)
 
-// NormalizeUID turns what a desk reader (USB HID, types the UID + Enter) or a person typed into the stored form:
-// spaces, ':' and '-' dropped, uppercased, hex of a 4-, 7- or 10-byte ISO 14443 UID (what the unit's reader reports,
-// docs/14). Decimal output is refused, not converted: its byte order differs by reader model.
+// NormalizeUID turns what a desk reader (USB, keyboard mode: types the id + Enter) or a person typed into the stored
+// form: spaces, ':' and '-' dropped, uppercased; a UHF EPC of 96 or 128 bits (24/32 hex, what the Rev R unit reads) or
+// a 4-, 7- or 10-byte ISO 14443 UID (8/14/20 hex, older cards, docs/09 V26) — the lengths of protocol.CardIDPattern.
+// Decimal output is refused, not converted: its byte order differs by reader model.
 func NormalizeUID(s string) (string, bool) {
 	u := strings.ToUpper(strings.NewReplacer(" ", "", ":", "", "-", "", "\t", "").Replace(strings.TrimSpace(s)))
 	if !hexUID.MatchString(u) {
 		return "", false
 	}
 	switch len(u) {
-	case 8, 14, 20:
+	case 8, 14, 20, 24, 32:
 		return u, true
 	}
 	return "", false

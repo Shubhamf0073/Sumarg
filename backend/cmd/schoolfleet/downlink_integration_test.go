@@ -97,6 +97,17 @@ func TestDownlinkTwoSchools(t *testing.T) {
 		t.Fatalf("rosters: A %+v (ver %d) B %+v", ca.Cards, ca.RosterVer, cb.Cards)
 	}
 
+	// UHF EPC cards (M8R.5) replace them: each unit's roster carries its own school's EPC.
+	const epcA, epcB = "E28011700000020A1B2C3D4E", "E28011700000020A1B2C3D4E5F6A7B8C"
+	wantCode(t, "EPC A", e.do(t, issue(oa, A.student, epcA)), http.StatusOK, "")
+	wantCode(t, "EPC B", e.do(t, issue(ob, B.student, epcB)), http.StatusOK, "")
+	m = load()
+	ca, cb = m[A.unit], m[B.unit]
+	if len(ca.Cards) != 1 || ca.Cards[0].UID != epcA || len(cb.Cards) != 1 || cb.Cards[0].UID != epcB ||
+		ca.RosterVer != e.rosterVer(t, A.bus) || cb.RosterVer != e.rosterVer(t, B.bus) {
+		t.Fatalf("EPC rosters: A %+v (ver %d) B %+v (ver %d)", ca.Cards, ca.RosterVer, cb.Cards, cb.RosterVer)
+	}
+
 	// cfgVer: 1 for the first config, unchanged for the same hash, next for a new one.
 	ver := func(in ingest.UnitConfigInput, h string) int32 {
 		t.Helper()

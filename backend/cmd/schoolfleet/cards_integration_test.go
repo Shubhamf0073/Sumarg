@@ -3,7 +3,9 @@
 package main
 
 import (
+	"fmt"
 	"net/http"
+	"strings"
 	"testing"
 
 	"github.com/Shubhamf0073/previa-school-fleet/backend/internal/tenant/campuses"
@@ -181,6 +183,55 @@ func TestCardsTwoSchools(t *testing.T) {
 		with(left, "version", 3, "status", "active"))), http.StatusOK, "")
 	if e.rosterVer(t, bus2) <= v2 {
 		t.Fatal("coming back didn't bump")
+	}
+}
+
+// UHF EPC cards (M8R.5): a 96- or 128-bit EPC as a desk reader in keyboard mode types it is stored normalised, per
+// school; lengths a unit never accepts are refused; old 13.56 MHz UIDs stay valid next to them (docs/09 V26).
+func TestEPCCardsTwoSchools(t *testing.T) {
+	e, a, b := newAuthEnv(t)
+	oa, ob := e.owner(t, a), e.owner(t, b)
+	mainA, mainB := e.campusOf(t, a), e.campusOf(t, b)
+	student := func(p portal, campus int64, adm string) int64 {
+		t.Helper()
+		r := e.do(t, schoolCall(p, http.MethodPost, students.Path, studentBody(campus, adm)))
+		wantCode(t, "student "+adm, r, http.StatusCreated, "")
+		return idOf(r)
+	}
+	s1, s2, s3, sb := student(oa, mainA, "U1"), student(oa, mainA, "U2"), student(oa, mainA, "U3"),
+		student(ob, mainB, "U1")
+	const epc96, epc128 = "E28011700000020A1B2C3D4E", "E28011700000020A1B2C3D4E5F6A7B8C"
+
+	r := e.do(t, issue(oa, s1, "e2 80 11 70 00 00 02 0a 1b 2c 3d 4e\r\n"))
+	wantCode(t, "EPC-96 typed by a reader", r, http.StatusOK, "")
+	if r.body["uid"] != epc96 {
+		t.Fatalf("EPC-96 stored as %s", r.raw)
+	}
+	wantCode(t, "EPC-128", e.do(t, issue(oa, s2, epc128)), http.StatusOK, "")
+	wantCode(t, "old UID next to EPCs", e.do(t, issue(oa, s3, "04A1B2C3D4E5F6")), http.StatusOK, "")
+	for _, bad := range []string{"E28011700000020A1B2C3D", "E28011700000020A1B2C3D4E5F", epc128 + "AE",
+		"E28011700000020A1B2C3D4G"} {
+		wantCode(t, "uid "+bad, e.do(t, issue(oa, s3, bad)), http.StatusUnprocessableEntity, "uid_invalid")
+	}
+	wantCode(t, "EPC on another student", e.do(t, issue(oa, s3, strings.ToLower(epc96))), http.StatusConflict,
+		"card_in_use")
+	wantCode(t, "same EPC, other school", e.do(t, issue(ob, sb, epc96)), http.StatusOK, "")
+	wantCode(t, "other school's student", e.do(t, issue(ob, s1, epc128)), http.StatusNotFound, "not_found")
+	if n := e.count(t, `SELECT count(*) FROM rfid_cards WHERE tenant_id = $1 AND revoked_at IS NULL
+		AND uid IN ($2, $3)`, a.id, epc96, epc128); n != 2 {
+		t.Fatalf("school A's EPC cards: %d", n)
+	}
+	if n := e.count(t, `SELECT count(*) FROM rfid_cards WHERE tenant_id = $1 AND uid = $2`, b.id, epc96); n != 1 {
+		t.Fatalf("school B's EPC cards: %d", n)
+	}
+	// The database refuses what the unit never accepts, whoever writes it: a 10- and a 22-character id each hit the
+	// CHECK (a DO block, so the refusal doesn't abort the test's connection).
+	for _, bad := range []string{"04A1B2C3D4", "E28011700000020A1B2C3D"} {
+		e.exec(t, fmt.Sprintf(`DO $$ BEGIN
+			INSERT INTO rfid_cards (tenant_id, student_id, uid) VALUES (%d, %d, '%s');
+			RAISE EXCEPTION 'rfid_cards accepted %s';
+		EXCEPTION WHEN check_violation THEN NULL;
+		END $$`, a.id, s3, bad, bad))
 	}
 }
 
