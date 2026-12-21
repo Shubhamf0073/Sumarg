@@ -68,7 +68,7 @@ const (
 )
 
 // Rev R event kinds (M8R.3, docs/13 §3): the tapless UHF unit's door events, cabin scans and stopped/moving.
-// Ingest stores them only; reconciliation is M8R.4.
+// Ingest reconciles door events with cabin scans into boardings (M8R.4, docs/05 §3).
 const (
 	KindDoor    = "DOOR"
 	KindScan    = "SCAN"

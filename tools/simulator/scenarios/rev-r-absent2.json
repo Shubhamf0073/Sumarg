@@ -1,0 +1,44 @@
+{
+  "name": "rev-r-absent2",
+  "description": "Rev R reconciliation (M8R.4, docs/05 §3 rows 4 and 5): Student-1 gets off at Sola without a door read. The scan after Sola misses the card once — nothing yet; the scan after Thaltej misses it again — got off at the stop after the last sighting (Sola), by scan, flagged, parent told. Student-2 rides normally.",
+  "rev_r": true,
+  "route": {
+    "code": "R-07",
+    "direction": "to_school",
+    "speed_kmh": 25,
+    "dwell_s": 60,
+    "path": [
+      { "at": [23.03, 72.5], "stop": "Ghatlodia" },
+      { "at": [23.033, 72.504] },
+      { "at": [23.036, 72.508], "stop": "Sola" },
+      { "at": [23.039, 72.512] },
+      { "at": [23.042, 72.516], "stop": "Thaltej" },
+      { "at": [23.045, 72.52] },
+      { "at": [23.048, 72.524], "stop": "School gate", "radius_m": 80 }
+    ]
+  },
+  "report_s": 30,
+  "students": [
+    { "name": "Student-1", "card": "E28011606000020800000065", "stop": "Ghatlodia", "guardians": 2 },
+    { "name": "Student-2", "card": "E28011606000020800000066", "stop": "Ghatlodia" }
+  ],
+  "actions": [
+    { "stop": "Ghatlodia", "offset_s": 10, "door": "Student-1", "dir": "in" },
+    { "stop": "Ghatlodia", "offset_s": 20, "door": "Student-2", "dir": "in" },
+    { "stop": "Sola", "offset_s": 10, "door": "Student-1", "dir": "out", "missed": true },
+    { "stop": "School gate", "offset_s": 10, "door": "Student-2", "dir": "out" }
+  ],
+  "expect": {
+    "boardings": [
+      { "student": "Student-1", "kind": "board", "stop": "", "method": "door" },
+      { "student": "Student-2", "kind": "board", "stop": "", "method": "door" },
+      { "student": "Student-1", "kind": "alight", "stop": "", "method": "scan", "flagged": true },
+      { "student": "Student-2", "kind": "alight", "stop": "", "method": "door" }
+    ],
+    "tap_results": {},
+    "alerts": [],
+    "photos": 0,
+    "live": false,
+    "event_results": { "DOOR": { "board": 2, "alight": 1 }, "SCAN": { "scan": 5 } }
+  }
+}

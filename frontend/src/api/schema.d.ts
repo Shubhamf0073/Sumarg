@@ -2125,7 +2125,7 @@ export interface components {
             /** @enum {string} */
             kind: "board" | "alight";
             /** @enum {string} */
-            method: "rfid" | "manual";
+            method: "rfid" | "manual" | "door" | "scan";
         };
         CrewMember: {
             /**
@@ -2823,7 +2823,7 @@ export interface components {
             /** @enum {string} */
             kind: "board" | "alight";
             /** @enum {string} */
-            method: "rfid" | "manual";
+            method: "rfid" | "manual" | "door" | "scan";
             /**
              * Format: int64
              * @description null = off-stop
@@ -2962,7 +2962,7 @@ export interface components {
             /** @enum {string} */
             kind: "board" | "alight";
             /** @enum {string} */
-            method: "rfid" | "manual";
+            method: "rfid" | "manual" | "door" | "scan";
             /** @description null = away from any stop */
             stop_name: string | null;
             /** Format: int64 */
@@ -3228,7 +3228,7 @@ export interface components {
             /** @enum {string} */
             kind: "board" | "alight";
             /** @enum {string} */
-            method: "rfid" | "manual";
+            method: "rfid" | "manual" | "door" | "scan";
             /** Format: int64 */
             stop_id: number | null;
         };

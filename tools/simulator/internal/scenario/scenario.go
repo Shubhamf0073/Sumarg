@@ -31,7 +31,8 @@ type Scenario struct {
 	// RevR: the unit is a Rev R (tapless UHF, docs/12 §0; protocol M8R.3): no fixes (records carry tq:1 and no
 	// position), no photos; STOPPED / MOVING at each stop, a cabin SCAN (why "stop") 20 s after moving off with the
 	// changes since the previous scan, DOOR events from the door actions, and after the route IGN_OFF and empty-bus
-	// SCANs 2 and 10 min later. The server only stores these until M8R.4.
+	// SCANs 2 and 10 min later. The server reconciles door events with the scans into boardings (M8R.4, docs/05 §3):
+	// they carry no stop (stop names come from the tracker, M8R.2), so a Rev R boarding's expected stop is "".
 	RevR   bool   `json:"rev_r,omitempty"`
 	Expect Expect `json:"expect"`
 }
@@ -80,8 +81,12 @@ type Action struct {
 	SOS         string `json:"sos,omitempty"`
 	ClearAfterS int    `json:"clear_after_s,omitempty"`
 	// Door (Rev R only) = student name: their card is counted at the door, Dir "in" (got on) or "out" (got off).
-	Door string `json:"door,omitempty"`
-	Dir  string `json:"dir,omitempty"`
+	// Missed: the child gets on/off but the door read is missed (no DOOR; only the cabin scans can tell). Ghost: a
+	// DOOR is counted but the child doesn't move (someone else's movement at the door).
+	Door   string `json:"door,omitempty"`
+	Dir    string `json:"dir,omitempty"`
+	Missed bool   `json:"missed,omitempty"`
+	Ghost  bool   `json:"ghost,omitempty"`
 }
 
 // WantsPhoto reports whether a tap sends a photo.
@@ -123,6 +128,9 @@ type Expect struct {
 	SOS *SOSExpect `json:"sos,omitempty"`
 	// Events counts the unit's unit_events rows per kind (e.g. DOOR, SCAN), for the kinds given.
 	Events map[string]int `json:"events,omitempty"`
+	// EventResults counts the unit's unit_events rows per kind and result (e.g. DOOR: board, pending, alight,
+	// withdrawn), for the kinds given; a kind's other results must be absent.
+	EventResults map[string]map[string]int `json:"event_results,omitempty"`
 	// Presence (M8R.12): at each offline fault the run waits until bus_units shows the unit offline, and after the
 	// reconnect until it shows it online again — no fix needed. Needs an offline fault.
 	Presence bool `json:"presence,omitempty"`
@@ -143,10 +151,13 @@ type TripExpect struct {
 }
 
 // Boarding is one expected boarding: the student, board/alight, and the stop it was matched to ("" = off-stop).
+// Rev R runs also check Method (door / scan) and Flagged (got off judged from two absent scans, docs/05 §3).
 type Boarding struct {
 	Student string `json:"student"`
 	Kind    string `json:"kind"`
 	Stop    string `json:"stop"`
+	Method  string `json:"method,omitempty"`
+	Flagged bool   `json:"flagged,omitempty"`
 }
 
 // Alert is one expected alert.
@@ -303,8 +314,11 @@ func (sc *Scenario) validate() error {
 			if !students[a.Door] || (a.Dir != "in" && a.Dir != "out") {
 				bad("actions[%d]: door needs a known student and dir in or out", i)
 			}
-		} else if a.Dir != "" {
-			bad("actions[%d]: dir only with door", i)
+		} else if a.Dir != "" || a.Missed || a.Ghost {
+			bad("actions[%d]: dir, missed and ghost only with door", i)
+		}
+		if a.Missed && a.Ghost {
+			bad("actions[%d]: a door action is missed or ghost, not both", i)
 		}
 		if n != 1 {
 			bad("actions[%d]: exactly one of tap, uid, sos, door", i)
@@ -361,6 +375,20 @@ func (sc *Scenario) validate() error {
 	for i, b := range sc.Expect.Boardings {
 		if !students[b.Student] || (b.Kind != "board" && b.Kind != "alight") || (b.Stop != "" && !stops[b.Stop]) {
 			bad("expect.boardings[%d]: unknown student/stop or kind not board/alight", i)
+		}
+		if sc.RevR != (b.Method != "") || (b.Method != "" && b.Method != "door" && b.Method != "scan") ||
+			(b.Flagged && !sc.RevR) {
+			bad("expect.boardings[%d]: method (door or scan) and flagged only, and method always, on rev_r", i)
+		}
+	}
+	for k, rs := range sc.Expect.EventResults {
+		if !kindRE.MatchString(k) {
+			bad("expect.event_results: %q is not an event kind", k)
+		}
+		for r, n := range rs {
+			if r == "" || n < 0 {
+				bad("expect.event_results[%s]: %q must be a result with a count ≥ 0", k, r)
+			}
 		}
 	}
 	for k := range sc.Expect.TapResults {

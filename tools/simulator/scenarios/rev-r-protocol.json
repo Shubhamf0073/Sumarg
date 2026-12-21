@@ -1,6 +1,6 @@
 {
   "name": "rev-r-protocol",
-  "description": "Rev R protocol (M8R.3): a tapless UHF unit with no GPS sends STOPPED/MOVING at each stop, DOOR events as riders get on and off, a cabin SCAN 20 s after moving off (changes since the previous scan), and after the route IGN_OFF and two empty-bus SCANs. The server stores every one in unit_events and acts on none until M8R.4: no boardings, notices, alerts, positions or photos. Cards are 13.56 MHz uids until rfid_cards takes UHF EPC ids (M8R.5).",
+  "description": "Rev R protocol (M8R.3): a tapless UHF unit with no GPS sends STOPPED/MOVING at each stop, DOOR events as riders get on and off, a cabin SCAN 20 s after moving off (changes since the previous scan), and after the route IGN_OFF and two empty-bus SCANs. Since M8R.4 the server reconciles them: two door boards, and the two door got-offs at the gate settled by the first empty-bus scan; no alerts, positions or photos.",
   "rev_r": true,
   "route": {
     "code": "R-05",
@@ -27,11 +27,17 @@
     { "stop": "School gate", "offset_s": 20, "door": "Diya Patel", "dir": "out" }
   ],
   "expect": {
-    "boardings": [],
+    "boardings": [
+      { "student": "Aarav Shah", "kind": "board", "stop": "", "method": "door" },
+      { "student": "Diya Patel", "kind": "board", "stop": "", "method": "door" },
+      { "student": "Aarav Shah", "kind": "alight", "stop": "", "method": "door" },
+      { "student": "Diya Patel", "kind": "alight", "stop": "", "method": "door" }
+    ],
     "tap_results": {},
     "alerts": [],
     "photos": 0,
     "live": false,
+    "event_results": { "DOOR": { "board": 2, "alight": 2 }, "SCAN": { "scan": 4 } },
     "events": { "DOOR": 4, "SCAN": 4, "STOPPED": 3, "MOVING": 2, "IGN_OFF": 1, "TAP": 0, "TRIP_END": 0 }
   }
 }

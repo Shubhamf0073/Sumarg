@@ -127,6 +127,7 @@ type Boarding struct {
 	VoidedAt    *time.Time
 	VoidReason  *string
 	CreatedAt   time.Time
+	Flagged     bool
 }
 
 type BusUnit struct {
@@ -638,6 +639,7 @@ type UnitEvent struct {
 	Result     *string
 	SourceKey  string
 	ReceivedAt time.Time
+	ScanCards  []string
 }
 
 type UnitReject struct {

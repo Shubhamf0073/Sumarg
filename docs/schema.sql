@@ -729,7 +729,7 @@ CREATE TABLE boardings (                           -- attendance events: board /
     trip_id          bigint  NOT NULL,
     student_id       bigint  NOT NULL,
     kind             text    NOT NULL CHECK (kind IN ('board','alight')),
-    method           text    NOT NULL CHECK (method IN ('rfid','manual')),
+    method           text    NOT NULL CHECK (method IN ('rfid','manual','door','scan')), -- door/scan: Rev R (M8R.4)
     at               timestamptz NOT NULL,
     stop_id          bigint,                         -- nearest stop within its radius, else null (off-stop)
     lat              double precision,
@@ -741,6 +741,7 @@ CREATE TABLE boardings (                           -- attendance events: board /
     voided_at        timestamptz,
     void_reason      text,
     created_at       timestamptz NOT NULL DEFAULT now(),
+    flagged          boolean NOT NULL DEFAULT false, -- Rev R: got off judged from two absent scans (docs/05 §3 row 5)
     UNIQUE (tenant_id, id),
     UNIQUE (tenant_id, source_key),
     FOREIGN KEY (tenant_id, trip_id)       REFERENCES trips (tenant_id, id),
@@ -812,9 +813,11 @@ CREATE TABLE unit_events (
     lon            double precision,
     d              jsonb   NOT NULL DEFAULT '{}',
     result         text    CHECK (result IN ('board','alight','duplicate','unknown_card','no_trip','alert',
-                                                 'trip_start','trip_end','ignored')),
+                                                 'trip_start','trip_end','ignored',
+                                                 'pending','withdrawn','scan')),  -- Rev R (M8R.4)
     source_key     text    NOT NULL,
     received_at    timestamptz NOT NULL,
+    scan_cards     text[],                          -- SCAN: every card found, rebuilt from scan pv; null = not known
     UNIQUE (tenant_id, id),
     UNIQUE (tenant_id, source_key),
     FOREIGN KEY (tenant_id, vehicle_id) REFERENCES vehicles (tenant_id, id),

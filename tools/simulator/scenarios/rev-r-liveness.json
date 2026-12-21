@@ -1,6 +1,6 @@
 {
   "name": "rev-r-liveness",
-  "description": "Rev R liveness (M8R.12): a tapless unit with no GPS loses the signal for 4 minutes after leaving Ghatlodia (Last Will) and comes back after Sola. It never sends a fix, yet the platform shows it offline while it is away and online again as soon as it reconnects (bus_units.last_status, checked live at the drop and at the reconnect); the door events and scans it journaled while away are replayed in seq order and stored once.",
+  "description": "Rev R liveness (M8R.12): a tapless unit with no GPS loses the signal for 4 minutes after leaving Ghatlodia (Last Will) and comes back after Sola. It never sends a fix, yet the platform shows it offline while it is away and online again as soon as it reconnects (bus_units.last_status, checked live at the drop and at the reconnect); the door events and scans it journaled while away are replayed in seq order and stored once, and reconciled into the same boardings as live (M8R.4).",
   "rev_r": true,
   "route": {
     "code": "R-06",
@@ -85,7 +85,12 @@
     }
   ],
   "expect": {
-    "boardings": [],
+    "boardings": [
+      { "student": "Aarav Shah", "kind": "board", "stop": "", "method": "door" },
+      { "student": "Diya Patel", "kind": "board", "stop": "", "method": "door" },
+      { "student": "Aarav Shah", "kind": "alight", "stop": "", "method": "door" },
+      { "student": "Diya Patel", "kind": "alight", "stop": "", "method": "door" }
+    ],
     "tap_results": {},
     "alerts": [],
     "photos": 0,

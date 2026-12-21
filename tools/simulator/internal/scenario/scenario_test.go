@@ -44,20 +44,21 @@ func TestDefaults(t *testing.T) {
 
 func TestRefused(t *testing.T) {
 	for name, edit := range map[string][2]string{
-		"unknown field":      {`"report_s"`, `"reportS"`},
-		"bad name":           {`"x-run"`, `"X run"`},
-		"bad direction":      {`"to_school"`, `"north"`},
-		"lowercase card":     {`"0A1B2C3D"`, `"0a1b2c3d"`},
-		"card of 5 bytes":    {`"0A1B2C3D"`, `"0A1B2C3D4E"`},
-		"unknown stop":       {`"stop":"A"}]`, `"stop":"Z"}]`},
-		"unknown student":    {`"tap":"Kid One"`, `"tap":"Nobody"`},
-		"offset past dwell":  {`"offset_s":5`, `"offset_s":61`},
-		"two things":         {`"tap":"Kid One"`, `"tap":"Kid One","sos":"btn1"`},
-		"bad result":         {`{"board":1}`, `{"boarded":1}`},
-		"speed":              {`"speed_kmh":20`, `"speed_kmh":0`},
-		"detour stop":        {`"stop":"B"}]`, `"stop":"B","detour":true}]`},
-		"door without rev_r": {`"tap":"Kid One"`, `"door":"Kid One","dir":"in"`},
-		"tap on rev_r":       {`"students"`, `"rev_r":true,"students"`},
+		"unknown field":       {`"report_s"`, `"reportS"`},
+		"bad name":            {`"x-run"`, `"X run"`},
+		"bad direction":       {`"to_school"`, `"north"`},
+		"lowercase card":      {`"0A1B2C3D"`, `"0a1b2c3d"`},
+		"card of 5 bytes":     {`"0A1B2C3D"`, `"0A1B2C3D4E"`},
+		"unknown stop":        {`"stop":"A"}]`, `"stop":"Z"}]`},
+		"unknown student":     {`"tap":"Kid One"`, `"tap":"Nobody"`},
+		"offset past dwell":   {`"offset_s":5`, `"offset_s":61`},
+		"two things":          {`"tap":"Kid One"`, `"tap":"Kid One","sos":"btn1"`},
+		"bad result":          {`{"board":1}`, `{"boarded":1}`},
+		"speed":               {`"speed_kmh":20`, `"speed_kmh":0`},
+		"detour stop":         {`"stop":"B"}]`, `"stop":"B","detour":true}]`},
+		"door without rev_r":  {`"tap":"Kid One"`, `"door":"Kid One","dir":"in"`},
+		"missed without door": {`"tap":"Kid One"`, `"tap":"Kid One","missed":true`},
+		"tap on rev_r":        {`"students"`, `"rev_r":true,"students"`},
 	} {
 		in := strings.Replace(valid, edit[0], edit[1], 1)
 		if in == valid && name != "unknown field" {

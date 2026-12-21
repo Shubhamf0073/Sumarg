@@ -151,7 +151,7 @@ type ParentBoarding struct {
 	Kind     string    `json:"kind" enum:"board,alight"`
 	At       time.Time `json:"at"`
 	StopName *string   `json:"stop_name" doc:"null = away from any stop"`
-	Method   string    `json:"method" enum:"rfid,manual"`
+	Method   string    `json:"method" enum:"rfid,manual,door,scan"`
 	HasPhoto bool      `json:"has_photo"`
 }
 
@@ -198,7 +198,7 @@ type ParentTripEvent struct {
 	Kind       string    `json:"kind" enum:"board,alight"`
 	At         time.Time `json:"at"`
 	StopID     *int64    `json:"stop_id"`
-	Method     string    `json:"method" enum:"rfid,manual"`
+	Method     string    `json:"method" enum:"rfid,manual,door,scan"`
 	HasPhoto   bool      `json:"has_photo"`
 }
 

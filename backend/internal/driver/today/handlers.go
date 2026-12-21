@@ -36,7 +36,7 @@ type CrewRoute struct {
 type CrewLast struct {
 	Kind   string    `json:"kind" enum:"board,alight"`
 	At     time.Time `json:"at"`
-	Method string    `json:"method" enum:"rfid,manual"`
+	Method string    `json:"method" enum:"rfid,manual,door,scan"`
 }
 
 // CrewStudent is a child on the trip's roster.

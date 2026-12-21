@@ -33,7 +33,10 @@ type EventResult struct {
 	Duplicates       int
 	UnknownCards     int
 	NoTrip           int // taps with no trip on the bus at their time (stored as events only; docs/08 M4.2)
-	Alerts           int // SOS and unknown-card alerts raised
+	// Rev R (M8R.4): door "got off" reads waiting for a scan, ones a scan withdrew, on-board children absent from
+	// one scan (waiting for the next).
+	Pending, Withdrawn, Waiting int
+	Alerts                      int // SOS and unknown-card alerts raised
 	// Trip boundaries from the unit (M4.2): trips it started or ended (incl. one ended by a new start), and
 	// TRIP_START/TRIP_END the server didn't act on.
 	TripsStarted, TripsEnded, TripsIgnored int

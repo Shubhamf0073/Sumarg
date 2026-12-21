@@ -400,7 +400,12 @@ func (u *unit) door(sc *scenario.Scenario, it item) error {
 	if it.act.Dir == "out" {
 		d.R = protocol.DoorOut
 	}
-	u.inside[st.Card] = d.R == protocol.DoorIn
+	if !it.act.Ghost { // a ghost read: someone else moved at the door, the card stays where it was
+		u.inside[st.Card] = d.R == protocol.DoorIn
+	}
+	if it.act.Missed { // the child moved but the door didn't count them: only the cabin scans can tell
+		return nil
+	}
 	if u.cfg.Trip != 0 {
 		d.Trip = ptr(u.cfg.Trip)
 	}

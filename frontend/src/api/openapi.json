@@ -1273,7 +1273,9 @@
           "method": {
             "enum": [
               "rfid",
-              "manual"
+              "manual",
+              "door",
+              "scan"
             ],
             "type": "string"
           }
@@ -3444,7 +3446,9 @@
           "method": {
             "enum": [
               "rfid",
-              "manual"
+              "manual",
+              "door",
+              "scan"
             ],
             "type": "string"
           },
@@ -3844,7 +3848,9 @@
           "method": {
             "enum": [
               "rfid",
-              "manual"
+              "manual",
+              "door",
+              "scan"
             ],
             "type": "string"
           },
@@ -4702,7 +4708,9 @@
           "method": {
             "enum": [
               "rfid",
-              "manual"
+              "manual",
+              "door",
+              "scan"
             ],
             "type": "string"
           },

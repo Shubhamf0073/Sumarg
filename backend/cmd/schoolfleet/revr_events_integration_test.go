@@ -21,9 +21,10 @@ import (
 )
 
 // M8R.3 on the real database, two schools: a Rev R unit's DOOR, SCAN, STOPPED and MOVING events (UHF EPC card ids,
-// no fixes) are stored once each in its own school's unit_events with their d as sent and no result — no boarding,
-// alert or notice (reconciliation is M8R.4); a resend changes nothing; a DOOR from before the unit's allocation is
-// refused but kept raw for Previa staff (invariant 5).
+// no fixes) are stored once each in its own school's unit_events with their d as sent; with no trip and no card
+// issued, a DOOR is an unknown_card alert and a SCAN is processed with no boarding or notice (reconciliation, M8R.4:
+// revr_reconcile_integration_test.go); a resend changes nothing; a DOOR from before the unit's allocation is refused
+// but kept raw for Previa staff (invariant 5).
 func TestRevREventsTwoSchools(t *testing.T) {
 	platURL := os.Getenv("TEST_PLATFORM_URL")
 	e, a, b := newAuthEnv(t)
@@ -86,10 +87,10 @@ func TestRevREventsTwoSchools(t *testing.T) {
 			FROM unit_events WHERE tenant_id = $1 AND unit_id = $2`, &out, s.id, u.ID)
 		return out
 	}
-	if got := events(uA, a); got != "10=STOPPED/- 11=DOOR/- 12=MOVING/- 13=SCAN/- 14=SCAN/-" {
+	if got := events(uA, a); got != "10=STOPPED/- 11=DOOR/unknown_card 12=MOVING/- 13=SCAN/scan 14=SCAN/scan" {
 		t.Fatalf("school A events: %s", got)
 	}
-	if got := events(uB, b); got != "10=DOOR/- 11=SCAN/-" {
+	if got := events(uB, b); got != "10=DOOR/unknown_card 11=SCAN/scan" {
 		t.Fatalf("school B events: %s", got)
 	}
 	var in, why string
@@ -107,12 +108,15 @@ func TestRevREventsTwoSchools(t *testing.T) {
 	for _, s := range []school{a, b} {
 		for table, q := range map[string]string{
 			"boardings":     `SELECT count(*) FROM boardings WHERE tenant_id = $1`,
-			"alerts":        `SELECT count(*) FROM alerts WHERE tenant_id = $1 AND source = 'unit'`,
 			"notifications": `SELECT count(*) FROM notifications WHERE tenant_id = $1`,
 		} {
 			if n := e.count(t, q, s.id); n != 0 {
-				t.Fatalf("school %d: %d %s from Rev R events (stored only until M8R.4)", s.id, n, table)
+				t.Fatalf("school %d: %d %s from Rev R events with no trip", s.id, n, table)
 			}
+		}
+		if n := e.count(t, `SELECT count(*) FROM alerts WHERE tenant_id = $1 AND source = 'unit'
+			AND kind = 'unknown_card'`, s.id); n != 1 {
+			t.Fatalf("school %d: %d unknown_card alerts, want 1 (its DOOR)", s.id, n)
 		}
 	}
 	if n := e.count(t, `SELECT count(*) FROM unit_rejects WHERE unit_id = $1 AND reason = 'before_allocation'`,

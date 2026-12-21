@@ -75,6 +75,10 @@ func (s DBPipeline) StoreEvents(ctx context.Context, u Unit, evs []Event, receiv
 				switch e.Kind {
 				case protocol.KindTap:
 					err = tap(ctx, q, ev, &res)
+				case protocol.KindDoor:
+					err = door(ctx, q, ev, &res)
+				case protocol.KindScan:
+					err = scan(ctx, q, ev, &res)
 				case protocol.KindSOS:
 					if s.NoSOS {
 						err = q.SetEventOutcome(ctx, resultIgnored, nil, ev.tenant, ev.id)
@@ -189,18 +193,7 @@ func tapOnTrip(ctx context.Context, q *platformq.Queries, ev storedEvent, uid st
 	}
 	student, err := q.CardAtTap(ctx, ev.tenant, uid, ev.At)
 	if errors.Is(err, pgx.ErrNoRows) {
-		details, err := json.Marshal(map[string]string{"card_uid": uid})
-		if err != nil {
-			return err
-		}
-		if _, err := q.InsertUnitAlert(ctx, platformq.InsertUnitAlertParams{TenantID: ev.tenant,
-			Kind: "unknown_card", Severity: "normal", VehicleID: ev.bus, TripID: tripID, At: ev.At, Lat: ev.Lat,
-			Lon: ev.Lon, Details: details, SourceKey: ev.key}); err != nil && !errors.Is(err, pgx.ErrNoRows) {
-			return err
-		}
-		res.UnknownCards++
-		res.Alerts++
-		return q.SetEventOutcome(ctx, resultUnknown, tripID, ev.tenant, ev.id)
+		return unknownCard(ctx, q, ev, uid, tripID, res)
 	}
 	if err != nil {
 		return err
@@ -265,6 +258,23 @@ func tapOnTrip(ctx context.Context, q *platformq.Queries, ev storedEvent, uid st
 		res.Alight++
 	}
 	return q.SetEventOutcome(ctx, kind, tripID, ev.tenant, ev.id)
+}
+
+// unknownCard raises the unknown_card alert (normal) for a TAP or DOOR card of no student (docs/05 §3).
+func unknownCard(ctx context.Context, q *platformq.Queries, ev storedEvent, uid string, tripID *int64,
+	res *EventResult) error {
+	details, err := json.Marshal(map[string]string{"card_uid": uid})
+	if err != nil {
+		return err
+	}
+	if _, err := q.InsertUnitAlert(ctx, platformq.InsertUnitAlertParams{TenantID: ev.tenant,
+		Kind: "unknown_card", Severity: "normal", VehicleID: ev.bus, TripID: tripID, At: ev.At, Lat: ev.Lat,
+		Lon: ev.Lon, Details: details, SourceKey: ev.key}); err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		return err
+	}
+	res.UnknownCards++
+	res.Alerts++
+	return q.SetEventOutcome(ctx, resultUnknown, tripID, ev.tenant, ev.id)
 }
 
 // sos raises the critical SOS alert (docs/05 §7) and, in the same transaction, its first round of urgent staff

@@ -40,7 +40,7 @@ type MarkedBoarding struct {
 	ID     int64     `json:"id"`
 	Kind   string    `json:"kind" enum:"board,alight"`
 	At     time.Time `json:"at"`
-	Method string    `json:"method" enum:"rfid,manual"`
+	Method string    `json:"method" enum:"rfid,manual,door,scan"`
 	StopID *int64    `json:"stop_id" doc:"null = off-stop"`
 }
 

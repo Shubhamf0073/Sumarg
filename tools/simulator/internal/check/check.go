@@ -38,7 +38,7 @@ func Run(ctx context.Context, pool *pgxpool.Pool, sc *scenario.Scenario, s seed.
 		}
 
 		// Boardings, in time order.
-		rows, err := tx.Query(ctx, `SELECT id, student_id, kind, stop_id FROM boardings
+		rows, err := tx.Query(ctx, `SELECT id, student_id, kind, stop_id, method, flagged FROM boardings
 			WHERE tenant_id = $1 AND voided_at IS NULL ORDER BY at, id`, s.TenantID)
 		if err != nil {
 			return fmt.Errorf("boardings: %w", err)
@@ -47,12 +47,16 @@ func Run(ctx context.Context, pool *pgxpool.Pool, sc *scenario.Scenario, s seed.
 		wantNotices := map[string]int{}
 		for rows.Next() {
 			var id, student int64
-			var kind string
+			var kind, method string
 			var stop *int64
-			if err := rows.Scan(&id, &student, &kind, &stop); err != nil {
+			var flagged bool
+			if err := rows.Scan(&id, &student, &kind, &stop, &method, &flagged); err != nil {
 				return fmt.Errorf("boardings: %w", err)
 			}
 			b := scenario.Boarding{Student: names[student], Kind: kind}
+			if sc.RevR { // door / scan, and the row-5 flag (M8R.4)
+				b.Method, b.Flagged = method, flagged
+			}
 			if stop != nil {
 				b.Stop = stops[*stop]
 			}
@@ -143,7 +147,24 @@ func Run(ctx context.Context, pool *pgxpool.Pool, sc *scenario.Scenario, s seed.
 			fail("tap results: got %v, want %v", gotTaps, wantTaps)
 		}
 
-		// Events per kind (M8R.3: DOOR, SCAN, STOPPED, MOVING are stored only), for the kinds the scenario names.
+		// Results per kind (M8R.4: DOOR board/pending/alight/withdrawn/duplicate, SCAN scan), for the kinds named.
+		for k, want := range sc.Expect.EventResults {
+			got, err := eventResults(ctx, tx, s, k)
+			if err != nil {
+				return err
+			}
+			w := map[string]int{}
+			for r, n := range want {
+				if n != 0 {
+					w[r] = n
+				}
+			}
+			if !maps.Equal(got, w) {
+				fail("%s results: got %v, want %v", k, got, w)
+			}
+		}
+
+		// Events per kind, for the kinds the scenario names.
 		for k, want := range sc.Expect.Events {
 			var n int
 			if err := tx.QueryRow(ctx, `SELECT count(*) FROM unit_events WHERE tenant_id = $1 AND unit_id = $2
@@ -394,6 +415,12 @@ func tripStops(ctx context.Context, tx pgx.Tx, sc *scenario.Scenario, s seed.Sch
 	if err := rows.Err(); err != nil {
 		return fmt.Errorf("trip_stops: %w", err)
 	}
+	if sc.RevR { // no positions from a Rev R unit: stop arrivals come from the tracker (M8R.2), none until then
+		if len(got) != 0 {
+			fail("trip_stops: %d rows from a Rev R unit with no positions", len(got))
+		}
+		return nil
+	}
 	// The stops reached while the trip runs: all of them, or from the unit's own start stop on.
 	running := sc.UnitStart == nil
 	var last *time.Time
@@ -438,30 +465,42 @@ func fmtBoardings(bs []scenario.Boarding) string {
 		if stop == "" {
 			stop = "off-stop"
 		}
-		parts = append(parts, fmt.Sprintf("%s %s @%s", b.Student, b.Kind, stop))
+		p := fmt.Sprintf("%s %s @%s", b.Student, b.Kind, stop)
+		if b.Method != "" {
+			p += " by " + b.Method
+		}
+		if b.Flagged {
+			p += " (flagged)"
+		}
+		parts = append(parts, p)
 	}
 	return "[" + strings.Join(parts, ", ") + "]"
 }
 
 // tapResults counts the unit's TAP events per result.
 func tapResults(ctx context.Context, tx pgx.Tx, s seed.School) (map[string]int, error) {
+	return eventResults(ctx, tx, s, "TAP")
+}
+
+// eventResults counts the unit's events of one kind per result ("" = none).
+func eventResults(ctx context.Context, tx pgx.Tx, s seed.School, kind string) (map[string]int, error) {
 	got := map[string]int{}
 	rows, err := tx.Query(ctx, `SELECT coalesce(result, ''), count(*) FROM unit_events
-		WHERE tenant_id = $1 AND unit_id = $2 AND kind = 'TAP' GROUP BY 1`, s.TenantID, s.Unit.ID)
+		WHERE tenant_id = $1 AND unit_id = $2 AND kind = $3 GROUP BY 1`, s.TenantID, s.Unit.ID, kind)
 	if err != nil {
-		return nil, fmt.Errorf("taps: %w", err)
+		return nil, fmt.Errorf("%s results: %w", kind, err)
 	}
 	defer rows.Close()
 	for rows.Next() {
 		var r string
 		var n int
 		if err := rows.Scan(&r, &n); err != nil {
-			return nil, fmt.Errorf("taps: %w", err)
+			return nil, fmt.Errorf("%s results: %w", kind, err)
 		}
 		got[r] = n
 	}
 	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("taps: %w", err)
+		return nil, fmt.Errorf("%s results: %w", kind, err)
 	}
 	return got, nil
 }

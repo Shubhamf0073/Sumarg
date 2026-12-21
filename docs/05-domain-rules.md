@@ -109,7 +109,7 @@ staff, guardians and Previa support are seen by all-campus users only). A studen
 request, docs/07 §3) needs `reports` and is itself audited (`student.exported`).
 
 ## 3. Attendance (boardings)
-**Rev R (human decision 2026-12-18, docs/02 A33; to build in M8R.4 and M8R.13 — until then the tap rules below are what runs):**
+**Rev R (human decision 2026-12-18, docs/02 A33; rows 1–6 built in M8R.4, row 7 and the empty-bus alert in M8R.13/M8R.14):**
 no taps. The unit watches the door at stops (antennas D + C1, low power) and scans the cabin 20 s after the bus moves
 off (all four antennas, 12 s). It keeps one state per card per trip (OUT / AT_DOOR / IN; a door count needs 2 reads
 in 3 s or one strong read; 60 s hold-off between changes) and sends only changes plus each scan's list. The server
@@ -130,6 +130,23 @@ alert to the attendant and the desk. At the campus the last moving scan is the "
 the first scan is the departure list against the route. Stop names come from the tracker's position (A34); until the vendor API is live there is none ("boarded" /
 "dropped" without the stop), and no live map, ETA or "approaching" push for Rev R schools. Cards
 never read on any scan are listed daily for the attendant. Manual marks in the driver app stay. No photo is taken.
+
+As built (M8R.4; human decisions 2026-12-22): ingest decides on the trip running on the bus at the event (as a tap).
+"On the bus" is the child's latest boarding on the trip (not voided; manual marks count), under the same per-student
+lock as taps and manual marks. A `DOOR` for a child not on the bus is a board at once (`method` door, parent told;
+row 1); for a child on the bus it waits as `pending` for the bus's next cabin scan, which settles it — card gone →
+got off at the door's time (row 3), card found → `withdrawn` (row 6); a door read within `minRideS` of the child's
+last boarding is a duplicate; a card of no student → `unknown_card` alert, no trip → `no_trip`, as a tap. Each `SCAN`'s
+full set is rebuilt from scan `pv` (`unit_events.scan_cards`; if `pv` isn't on record only its `in` cards count as
+found and no absence is judged). On the scan's trip: found and not on the bus → board `method` scan at the bus's last
+stop since the previous scan (row 2; the push goes when the scan arrives — no extra delay); on the bus, absent, and on
+the previous scan (or boarded since, or no previous scan) → nothing (row 4); absent twice in a row → got off at the
+bus's first stop after the child was last seen (latest scan that found them, or their board), `method` scan,
+`flagged` (row 5; parent push as any got-off, the flag is for staff). A door board followed by absent scans is not
+withdrawn: the absence rule applies. The **empty-bus scan** after ignition off settles pending door events too (so a
+to-school trip's drops at the campus are decided ~2 min after ignition off) but boards or drops no one by itself.
+A from-school trip ended before its last door reads are settled still raises `not_dropped`; the later scan records
+the drop and staff check. Boardings from one scan use `source_key` `<uid>:<seq>:<student id>`.
 
 - RFID tap → server recomputes direction from the student's last boarding on the trip before the tap: none →
   `board`; less than `minRideS` (90 s, `ingest.MinRideS`) after a board **or an alight** → duplicate (stored as an

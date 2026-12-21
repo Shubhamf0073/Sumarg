@@ -423,3 +423,55 @@ func TestRevR(t *testing.T) {
 		t.Errorf("rev r birth %s", birth)
 	}
 }
+
+// Rev R door faults (M8R.4 scenarios): a missed door read sends no DOOR but the card still moves (the cabin scan
+// finds it); a ghost read sends the DOOR but the card stays (the next scan still has it, no "out").
+func TestRevRMissedAndGhost(t *testing.T) {
+	events := func(name string) (doors []protocol.DoorDetail, scans []protocol.ScanDetail) {
+		t.Helper()
+		sc, plan := load(t, name)
+		res, err := Run(sc, plan, "SB-0A0A0C", testConfig(sc), start, 1)
+		if err != nil {
+			t.Fatal(err)
+		}
+		tels, _, _ := sent(t, res)
+		for _, tel := range tels {
+			for _, e := range tel.Evs {
+				switch e.K {
+				case protocol.KindDoor:
+					var d protocol.DoorDetail
+					if err := json.Unmarshal(e.D, &d); err != nil {
+						t.Fatal(err)
+					}
+					doors = append(doors, d)
+				case protocol.KindScan:
+					var d protocol.ScanDetail
+					if err := json.Unmarshal(e.D, &d); err != nil {
+						t.Fatal(err)
+					}
+					scans = append(scans, d)
+				}
+			}
+		}
+		return doors, scans
+	}
+	s1, s2 := "E28011606000020800000065", "E28011606000020800000066"
+
+	doors, scans := events("rev-r-missed")
+	if len(doors) != 3 || slices.ContainsFunc(doors, func(d protocol.DoorDetail) bool {
+		return d.UID == s2 && d.R == protocol.DoorIn
+	}) {
+		t.Fatalf("missed: doors %+v (Student-2's in must not be sent)", doors)
+	}
+	if !slices.Equal(scans[0].In, []string{s1, s2}) {
+		t.Fatalf("missed: first scan in %v, want both cards", scans[0].In)
+	}
+
+	doors, scans = events("rev-r-withdrawn")
+	if len(doors) != 3 || doors[1].UID != s1 || doors[1].R != protocol.DoorOut {
+		t.Fatalf("ghost: doors %+v (the ghost out is sent)", doors)
+	}
+	if len(scans[1].Out) != 0 || scans[1].N != 1 {
+		t.Fatalf("ghost: scan after Sola %+v, the card is still in", scans[1])
+	}
+}

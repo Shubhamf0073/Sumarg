@@ -1,6 +1,6 @@
 ---
 name: simulate
-description: Run or write device-simulator scenarios (virtual buses over MQTT that drive routes, tap roster cards, press SOS, lose power or signal) and check the platform's results — boardings, pushes, alerts, live positions.
+description: Run or write device-simulator scenarios (virtual buses over MQTT that drive routes, tap roster cards or — Rev R — count cards at the door and scan the cabin, press SOS, lose power or signal) and check the platform's results — boardings, pushes, alerts, live positions.
 ---
 
 # Simulator (`tools/simulator`, ported from Previa Fleet in M3.6)
@@ -28,4 +28,15 @@ description: Run or write device-simulator scenarios (virtual buses over MQTT th
   connection (Last Will) and replays the journal at once — it tests replay and seq order, not offline detection or
   thresholds (M3.7 / M4.3 need a real wait). Units of a run are retired when it ends; a guard refuses a non-local
   database URL (host, `host=`, fallbacks, `hostaddr`) and any database with a live (`active`, non-demo) school.
-- Every change on the tap/live/alert path adds or updates a scenario.
+- **Rev R** (`"rev_r": true`, docs/12 §0; tap scenarios stay as above): a tapless UHF unit with no fixes, photos,
+  SOS or trip button. It sends STOPPED/MOVING at each stop, a cabin `SCAN` 20 s after moving off (changes since the
+  previous scan), and after the route IGN_OFF plus empty-bus scans at 2 and 10 min. Actions are `door` (student)
+  with `dir` `in` or `out`. `missed: true` means the child moves but no DOOR is sent, so only the scans can tell;
+  `ghost: true` means a DOOR is sent but the child stays. Ingest reconciles them by the docs/05 §3 table (M8R.4).
+  Expected Rev R boardings have stop `""` (no stop names until M8R.2) and need `method` (`door`/`scan`), plus
+  `flagged` for a got-off judged from two absent scans. `expect.event_results` counts results per kind, e.g.
+  `{"DOOR":{"board":2,"alight":1,"withdrawn":1},"SCAN":{"scan":5}}`. Door reads must be ≥ 90 s (`minRideS`)
+  after the child's last boarding, or they count as duplicates. Scenarios: `rev-r-protocol`, `rev-r-35-board`,
+  `rev-r-missed`, `rev-r-absent2`, `rev-r-withdrawn`, `rev-r-liveness`. No `trip_stops` until positions come
+  from the tracker.
+- Every change on the tap/door/scan/live/alert path adds or updates a scenario.
