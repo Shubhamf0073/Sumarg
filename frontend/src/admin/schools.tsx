@@ -384,7 +384,7 @@ const NEEDS_REASON: Status[] = ["suspended", "cancelled"];
 /**
  * The school's halves of the parent features (M8R.11b; support or superadmin save, the API enforces). A feature is
  * on for parents only while the server's config half is on too. The photo switch hides while boarding photos are
- * off on this server, like the wizard.
+ * off on this server, like the wizard — unless the school has it on, so it can be turned off here.
  */
 function ParentFeatures({ s }: { s: SchoolDetail }) {
   const me = useAdminMe();
@@ -423,7 +423,7 @@ function ParentFeatures({ s }: { s: SchoolDetail }) {
             : "Stored only: live location is off on this server (LIVE_LOCATION_ENABLED)."}{" "}
           Send the school's parents the updated privacy notice before turning this on (docs/07 §3).
         </p>
-        {server.boarding_photos && (
+        {(server.boarding_photos || s.switches.photo_on_tap) && (
           <>
             <label className="row mt8" style={{ gap: 8 }}>
               <input
@@ -434,7 +434,11 @@ function ParentFeatures({ s }: { s: SchoolDetail }) {
               />
               <span>Boarding photos — photo links on parents' boarding history</span>
             </label>
-            <p className="mut fs12">On for this school's parents when ticked.</p>
+            <p className="mut fs12">
+              {server.boarding_photos
+                ? "On for this school's parents when ticked."
+                : "Stored only: boarding photos are off on this server (BOARDING_PHOTOS_ENABLED). Untick it so the school must opt in again."}
+            </p>
           </>
         )}
         {canWrite && (
