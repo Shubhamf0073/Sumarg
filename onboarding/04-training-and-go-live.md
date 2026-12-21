@@ -12,6 +12,10 @@
 ## Transport desk training (60 minutes)
 Live board, alerts inbox (acknowledge/resolve), SOS handling procedure (who calls whom), absences and requests,
 crew and vehicle documents expiry, reports, adding/moving a student, issuing a replacement card.
+Alert bell and sound: the browser keeps the portal silent until someone clicks or types on it, also after the tab
+reloads or reopens by itself — the top bar then shows "Alert sounds are off — click to turn them on". Click once
+on the portal every time it is opened, and sign the transport desk in to the staff app for pushes (they don't
+depend on an open tab).
 
 ## Parent invites
 - The school sends the invite SMS (DLT template "Invite", docs/15 §5) from the portal; also a WhatsApp message in

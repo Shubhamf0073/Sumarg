@@ -188,6 +188,9 @@ As built (M4.3a; human decisions 2026-12-08):
   chimes once per tab (one short chime, not repeated; ones already open when the portal loads chime too); the SOS
   siren stays the only alarm that rings until acknowledged. The cap holds for the chime and the badge colour too: a
   high/critical alert older than the newest 20 open ones shows only in the inbox. Read-only users see no Acknowledge.
+  Browsers play sound only after a click or key press on the page (a tab that reloaded or reopened by itself counts as
+  untouched), so the portal checks the sound on load and shows "Alert sounds are off — click to turn them on" in the
+  top bar until then; a chime due before that plays at the first click or key press. Staff app pushes don't depend on it.
 - A critical/high alert queues, in its transaction, one `alert` push (`notifications.user_id`, dedupe
   `alert:<alert id>:<user id>`) per active owner/admin/transport manager whose campus is the trip's route campus
   (else the bus's) or all; M4.4 sends them. SOS pushes its own way (urgent, repeated until acknowledged: §7).

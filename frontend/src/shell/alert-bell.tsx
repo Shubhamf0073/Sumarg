@@ -7,10 +7,12 @@ import { ALERT_KIND, isUrgent, SEVERITY_BADGE } from "../lib/alert-kinds";
 import { formatDate, formatTime } from "../lib/dates";
 
 /**
- * A short two-note chime from the Web Audio API (no sound file). Browsers start audio only after a click on the
- * page: a chime asked for before then plays at the first click, and `blocked` says so.
+ * A short two-note chime from the Web Audio API (no sound file). Browsers start audio only after a click or a key
+ * press on the page, and a tab that reloaded or reopened by itself counts as untouched. So the audio is checked as
+ * soon as the portal loads (`blocked` shows a notice in the top bar until the first click or key press), and a
+ * chime asked for before then plays at that first click or key press.
  */
-function useChime() {
+function useChime(enabled: boolean) {
   const ctx = useRef<AudioContext | null>(null);
   const pending = useRef(false);
   const play = useRef<() => void>(() => {});
@@ -18,6 +20,12 @@ function useChime() {
   const [chime] = useState(() => () => play.current());
 
   useEffect(() => {
+    if (!enabled) return;
+    const ac0 = new AudioContext();
+    ctx.current = ac0;
+    const sync = () => setBlocked(ac0.state !== "running");
+    ac0.addEventListener("statechange", sync);
+    sync();
     const sound = (ac: AudioContext) => {
       pending.current = false;
       [880, 1320].forEach((hz, i) => {
@@ -43,6 +51,7 @@ function useChime() {
       });
     };
     document.addEventListener("pointerdown", unlock);
+    document.addEventListener("keydown", unlock);
     play.current = () => {
       const ac = ctx.current ?? new AudioContext();
       ctx.current = ac;
@@ -55,10 +64,13 @@ function useChime() {
     };
     return () => {
       document.removeEventListener("pointerdown", unlock);
-      void ctx.current?.close();
+      document.removeEventListener("keydown", unlock);
+      ac0.removeEventListener("statechange", sync);
+      play.current = () => {};
+      void ac0.close();
       ctx.current = null;
     };
-  }, []);
+  }, [enabled]);
 
   return { chime, blocked };
 }
@@ -67,9 +79,9 @@ function useChime() {
  * Chimes once for each open high/critical alert not heard yet in this tab (human decision 2026-12-21), including
  * those already open when the portal loads. One chime per poll however many arrived.
  */
-function useChimeOnNew(items: OpenAlert[] | undefined) {
+function useChimeOnNew(enabled: boolean, items: OpenAlert[] | undefined) {
   const heard = useRef(new Set<number>());
-  const { chime, blocked } = useChime();
+  const { chime, blocked } = useChime(enabled);
   useEffect(() => {
     if (!items) return;
     let fresh = false;
@@ -99,7 +111,7 @@ export function AlertBell({ enabled, readOnly }: { enabled: boolean; readOnly: b
   const [shown, setShown] = useState(false);
   const box = useRef<HTMLDivElement>(null);
   const items = open.data?.items;
-  const blocked = useChimeOnNew(items);
+  const blocked = useChimeOnNew(enabled, items);
 
   useEffect(() => {
     if (!shown) return;
@@ -125,11 +137,20 @@ export function AlertBell({ enabled, readOnly }: { enabled: boolean; readOnly: b
   };
 
   return (
-    <div ref={box} style={{ position: "relative" }}>
+    <div ref={box} style={{ position: "relative", display: "flex", alignItems: "center", gap: 8 }}>
+      {blocked && (
+        <button
+          type="button"
+          className="bd bd-yellow"
+          title="Browsers play sound only after a click on the page"
+        >
+          Alert sounds are off — click to turn them on
+        </button>
+      )}
       <button
         type="button"
         className="tb-ic"
-        title={blocked ? "Alerts — click anywhere to turn the alert sound on" : "Alerts"}
+        title={blocked ? "Alerts — click anywhere on the page to turn alert sounds on" : "Alerts"}
         aria-label={n > 0 ? `Alerts, ${count} open` : "Alerts, none open"}
         aria-haspopup="true"
         aria-expanded={shown}
