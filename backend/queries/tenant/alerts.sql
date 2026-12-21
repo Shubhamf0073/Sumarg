@@ -107,7 +107,8 @@ FROM target LEFT JOIN upd ON upd.id = target.id;
 -- name: ListAlerts :many
 -- Portal → Alerts inbox (M6.1): alerts of the caller's scope, newest first, paged by id (before; limit+1). status:
 -- 'active' = open + acknowledged, else one status; kind optional. can_clear_unit: a unit SOS not yet cleared at the
--- unit whose bus has an installed unit.
+-- unit whose bus has an installed unit. urgent_first (the portal bell, M8R.28a): high/critical before normal, then
+-- newest first — one page only, the handler refuses before with it.
 SELECT a.id, a.kind, a.severity, a.status, a.at, a.source, a.vehicle_id, v.label AS bus_label, a.trip_id,
        r.id AS route_id, r.code AS route_code, a.student_id, s.name AS student_name, a.lat, a.lon, a.details,
        a.acknowledged_at, ua.name AS acknowledged_by, a.resolved_at, ur.name AS resolved_by, a.resolution,
@@ -127,7 +128,7 @@ WHERE CASE @status::text WHEN 'active' THEN a.status IN ('open', 'acknowledged')
   AND (sqlc.narg(kind)::text IS NULL OR a.kind = sqlc.narg(kind)::text)
   AND (sqlc.narg(before)::bigint IS NULL OR a.id < sqlc.narg(before)::bigint)
   AND (sqlc.narg(scope)::bigint IS NULL OR coalesce(r.campus_id, v.campus_id) = sqlc.narg(scope)::bigint)
-ORDER BY a.id DESC
+ORDER BY (@urgent_first::boolean AND a.severity IN ('high', 'critical')) DESC, a.id DESC
 LIMIT @lim::int;
 
 -- name: AlertInScope :one

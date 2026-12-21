@@ -183,11 +183,12 @@ As built (M4.3a; human decisions 2026-12-08):
   `restored_at` on the bus's power cuts of the last day without one. `OVERSPEED_LOCAL` is stored only (the server
   confirms from fixes).
 - **Portal bell** (M8R.28; human decisions 2026-12-21): every portal screen of a `live` user shows the open alerts of
-  their scope — "unread" means open, not yet acknowledged by anyone (no per-user read marks) — newest 20 ("20+"
-  beyond), polled every 10 s, also in a background tab; acknowledge in place or open the inbox. A high/critical alert
+  their scope — "unread" means open, not yet acknowledged by anyone (no per-user read marks) — 20 of them ("20+"
+  beyond), high/critical first, then newest (M8R.28a), polled every 10 s, also in a background tab; acknowledge in place or open the inbox. A high/critical alert
   chimes once per tab (one short chime, not repeated; ones already open when the portal loads chime too); the SOS
-  siren stays the only alarm that rings until acknowledged. The cap holds for the chime and the badge colour too: a
-  high/critical alert older than the newest 20 open ones shows only in the inbox. Read-only users see no Acknowledge.
+  siren stays the only alarm that rings until acknowledged. Because urgent ones come first, open normal alerts can't
+  push a high/critical one off the list; only beyond 20 open high/critical ones does an older one show only in the
+  inbox. Read-only users see no Acknowledge.
   Browsers play sound only after a click or key press on the page (a tab that reloaded or reopened by itself counts as
   untouched), so the portal checks the sound on load and shows "Alert sounds are off — click to turn them on" in the
   top bar until then; a chime due before that plays at the first click or key press. Staff app pushes don't depend on it.

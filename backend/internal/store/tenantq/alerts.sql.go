@@ -170,16 +170,17 @@ WHERE CASE $1::text WHEN 'active' THEN a.status IN ('open', 'acknowledged') WHEN
   AND ($2::text IS NULL OR a.kind = $2::text)
   AND ($3::bigint IS NULL OR a.id < $3::bigint)
   AND ($4::bigint IS NULL OR coalesce(r.campus_id, v.campus_id) = $4::bigint)
-ORDER BY a.id DESC
-LIMIT $5::int
+ORDER BY ($5::boolean AND a.severity IN ('high', 'critical')) DESC, a.id DESC
+LIMIT $6::int
 `
 
 type ListAlertsParams struct {
-	Status string
-	Kind   *string
-	Before *int64
-	Scope  *int64
-	Lim    int32
+	Status      string
+	Kind        *string
+	Before      *int64
+	Scope       *int64
+	UrgentFirst bool
+	Lim         int32
 }
 
 type ListAlertsRow struct {
@@ -209,13 +210,15 @@ type ListAlertsRow struct {
 
 // Portal → Alerts inbox (M6.1): alerts of the caller's scope, newest first, paged by id (before; limit+1). status:
 // 'active' = open + acknowledged, else one status; kind optional. can_clear_unit: a unit SOS not yet cleared at the
-// unit whose bus has an installed unit.
+// unit whose bus has an installed unit. urgent_first (the portal bell, M8R.28a): high/critical before normal, then
+// newest first — one page only, the handler refuses before with it.
 func (q *Queries) ListAlerts(ctx context.Context, arg ListAlertsParams) ([]ListAlertsRow, error) {
 	rows, err := q.db.Query(ctx, listAlerts,
 		arg.Status,
 		arg.Kind,
 		arg.Before,
 		arg.Scope,
+		arg.UrgentFirst,
 		arg.Lim,
 	)
 	if err != nil {

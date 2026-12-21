@@ -275,7 +275,10 @@
           "id",
           "label"
         ],
-        "type": "object"
+        "type": [
+          "object",
+          "null"
+        ]
       },
       "AlertResolution": {
         "additionalProperties": false,
@@ -13140,6 +13143,16 @@
               "minimum": 1,
               "type": "integer"
             }
+          },
+          {
+            "description": "high/critical first, then newest; one page only (no before), next only says more remain",
+            "explode": false,
+            "in": "query",
+            "name": "urgent_first",
+            "schema": {
+              "description": "high/critical first, then newest; one page only (no before), next only says more remain",
+              "type": "boolean"
+            }
           }
         ],
         "responses": {
@@ -13194,7 +13207,7 @@
             "description": "Internal Server Error"
           }
         },
-        "summary": "Alerts inbox of my scope, newest first (paged by before)",
+        "summary": "Alerts inbox of my scope, newest first (paged by before); urgent_first lists high/critical before normal ones, one page only (the portal bell)",
         "tags": [
           "school"
         ]

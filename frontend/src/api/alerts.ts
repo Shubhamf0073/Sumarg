@@ -36,8 +36,9 @@ export function useOpenSos(enabled: boolean) {
 
 /**
  * The notification bell on every portal screen (M8R.28, docs/02 A36): open alerts of my scope — "unread" is open,
- * not yet acknowledged by anyone (human decision 2026-12-21) — newest first, at most BELL_LIMIT. Polled every 10 s
- * like the siren, in the background too, so a high/critical one chimes in a tab that isn't in front.
+ * not yet acknowledged by anyone (human decision 2026-12-21) — high/critical first, then newest (M8R.28a: many
+ * normal alerts can't push an urgent one off the list), at most BELL_LIMIT. Polled every 10 s like the siren, in the
+ * background too, so a high/critical one chimes in a tab that isn't in front.
  */
 export function useOpenAlerts(enabled: boolean) {
   return useQuery({
@@ -45,7 +46,7 @@ export function useOpenAlerts(enabled: boolean) {
     enabled,
     queryFn: async () => {
       const { data, error, response } = await api.GET("/api/school/alerts", {
-        params: { query: { status: "open", limit: BELL_LIMIT } },
+        params: { query: { status: "open", limit: BELL_LIMIT, urgent_first: true } },
       });
       if (error || !data) fail(response.status, error?.message, "Could not check for new alerts.");
       return { items: data.items ?? [], more: data.next != null };

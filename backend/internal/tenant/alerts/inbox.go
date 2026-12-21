@@ -18,10 +18,12 @@ import (
 )
 
 var (
-	errResolved   = httpx.NewError(http.StatusConflict, "alert_resolved", "This alert is already resolved.")
-	errNotUnitSOS = httpx.NewError(http.StatusConflict, "not_unit_sos", "Only an SOS from the bus unit can be cleared at the unit.")
-	errCleared    = httpx.NewError(http.StatusConflict, "sos_cleared", "The unit has already cleared this SOS.")
-	errNoUnit     = httpx.NewError(http.StatusConflict, "no_unit", "The bus has no installed unit.")
+	errResolved    = httpx.NewError(http.StatusConflict, "alert_resolved", "This alert is already resolved.")
+	errNotUnitSOS  = httpx.NewError(http.StatusConflict, "not_unit_sos", "Only an SOS from the bus unit can be cleared at the unit.")
+	errCleared     = httpx.NewError(http.StatusConflict, "sos_cleared", "The unit has already cleared this SOS.")
+	errNoUnit      = httpx.NewError(http.StatusConflict, "no_unit", "The bus has no installed unit.")
+	errUrgentPaged = httpx.NewError(http.StatusUnprocessableEntity, "value_invalid",
+		"urgent_first lists one page only; it can't be used with before.")
 )
 
 func ref(id *int64, label *string) *AlertRef {
@@ -47,8 +49,9 @@ func fromRow(r tenantq.ListAlertsRow) InboxAlert {
 		ResolvedAt: r.ResolvedAt, Resolution: r.Resolution, CanClearUnit: r.CanClearUnit}
 }
 
-// list is the inbox: alerts of the caller's scope, newest first. The staff app reads it too (M8R.27).
-func list(ctx context.Context, status, kind string, before int64, limit int32) ([]InboxAlert, *int64, error) {
+// list is the inbox: alerts of the caller's scope, newest first (urgent: high/critical first — the portal bell). The
+// staff app reads it too (M8R.27).
+func list(ctx context.Context, status, kind string, before int64, limit int32, urgent bool) ([]InboxAlert, *int64, error) {
 	p, err := auth.Require(ctx, perms.Live, perms.StaffAlerts)
 	if err != nil {
 		return nil, nil, err
@@ -57,7 +60,7 @@ func list(ctx context.Context, status, kind string, before int64, limit int32) (
 	if err != nil {
 		return nil, nil, err
 	}
-	arg := tenantq.ListAlertsParams{Status: status, Scope: p.Scope(), Lim: limit + 1}
+	arg := tenantq.ListAlertsParams{Status: status, Scope: p.Scope(), Lim: limit + 1, UrgentFirst: urgent}
 	if kind != "" {
 		arg.Kind = &kind
 	}

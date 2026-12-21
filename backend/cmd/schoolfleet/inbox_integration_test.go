@@ -132,6 +132,23 @@ func TestPortalInbox(t *testing.T) {
 	} else if got := alertIDs(oa, fmt.Sprintf("?kind=sos&limit=1&before=%d", next)); !slices.Equal(got, []int64{ia.sosEast}) {
 		t.Fatalf("sos page 2 %v", got)
 	}
+	// urgent_first (the bell, M8R.28a): high/critical before the newer normal one; one page only.
+	if got, want := alertIDs(oa, "?status=open&urgent_first=true"), []int64{ia.sosMain, ia.sosEast, ia.overspeed, ia.loose}; !slices.Equal(got, want) {
+		t.Fatalf("owner A urgent first %v, want %v", got, want)
+	}
+	if got, want := alertIDs(ob, "?status=open&urgent_first=true&limit=3"), []int64{ib.sosMain, ib.sosEast, ib.overspeed}; !slices.Equal(got, want) {
+		t.Fatalf("owner B urgent first %v, want %v", got, want)
+	}
+	if r := get(oa, alerts.PathList+"?urgent_first=true&limit=3"); r.body["next"] == nil {
+		t.Fatalf("urgent first: more remain but next is null: %s", r.raw)
+	}
+	wantCode(t, "urgent first, paged", e.do(t, schoolCall(oa, http.MethodGet,
+		fmt.Sprintf("%s?urgent_first=true&before=%d", alerts.PathList, ia.loose), nil)), http.StatusUnprocessableEntity, "value_invalid")
+	for _, it := range get(oa, alerts.PathList+"?kind=delay").body["items"].([]any) {
+		if m := it.(map[string]any); m["bus"] != nil || m["route"] != nil || m["student"] != nil {
+			t.Fatalf("alert with no bus/route/student: %v", m)
+		}
+	}
 	canClear := map[int64]bool{}
 	for _, it := range get(oa, alerts.PathList).body["items"].([]any) {
 		m := it.(map[string]any)

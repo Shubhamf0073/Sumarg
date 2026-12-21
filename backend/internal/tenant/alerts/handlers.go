@@ -37,8 +37,9 @@ func Register(api huma.API) {
 	}, acknowledgeOp)
 	huma.Register(api, huma.Operation{
 		OperationID: "alerts-list", Method: http.MethodGet, Path: PathList, Tags: []string{"school"},
-		Summary: "Alerts inbox of my scope, newest first (paged by before)",
-		Errors:  []int{http.StatusUnauthorized, http.StatusForbidden},
+		Summary: "Alerts inbox of my scope, newest first (paged by before); urgent_first lists high/critical " +
+			"before normal ones, one page only (the portal bell)",
+		Errors: []int{http.StatusUnauthorized, http.StatusForbidden, http.StatusUnprocessableEntity},
 	}, listOp)
 	huma.Register(api, huma.Operation{
 		OperationID: "alerts-resolve", Method: http.MethodPost, Path: PathResolve, Tags: []string{"school"},
@@ -55,10 +56,11 @@ func Register(api huma.API) {
 	}, clearOp)
 }
 
-// AlertRef is a named row an alert or incident points to.
+// AlertRef is a named row an alert or incident points to; null when the alert has none.
 type AlertRef struct {
-	ID    int64  `json:"id"`
-	Label string `json:"label"`
+	_     struct{} `nullable:"true"`
+	ID    int64    `json:"id"`
+	Label string   `json:"label"`
 }
 
 // InboxAlert is one alert in the inbox.
@@ -89,6 +91,7 @@ type listIn struct {
 	Kind   string `query:"kind" enum:"sos,overspeed,route_deviation,late_start,delay,unit_offline,power_cut,tamper,not_dropped,unknown_card,inspection_failed"`
 	Before int64  `query:"before" minimum:"0" doc:"cursor from the previous page's next"`
 	Limit  int32  `query:"limit" minimum:"1" maximum:"200" default:"50"`
+	Urgent bool   `query:"urgent_first" doc:"high/critical first, then newest; one page only (no before), next only says more remain"`
 }
 
 type listOut struct {
@@ -119,7 +122,10 @@ type SOSClearRequest struct {
 type clearOut struct{ Body SOSClearRequest }
 
 func listOp(ctx context.Context, in *listIn) (*listOut, error) {
-	items, next, err := list(ctx, in.Status, in.Kind, in.Before, in.Limit)
+	if in.Urgent && in.Before > 0 {
+		return nil, errUrgentPaged
+	}
+	items, next, err := list(ctx, in.Status, in.Kind, in.Before, in.Limit, in.Urgent)
 	if err != nil {
 		return nil, err
 	}

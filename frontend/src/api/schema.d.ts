@@ -950,7 +950,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Alerts inbox of my scope, newest first (paged by before) */
+        /** Alerts inbox of my scope, newest first (paged by before); urgent_first lists high/critical before normal ones, one page only (the portal bell) */
         get: operations["alerts-list"];
         put?: never;
         post?: never;
@@ -1793,7 +1793,7 @@ export interface components {
             /** Format: int64 */
             id: number;
             label: string;
-        };
+        } | null;
         AlertResolution: {
             resolution: string;
         };
@@ -8273,6 +8273,8 @@ export interface operations {
                 /** @description cursor from the previous page's next */
                 before?: number;
                 limit?: number;
+                /** @description high/critical first, then newest; one page only (no before), next only says more remain */
+                urgent_first?: boolean;
             };
             header?: never;
             path?: never;
