@@ -56,6 +56,8 @@ type Config struct {
 	DedupeS    int
 	MinRideS   int
 	Photo      bool
+	// RevR: a Rev R unit (scenario rev_r): its birth has reader antennas and modem health, no GPS or camera.
+	RevR bool
 }
 
 // Defaults the firmware uses when config.tap leaves a value out (docs/14 §5).
@@ -116,7 +118,18 @@ const (
 
 // priority events are sent at once.
 var priority = map[string]bool{protocol.KindTap: true, protocol.KindSOS: true, protocol.KindSOSClear: true,
-	protocol.KindTripStart: true, protocol.KindTripEnd: true, "POWER_CUT": true, "POWER_RESTORE": true}
+	protocol.KindTripStart: true, protocol.KindTripEnd: true, "POWER_CUT": true, "POWER_RESTORE": true,
+	protocol.KindDoor: true, protocol.KindScan: true}
+
+// Rev R timing (config.scan defaults, docs/13 §6).
+const (
+	scanDelayS = 20
+	emptyScan1 = 120
+	emptyScan2 = 600
+)
+
+// EmptyScansS is how long after the route a Rev R run goes on (its last empty-bus scan).
+const EmptyScansS = emptyScan2
 
 // item is one thing on the timeline.
 type item struct {
@@ -145,24 +158,32 @@ type unit struct {
 	lastTap    map[string]float64
 	lastChange map[string]float64
 	boarded    map[string]bool
+	// Rev R: cards inside (from door events) and the previous cabin scan
+	inside   map[string]bool
+	scanID   int64
+	lastScan map[string]bool // nil = no scan yet
 }
 
 // Run plays sc for the unit uid with its config, the run starting at start; the first record or event gets firstSeq.
 // Every telemetry and status payload is checked against the v1 schema.
 func Run(sc *scenario.Scenario, plan *motion.Plan, uid string, cfg Config, start time.Time, firstSeq int64) (Result, error) {
+	cfg.RevR = sc.RevR
 	u := &unit{uid: uid, cfg: cfg, start: start, plan: plan, seq: firstSeq - 1, online: true,
-		lastTap: map[string]float64{}, lastChange: map[string]float64{}, boarded: map[string]bool{}}
+		lastTap: map[string]float64{}, lastChange: map[string]float64{}, boarded: map[string]bool{},
+		inside: map[string]bool{}}
 	u.res.FirstSeq = firstSeq
+	end := plan.DurationS()
 	for _, it := range timeline(sc, plan, cfg) {
 		if err := u.step(sc, it); err != nil {
 			return Result{}, err
 		}
+		end = math.Max(end, it.atS)
 	}
-	if err := u.flush(plan.DurationS()); err != nil {
+	if err := u.flush(end); err != nil {
 		return Result{}, err
 	}
 	if !u.online { // the run ends while offline: the signal comes back at the end
-		if err := u.reconnect(plan.DurationS()); err != nil {
+		if err := u.reconnect(end); err != nil {
 			return Result{}, err
 		}
 	}
@@ -183,6 +204,8 @@ func timeline(sc *scenario.Scenario, plan *motion.Plan, cfg Config) []item {
 		w, _ := plan.Stop(a.Stop)
 		at := w.ArriveS + float64(a.OffsetS)
 		switch {
+		case a.Door != "":
+			items = append(items, item{atS: at, order: 1, kind: protocol.KindDoor, act: a})
 		case a.SOS != "":
 			items = append(items, item{atS: at, order: 1, kind: protocol.KindSOS, act: a})
 			if a.ClearAfterS > 0 {
@@ -202,11 +225,26 @@ func timeline(sc *scenario.Scenario, plan *motion.Plan, cfg Config) []item {
 			items = append(items, item{atS: from, order: 1, kind: "drop"}, item{atS: to, order: 3, kind: "reconnect"})
 		}
 	}
+	if sc.RevR { // stopped/moving, a cabin scan after each stop, empty-bus scans after the route
+		names := sc.StopNames()
+		for i, n := range names {
+			w, _ := plan.Stop(n)
+			items = append(items, item{atS: w.ArriveS, order: 0, kind: protocol.KindStopped})
+			if i < len(names)-1 || w.DepartS < total {
+				items = append(items, item{atS: w.DepartS, order: 1, kind: protocol.KindMoving},
+					item{atS: math.Min(w.DepartS+scanDelayS, total), order: 1, kind: protocol.KindScan,
+						act: scenario.Action{Stop: n}})
+			}
+		}
+		items = append(items, item{atS: total, order: 5, kind: "IGN_OFF"},
+			item{atS: total + emptyScan1, order: 1, kind: protocol.KindScan, act: scenario.Action{Stop: "empty"}},
+			item{atS: total + emptyScan2, order: 1, kind: protocol.KindScan, act: scenario.Action{Stop: "empty"}})
+	}
 	if us := sc.UnitStart; us != nil && cfg.StartTrip != 0 { // before a tap at the same moment
 		w, _ := plan.Stop(us.Stop)
 		items = append(items, item{atS: w.ArriveS + float64(us.OffsetS), order: 0, kind: protocol.KindTripStart})
 	}
-	if cfg.Trip != 0 || cfg.StartTrip != 0 {
+	if !sc.RevR && (cfg.Trip != 0 || cfg.StartTrip != 0) { // a Rev R unit has no trip button (the app ends it)
 		items = append(items, item{atS: total, order: 4, kind: protocol.KindTripEnd})
 	}
 	slices.SortStableFunc(items, func(a, b item) int {
@@ -236,6 +274,10 @@ func (u *unit) step(sc *scenario.Scenario, it item) error {
 		return u.reconnect(it.atS)
 	case it.kind == protocol.KindTap:
 		return u.tap(sc, it)
+	case it.kind == protocol.KindDoor:
+		return u.door(sc, it)
+	case it.kind == protocol.KindScan:
+		return u.scan(it)
 	}
 	var d any
 	switch it.kind {
@@ -248,6 +290,10 @@ func (u *unit) step(sc *scenario.Scenario, it item) error {
 		d = protocol.SOSDetail{Src: it.act.SOS}
 	case protocol.KindSOSClear:
 		d = protocol.SOSClearDetail{By: "key"}
+	case protocol.KindStopped, protocol.KindMoving:
+		if u.cfg.Trip != 0 {
+			d = protocol.MotionDetail{Trip: ptr(u.cfg.Trip)}
+		}
 	case "POWER_CUT":
 		u.cut = true
 	case "POWER_RESTORE":
@@ -284,6 +330,10 @@ func (u *unit) fix(s float64) error {
 	rec := protocol.Record{S: u.nextSeq(), T: u.at(s), La: round6(m.Lat), Lo: round6(m.Lon),
 		Sp: ptr(math.Round(m.SpeedKmh*10) / 10), Hd: ptr(m.HeadingDeg), Sa: ptr(11), Hp: ptr(0.8), Ig: ptr(1),
 		Mv: ptr(mv), Vi: ptr(vi), Vb: ptr(8100), Cq: ptr(20)}
+	if u.cfg.RevR { // no GNSS: network time, no position
+		rec = protocol.Record{S: rec.S, T: rec.T, TQ: ptr(1), Ig: ptr(1), Mv: ptr(mv), Vi: ptr(vi), Vb: ptr(4100),
+			Cq: ptr(18)}
+	}
 	if len(u.recs) == 0 {
 		u.firstAt = s
 	}
@@ -299,6 +349,9 @@ func (u *unit) fix(s float64) error {
 func (u *unit) event(s float64, kind string, d any) (int64, error) {
 	m := u.plan.At(s)
 	ev := protocol.Event{S: u.nextSeq(), T: u.at(s), K: kind, La: round6(m.Lat), Lo: round6(m.Lon)}
+	if u.cfg.RevR {
+		ev.La, ev.Lo = nil, nil
+	}
 	if d != nil {
 		b, err := json.Marshal(d)
 		if err != nil {
@@ -337,6 +390,60 @@ func (u *unit) tap(sc *scenario.Scenario, it item) error {
 		u.photos = append(u.photos, seq)
 	}
 	_, err := u.event(it.atS, protocol.KindTap, d)
+	return err
+}
+
+// door: a Rev R door event; the unit's direction is a hint (the server decides, docs/05 §3).
+func (u *unit) door(sc *scenario.Scenario, it item) error {
+	st, _ := sc.StudentByName(it.act.Door)
+	d := protocol.DoorDetail{UID: st.Card, R: protocol.DoorIn, Rs: ptr(-50)}
+	if it.act.Dir == "out" {
+		d.R = protocol.DoorOut
+	}
+	u.inside[st.Card] = d.R == protocol.DoorIn
+	if u.cfg.Trip != 0 {
+		d.Trip = ptr(u.cfg.Trip)
+	}
+	_, err := u.event(it.atS, protocol.KindDoor, d)
+	return err
+}
+
+// scan: a Rev R cabin scan finds the cards inside; after a stop it sends the changes since the previous scan, an
+// empty-bus scan (act.Stop "empty") the full list.
+func (u *unit) scan(it item) error {
+	found := map[string]bool{}
+	for c, in := range u.inside {
+		if in {
+			found[c] = true
+		}
+	}
+	u.scanID++
+	d := protocol.ScanDetail{ID: u.scanID, Why: protocol.ScanStop, N: len(found), Emp: ptr(0)} // empty lists left out
+	if len(found) == 0 {
+		d.Emp = ptr(1)
+	}
+	if it.act.Stop == "empty" {
+		d.Why = protocol.ScanEmpty
+	} else if u.lastScan != nil {
+		d.Pv = ptr(u.scanID - 1)
+		for c := range u.lastScan {
+			if !found[c] {
+				d.Out = append(d.Out, c)
+			}
+		}
+	}
+	for c := range found {
+		if d.Pv == nil || !u.lastScan[c] {
+			d.In = append(d.In, c)
+		}
+	}
+	slices.Sort(d.In)
+	slices.Sort(d.Out)
+	if u.cfg.Trip != 0 && d.Why != protocol.ScanEmpty {
+		d.Trip = ptr(u.cfg.Trip)
+	}
+	u.lastScan = found
+	_, err := u.event(it.atS, protocol.KindScan, d)
 	return err
 }
 
@@ -412,8 +519,13 @@ func (u *unit) reconnect(s float64) error {
 func Birth(uid string, cfg Config, boot int64, backlog int) ([]byte, error) {
 	st := protocol.Status{V: 1, Online: true, DID: uid, FW: FW, HW: HW, CfgVer: ptr(cfg.CfgVer), Boot: ptr(boot),
 		Reset: "POWERON", CSQ: ptr(20), RAT: "LTE", SD: &protocol.StatusSD{OK: true, FreeMB: 7300, Backlog: backlog},
-		GPS: &protocol.StatusGPS{Fix: 3, Sats: 11}, VB: ptr(8100), VI: ptr(25300), Rdr: &protocol.StatusOK{OK: true},
+		GPS: &protocol.StatusGPS{Fix: 3, Sats: 11}, VB: ptr(8100), VI: ptr(25300), Rdr: &protocol.StatusReader{OK: true},
 		Cam: &protocol.StatusOK{OK: true}, Roster: &protocol.StatusRoster{Ver: int(cfg.RosterVer), N: len(cfg.Roster)}}
+	if cfg.RevR { // no GNSS, no camera: reader antennas and modem health instead (docs/13 §4)
+		st.GPS, st.Cam, st.VB = nil, nil, ptr(4100)
+		st.Rdr = &protocol.StatusReader{OK: true, Ant: "1111"}
+		st.Mdm = &protocol.StatusModem{OK: true, Rst: ptr(0)}
+	}
 	if cfg.Trip != 0 {
 		st.Trip = ptr(cfg.Trip)
 	}

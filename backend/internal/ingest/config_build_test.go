@@ -134,6 +134,23 @@ func TestBuildConfig(t *testing.T) {
 		}
 	})
 
+	t.Run("UHF EPC cards (Rev R) are kept", func(t *testing.T) {
+		in := busInput()
+		in.Cards = append(in.Cards, RosterCard{UID: "E2801160600002084A1B2C3D", Name: "Ira"},
+			RosterCard{UID: "E28011606000020856E4F1A2B3C4D5E6", Name: "Kabir"},
+			RosterCard{UID: "E2801160600002084A1B2C3D0", Name: "Odd"})
+		b, err := buildConfig(in)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(b.cfg.Roster.Cards) != 4 || b.skipped != 1 {
+			t.Errorf("cards %v skipped %d", b.cfg.Roster.Cards, b.skipped)
+		}
+		if _, err := encodeConfig(b.cfg, 1); err != nil {
+			t.Error(err)
+		}
+	})
+
 	t.Run("more than 128 cards: not built", func(t *testing.T) {
 		in := busInput()
 		in.Cards = nil

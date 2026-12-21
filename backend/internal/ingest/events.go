@@ -38,8 +38,9 @@ type EventResult struct {
 	// TRIP_START/TRIP_END the server didn't act on.
 	TripsStarted, TripsEnded, TripsIgnored int
 	Moved                                  bool
-	// KeepRaw: a TAP or SOS was recorded before the unit's allocation. It is not this school's, but it is never
-	// lost (invariant 5): the pipeline keeps the batch raw in unit_rejects (before_allocation) for Previa staff.
+	// KeepRaw: a TAP, SOS, DOOR or SCAN (protocol.BoardingKinds) was recorded before the unit's allocation. It is
+	// not this school's, but it is never lost (invariant 5): the pipeline keeps the batch raw in unit_rejects
+	// (before_allocation) for Previa staff.
 	KeepRaw bool
 }
 

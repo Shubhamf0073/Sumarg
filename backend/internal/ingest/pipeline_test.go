@@ -747,6 +747,10 @@ func evsJSON(kinds ...string) string {
 		"TRIP_START": `{"trip":55,"by":"cmd"}`,
 		"TRIP_END":   `{"trip":55,"by":"btn"}`,
 		"GPS_LOST":   `{}`,
+		"DOOR":       `{"uid":"E2801160600002084A1B2C3D","r":"I","trip":55}`,
+		"SCAN":       `{"id":3,"why":"stop","pv":2,"in":["E2801160600002084A1B2C3D"],"out":[],"n":1}`,
+		"STOPPED":    `{"trip":55}`,
+		"MOVING":     `{}`,
 	}
 	parts := make([]string, len(kinds))
 	for i, k := range kinds {

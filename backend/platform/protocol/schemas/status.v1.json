@@ -23,8 +23,11 @@
     "vb": { "type": "integer" },
     "vi": { "type": "integer" },
     "dip": { "type": "string", "pattern": "^[01]{2}$" },
-    "rdr": { "type": "object", "description": "RFID reader health", "properties": { "ok": { "type": "boolean" } } },
-    "cam": { "type": "object", "description": "camera health", "properties": { "ok": { "type": "boolean" } } },
+    "rdr": { "type": "object", "description": "RFID reader health; ant (Rev R UHF) = one digit per antenna D, C1, C2, C3: 1 = seen ok",
+      "properties": { "ok": { "type": "boolean" }, "ant": { "type": "string", "pattern": "^[01]{1,4}$" } } },
+    "mdm": { "type": "object", "description": "4G modem health (Rev R): ok, and modem resets since boot",
+      "properties": { "ok": { "type": "boolean" }, "rst": { "type": "integer", "minimum": 0 } } },
+    "cam": { "type": "object", "description": "camera health (absent on Rev R: no camera)", "properties": { "ok": { "type": "boolean" } } },
     "roster": { "type": "object", "description": "roster the unit holds: config.roster.ver and card count",
       "properties": { "ver": { "type": "integer", "minimum": 0 }, "n": { "type": "integer", "minimum": 0, "maximum": 128 } } },
     "trip": { "type": "integer", "minimum": 1, "description": "trip the unit is running; absent = none" }

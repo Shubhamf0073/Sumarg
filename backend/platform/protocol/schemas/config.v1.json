@@ -249,7 +249,8 @@
             "prefixItems": [
               {
                 "type": "string",
-                "pattern": "^([0-9A-F]{8}|[0-9A-F]{14}|[0-9A-F]{20})$"
+                "pattern": "^([0-9A-F]{8}|[0-9A-F]{14}|[0-9A-F]{20}|[0-9A-F]{24}|[0-9A-F]{32})$",
+                "description": "card id as in TAP.d.uid / DOOR.d.uid: 13.56 MHz UID (4/7/10 bytes) or UHF EPC (96/128 bits)"
               },
               {
                 "type": "string",
@@ -308,6 +309,71 @@
           "type": "integer",
           "minimum": 1,
           "maximum": 2147483647
+        }
+      }
+    },
+    "scan": {
+      "type": "object",
+      "description": "Rev R UHF settings (docs/05 \u00a73); absent keys keep the unit's defaults (shown in each description)",
+      "properties": {
+        "reads": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 10,
+          "description": "door reads that count a card at the door within winS (default 2)"
+        },
+        "winS": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 30,
+          "description": "window for reads, s (default 3)"
+        },
+        "strong": {
+          "type": "integer",
+          "minimum": -90,
+          "maximum": -20,
+          "description": "RSSI at or above which one door read counts, dBm (default -55)"
+        },
+        "holdS": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 600,
+          "description": "hold-off between two changes of one card, s (default 60)"
+        },
+        "delayS": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 300,
+          "description": "cabin scan this long after moving off, s (default 20)"
+        },
+        "durS": {
+          "type": "integer",
+          "minimum": 2,
+          "maximum": 60,
+          "description": "cabin scan length, s (default 12)"
+        },
+        "emptyM": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 4,
+          "items": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 60
+          },
+          "description": "empty-bus scans this many minutes after ignition off (default [2, 10])"
+        },
+        "pwrD": {
+          "type": "integer",
+          "minimum": 10,
+          "maximum": 33,
+          "description": "reader power on the door antenna, dBm (default 20)"
+        },
+        "pwrC": {
+          "type": "integer",
+          "minimum": 10,
+          "maximum": 33,
+          "description": "reader power on the ceiling antennas, dBm (default 26)"
         }
       }
     }

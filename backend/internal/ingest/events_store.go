@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"time"
 
@@ -47,7 +48,7 @@ func (s DBPipeline) StoreEvents(ctx context.Context, u Unit, evs []Event, receiv
 		for _, e := range evs {
 			if pl.AllocatedAt == nil || e.At.Before(*pl.AllocatedAt) {
 				res.BeforeAllocation++ // a previous school's journal, or a clock fault (docs/05 §13)
-				if e.Kind == protocol.KindTap || e.Kind == protocol.KindSOS {
+				if slices.Contains(protocol.BoardingKinds, e.Kind) {
 					res.KeepRaw = true // never this school's, never lost: the pipeline keeps the batch raw
 				}
 				continue

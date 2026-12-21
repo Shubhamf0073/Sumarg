@@ -150,6 +150,9 @@ func live(ctx context.Context, o opts, sc *scenario.Scenario, plan *motion.Plan,
 	// The timeline ends about now: inside the unit's allocation, today's partition, and ≤ 5 min ahead.
 	now := time.Now().UTC().Truncate(time.Second)
 	runStart := now.Add(-motion.Seconds(plan.DurationS()) - 2*time.Minute)
+	if sc.RevR { // its empty-bus scans come up to 10 min after the route
+		runStart = runStart.Add(-motion.Seconds(device.EmptyScansS))
+	}
 	runEnd := runStart.Add(motion.Seconds(plan.DurationS()))
 
 	schools := make([]seed.School, 2)

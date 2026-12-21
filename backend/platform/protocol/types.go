@@ -67,6 +67,15 @@ const (
 	KindTripEnd   = "TRIP_END"
 )
 
+// Rev R event kinds (M8R.3, docs/13 §3): the tapless UHF unit's door events, cabin scans and stopped/moving.
+// Ingest stores them only; reconciliation is M8R.4.
+const (
+	KindDoor    = "DOOR"
+	KindScan    = "SCAN"
+	KindStopped = "STOPPED"
+	KindMoving  = "MOVING"
+)
+
 // Previa Fleet event kinds ingest acts on (M4.3a, docs/05 §4); the others are stored only.
 const (
 	KindPowerCut     = "POWER_CUT"
@@ -74,9 +83,33 @@ const (
 	KindTamper       = "TAMPER"
 )
 
-// SchoolKinds are the event kinds ingest must store (taps, SOS, trip boundaries); a batch holding one is never
-// acknowledged without storing it (invariant 5).
-var SchoolKinds = []string{KindTap, KindSOS, KindSOSClear, KindTripStart, KindTripEnd}
+// SchoolKinds are the event kinds ingest must store (taps, SOS, trip boundaries, Rev R door/scan/motion); a batch
+// holding one is never acknowledged without storing it (invariant 5).
+var SchoolKinds = []string{KindTap, KindSOS, KindSOSClear, KindTripStart, KindTripEnd,
+	KindDoor, KindScan, KindStopped, KindMoving}
+
+// BoardingKinds are the kinds that carry a child's boarding (a tap, a door event, a cabin scan) or an SOS: recorded
+// before the unit's allocation they are never this school's, and never lost either (kept raw for Previa staff).
+var BoardingKinds = []string{KindTap, KindSOS, KindDoor, KindScan}
+
+// CardIDPattern is the card id every message carries (TAP/DOOR uid, SCAN lists, config.roster): uppercase hex of a
+// 13.56 MHz UID (4, 7 or 10 bytes) or a UHF EPC (96 or 128 bits, Rev R).
+const CardIDPattern = `^([0-9A-F]{8}|[0-9A-F]{14}|[0-9A-F]{20}|[0-9A-F]{24}|[0-9A-F]{32})$`
+
+// ValidCardID reports whether id matches CardIDPattern.
+func ValidCardID(id string) bool {
+	switch len(id) {
+	case 8, 14, 20, 24, 32:
+	default:
+		return false
+	}
+	for i := 0; i < len(id); i++ {
+		if c := id[i]; (c < '0' || c > '9') && (c < 'A' || c > 'F') {
+			return false
+		}
+	}
+	return true
+}
 
 // TAP results (TapDetail.R): the unit's decision, a hint — the server decides board/alight.
 const (
@@ -105,6 +138,47 @@ type SOSClearDetail struct {
 	By string `json:"by,omitempty"`
 }
 
+// DOOR hints (DoorDetail.R): the unit's view of the card's direction at the door — a hint; the server decides.
+const (
+	DoorIn  = "I"
+	DoorOut = "O"
+)
+
+// DoorDetail is Event.D for k = "DOOR": a card counted at the door while the bus is stopped. Rs = peak RSSI, dBm.
+type DoorDetail struct {
+	UID  string `json:"uid"`
+	R    string `json:"r"`
+	Trip *int64 `json:"trip,omitempty"`
+	Rs   *int   `json:"rs,omitempty"`
+}
+
+// SCAN reasons (ScanDetail.Why).
+const (
+	ScanStop   = "stop"  // after a stop, delayS after moving off
+	ScanCampus = "camp"  // campus boarding (from-school trip)
+	ScanDepart = "dep"   // moving off from the campus
+	ScanEmpty  = "empty" // empty-bus scan after ignition off: always a full list
+	ScanButton = "btn"   // door-pod button
+)
+
+// ScanDetail is Event.D for k = "SCAN": a cabin scan's result as changes against scan Pv (In = found now, not on Pv;
+// Out = on Pv, not found now). Pv absent: In is every card found. N = cards found; Emp = 1 when none.
+type ScanDetail struct {
+	ID   int64    `json:"id"`
+	Why  string   `json:"why"`
+	Pv   *int64   `json:"pv,omitempty"`
+	In   []string `json:"in,omitempty"`
+	Out  []string `json:"out,omitempty"`
+	N    int      `json:"n"`
+	Emp  *int     `json:"emp,omitempty"`
+	Trip *int64   `json:"trip,omitempty"`
+}
+
+// MotionDetail is Event.D for k = "STOPPED" / "MOVING" (optional): the trip the unit runs.
+type MotionDetail struct {
+	Trip *int64 `json:"trip,omitempty"`
+}
+
 // TripDetail is Event.D for k = "TRIP_START" / "TRIP_END".
 type TripDetail struct {
 	Trip int64  `json:"trip"`
@@ -131,15 +205,29 @@ type Status struct {
 	VB     *int          `json:"vb,omitempty"`
 	VI     *int          `json:"vi,omitempty"`
 	DIP    string        `json:"dip,omitempty"`
-	Rdr    *StatusOK     `json:"rdr,omitempty"`
+	Rdr    *StatusReader `json:"rdr,omitempty"`
+	Mdm    *StatusModem  `json:"mdm,omitempty"`
 	Cam    *StatusOK     `json:"cam,omitempty"`
 	Roster *StatusRoster `json:"roster,omitempty"`
 	Trip   *int64        `json:"trip,omitempty"`
 }
 
-// StatusOK is Status.Rdr / Status.Cam: a peripheral's health.
+// StatusOK is Status.Cam: a peripheral's health.
 type StatusOK struct {
 	OK bool `json:"ok"`
+}
+
+// StatusReader is Status.Rdr: the card reader's health. Ant (Rev R) = one digit per antenna D, C1, C2, C3
+// ("1" = seen ok).
+type StatusReader struct {
+	OK  bool   `json:"ok"`
+	Ant string `json:"ant,omitempty"`
+}
+
+// StatusModem is Status.Mdm (Rev R): the 4G modem's health and its resets since boot.
+type StatusModem struct {
+	OK  bool `json:"ok"`
+	Rst *int `json:"rst,omitempty"`
 }
 
 // StatusRoster is Status.Roster: the roster version the unit holds and its card count.
@@ -192,6 +280,7 @@ type Config struct {
 	Roster *ConfigRoster   `json:"roster,omitempty"`
 	Tap    *ConfigTap      `json:"tap,omitempty"`
 	Trip   *ConfigTrip     `json:"trip,omitempty"`
+	Scan   *ConfigScan     `json:"scan,omitempty"`
 }
 
 // ConfigSchool is Config.School.
@@ -231,6 +320,19 @@ type ConfigTap struct {
 	Photo    *bool  `json:"photo,omitempty"`
 	JpegQ    *int   `json:"jpegQ,omitempty"`
 	Frame    string `json:"frame,omitempty"`
+}
+
+// ConfigScan is Config.Scan (Rev R UHF settings, docs/05 §3); every key optional, the unit has the defaults.
+type ConfigScan struct {
+	Reads  *int  `json:"reads,omitempty"`
+	WinS   *int  `json:"winS,omitempty"`
+	Strong *int  `json:"strong,omitempty"`
+	HoldS  *int  `json:"holdS,omitempty"`
+	DelayS *int  `json:"delayS,omitempty"`
+	DurS   *int  `json:"durS,omitempty"`
+	EmptyM []int `json:"emptyM,omitempty"`
+	PwrD   *int  `json:"pwrD,omitempty"`
+	PwrC   *int  `json:"pwrC,omitempty"`
 }
 
 // ConfigTrip is Config.Trip: the trip running now (absent = none).

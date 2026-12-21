@@ -61,15 +61,17 @@ void setUp() {}
 void tearDown() {}
 
 static void test_uid_hex() {
-    const char* ok[] = {"0A1B2C3D", "04A1B2C3D4E5F6", "04A1B2C3D4E5F6A7B8C9"};
+    const char* ok[] = {"0A1B2C3D", "04A1B2C3D4E5F6", "04A1B2C3D4E5F6A7B8C9", "E2801160600002084A1B2C3D",
+                        "E28011606000020856E4F1A2B3C4D5E6"};
     for (const char* h : ok) {
         Uid u = uid_of(h);
-        char out[21];
+        char out[33];
         TEST_ASSERT_TRUE(uid_to_hex(u, out, sizeof out));
         TEST_ASSERT_EQUAL_STRING(h, out);
     }
     Uid u;
-    const char* bad[] = {"0a1b2c3d", "0A1B2C3", "0A1B2C3D4E", "0A1B2C3G", ""};
+    const char* bad[] = {"0a1b2c3d", "0A1B2C3", "0A1B2C3D4E", "0A1B2C3G", "", "E28011606000020856",
+                         "E2801160600002084A1B2C3D0", "E28011606000020856E4F1A2B3C4D5E6F7"};
     for (const char* h : bad) TEST_ASSERT_FALSE(uid_from_hex(h, u));
     char small[8];
     TEST_ASSERT_FALSE(uid_to_hex(uid_of("0A1B2C3D"), small, sizeof small));   // needs 9
@@ -119,6 +121,110 @@ static void test_encoders_refuse() {
     char small[40];
     TEST_ASSERT_EQUAL_INT(-1, encode_tap(small, sizeof small, 502, 1764390110, EventFix{true, 23.04, 72.51},
                                          uid_of("04A1B2C3D4E5F6"), TapResult::Board, 123, true));
+}
+
+// Rev R (M8R.3): door events, cabin scans and stopped/moving match the backend's examples.
+static void test_events_match_rev_r_example() {
+    char buf[1024];
+    const Uid aarav = uid_of("E2801160600002084A1B2C3D"), diya = uid_of("E28011606000020856E4F1A2B3C4D5E6");
+    TEST_ASSERT_GREATER_THAN(0, encode_motion(buf, sizeof buf, 600, 1764390060, true, 123));
+    assert_event("telemetry.v1.rev-r.json", 0, buf);
+    TEST_ASSERT_GREATER_THAN(0, encode_door(buf, sizeof buf, 602, 1764390104, aarav, DoorDir::In, 123, -48));
+    assert_event("telemetry.v1.rev-r.json", 1, buf);
+    TEST_ASSERT_GREATER_THAN(0, encode_door(buf, sizeof buf, 603, 1764390109, diya, DoorDir::Out, 123, -61));
+    assert_event("telemetry.v1.rev-r.json", 2, buf);
+    TEST_ASSERT_GREATER_THAN(0, encode_motion(buf, sizeof buf, 604, 1764390130, false, 123));
+    assert_event("telemetry.v1.rev-r.json", 3, buf);
+    ScanResult s;
+    s.id = 41;
+    s.why = ScanWhy::Stop;
+    s.prev = 40;
+    s.in = &aarav;
+    s.in_n = 1;
+    s.out = &diya;
+    s.out_n = 1;
+    s.found = 31;
+    s.trip = 123;
+    TEST_ASSERT_GREATER_THAN(0, encode_scan(buf, sizeof buf, 605, 1764390162, s));
+    assert_event("telemetry.v1.rev-r.json", 4, buf);
+
+    ScanResult e;   // empty-bus scans: a full list, no trip
+    e.id = 52;
+    e.why = ScanWhy::Empty;
+    TEST_ASSERT_GREATER_THAN(0, encode_scan(buf, sizeof buf, 701, 1764399832, e));
+    assert_event("telemetry.v1.empty-scan.json", 1, buf);
+    e.id = 53;
+    e.in = &aarav;
+    e.in_n = 1;
+    e.found = 1;
+    TEST_ASSERT_GREATER_THAN(0, encode_scan(buf, sizeof buf, 702, 1764400312, e));
+    assert_event("telemetry.v1.empty-scan.json", 2, buf);
+    TEST_ASSERT_GREATER_THAN(0, encode_motion(buf, sizeof buf, 1, 1764390060, true, 0));
+    TEST_ASSERT_EQUAL_STRING("{\"s\":1,\"t\":1764390060,\"k\":\"STOPPED\"}", buf);
+    TEST_ASSERT_GREATER_THAN(0, encode_door(buf, sizeof buf, 1, 1764390060, aarav, DoorDir::Out, 0, kNoRssi));
+    TEST_ASSERT_EQUAL_STRING("{\"s\":1,\"t\":1764390060,\"k\":\"DOOR\",\"d\":{\"uid\":\"E2801160600002084A1B2C3D\",\"r\":\"O\"}}", buf);
+}
+
+static void test_rev_r_encoders_refuse() {
+    char buf[1024];
+    const Uid a = uid_of("E2801160600002084A1B2C3D"), b = uid_of("0A1B2C3D");
+    Uid none;
+    TEST_ASSERT_EQUAL_INT(-1, encode_door(buf, sizeof buf, 1, 1, none, DoorDir::In, 0, kNoRssi));
+    TEST_ASSERT_EQUAL_INT(-1, encode_door(buf, sizeof buf, 1, 1, a, DoorDir::In, 0, 5));      // rssi > 0
+    TEST_ASSERT_EQUAL_INT(-1, encode_door(buf, sizeof buf, 1, 1, a, DoorDir::In, 0x80000000U, kNoRssi));
+    const Uid twice[] = {a, a};
+    const Uid two[] = {a, b};
+    ScanResult s;
+    s.id = 1;
+    s.found = 2;
+    TEST_ASSERT_GREATER_THAN(0, encode_scan(buf, sizeof buf, 1, 1, s));
+    s.id = 0;
+    TEST_ASSERT_EQUAL_INT(-1, encode_scan(buf, sizeof buf, 1, 1, s));                 // id 0
+    s.id = 1;
+    s.in = twice;
+    s.in_n = 2;
+    TEST_ASSERT_EQUAL_INT(-1, encode_scan(buf, sizeof buf, 1, 1, s));                 // a card twice
+    s.in = two;
+    s.found = 1;
+    TEST_ASSERT_EQUAL_INT(-1, encode_scan(buf, sizeof buf, 1, 1, s));                 // full list longer than found
+    s.found = 2;
+    s.out = &a;
+    s.out_n = 1;
+    TEST_ASSERT_EQUAL_INT(-1, encode_scan(buf, sizeof buf, 1, 1, s));                 // out without prev
+    s.out_n = 0;
+    s.why = ScanWhy::Empty;
+    s.prev = 7;
+    TEST_ASSERT_EQUAL_INT(-1, encode_scan(buf, sizeof buf, 1, 1, s));                 // empty scan as changes
+    s.why = ScanWhy::Stop;
+    s.found = 256;
+    TEST_ASSERT_EQUAL_INT(-1, encode_scan(buf, sizeof buf, 1, 1, s));
+    s.found = 2;
+    char small[60];
+    TEST_ASSERT_EQUAL_INT(-1, encode_scan(small, sizeof small, 1, 1, s));             // never a truncated event
+}
+
+// A full cabin of 128 EPC-128 cards, every one new: the longest SCAN the unit writes fits a 4.5 KB buffer.
+static void test_scan_full_cabin_fits() {
+    static Uid cards[kMaxScanList];
+    for (std::size_t i = 0; i < kMaxScanList; ++i) {
+        char hex[33];
+        std::snprintf(hex, sizeof hex, "E28011606000020856E4F1A2B3C4%04X", static_cast<unsigned>(i));
+        cards[i] = uid_of(hex);
+    }
+    static char buf[4608];
+    ScanResult s;
+    s.id = 4294967295U;
+    s.why = ScanWhy::Depart;
+    s.in = cards;
+    s.in_n = kMaxScanList;
+    s.found = 255;
+    s.trip = 2147483647U;
+    TEST_ASSERT_GREATER_THAN(0, encode_scan(buf, sizeof buf, 4294967295U, 4294967295U, s));
+    ArduinoJson::JsonDocument doc;
+    TEST_ASSERT_TRUE(ArduinoJson::deserializeJson(doc, buf) == ArduinoJson::DeserializationError::Ok);
+    TEST_ASSERT_EQUAL_UINT(kMaxScanList, doc["d"]["in"].size());
+    s.in_n = kMaxScanList + 1;
+    TEST_ASSERT_EQUAL_INT(-1, encode_scan(buf, sizeof buf, 1, 1, s));
 }
 
 static UnitConfig<MAX_ROSTER> g_cfg;
@@ -296,6 +402,39 @@ static void test_names_cut_on_utf8_boundary() {
     TEST_ASSERT_FALSE(copy_name("", dst));
 }
 
+static void test_decode_rev_r_config() {
+    TEST_ASSERT_EQUAL_INT(static_cast<int>(ConfigError::Ok), static_cast<int>(decode(read_example("config.v1.rev-r.json"))));
+    TEST_ASSERT_EQUAL_UINT(2, g_cfg.card_count);
+    TEST_ASSERT_EQUAL_UINT8(16, g_cfg.cards[1].uid.len);
+    TEST_ASSERT_EQUAL_UINT8(2, g_cfg.scan.reads);
+    TEST_ASSERT_EQUAL_INT8(-55, g_cfg.scan.strong_dbm);
+    TEST_ASSERT_EQUAL_UINT16(20, g_cfg.scan.delay_s);
+    TEST_ASSERT_EQUAL_UINT8(2, g_cfg.scan.empty_count);
+    TEST_ASSERT_EQUAL_UINT8(10, g_cfg.scan.empty_m[1]);
+    TEST_ASSERT_EQUAL_UINT8(26, g_cfg.scan.pwr_cabin_dbm);
+    // Absent block: the defaults; partial block: the rest keep theirs.
+    TEST_ASSERT_EQUAL_INT(static_cast<int>(ConfigError::Ok),
+                          static_cast<int>(decode(R"({"v":1,"cfgVer":3,"tk":"acme","report":{},"scan":{"holdS":90,"emptyM":[5]}})")));
+    TEST_ASSERT_EQUAL_UINT16(90, g_cfg.scan.hold_s);
+    TEST_ASSERT_EQUAL_UINT8(1, g_cfg.scan.empty_count);
+    TEST_ASSERT_EQUAL_UINT8(5, g_cfg.scan.empty_m[0]);
+    TEST_ASSERT_EQUAL_UINT8(2, g_cfg.scan.reads);
+    TEST_ASSERT_EQUAL_INT(static_cast<int>(ConfigError::Ok), static_cast<int>(decode(read_example("config.v1.bus.json"))));
+    TEST_ASSERT_EQUAL_UINT16(60, g_cfg.scan.hold_s);   // a later config without scan resets to the defaults
+    const char* bad[] = {
+        R"({"v":1,"cfgVer":3,"scan":{"reads":0}})",
+        R"({"v":1,"cfgVer":3,"scan":{"strong":-10}})",
+        R"({"v":1,"cfgVer":3,"scan":{"pwrC":34}})",
+        R"({"v":1,"cfgVer":3,"scan":{"emptyM":[]}})",
+        R"({"v":1,"cfgVer":3,"scan":{"emptyM":[1,2,3,4,5]}})",
+        R"({"v":1,"cfgVer":3,"scan":{"emptyM":[0]}})",
+        R"({"v":1,"cfgVer":3,"scan":5})",
+        R"({"v":1,"cfgVer":3,"roster":{"ver":1,"cards":[["E28011606000020856","Ana"]]}})",
+    };
+    for (const char* j : bad)
+        TEST_ASSERT_EQUAL_INT_MESSAGE(static_cast<int>(ConfigError::BadValue), static_cast<int>(decode(j)), j);
+}
+
 static void test_arena_reallocate() {
     alignas(std::max_align_t) static unsigned char buf[256];
     Arena a(buf, sizeof buf);
@@ -315,6 +454,10 @@ int main() {
     RUN_TEST(test_events_match_tap_example);
     RUN_TEST(test_events_match_sos_example);
     RUN_TEST(test_encoders_refuse);
+    RUN_TEST(test_events_match_rev_r_example);
+    RUN_TEST(test_rev_r_encoders_refuse);
+    RUN_TEST(test_scan_full_cabin_fits);
+    RUN_TEST(test_decode_rev_r_config);
     RUN_TEST(test_decode_bus_config);
     RUN_TEST(test_decode_fleet_config_keeps_defaults);
     RUN_TEST(test_decode_full_roster_fits);

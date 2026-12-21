@@ -1,0 +1,37 @@
+{
+  "name": "rev-r-protocol",
+  "description": "Rev R protocol (M8R.3): a tapless UHF unit with no GPS sends STOPPED/MOVING at each stop, DOOR events as riders get on and off, a cabin SCAN 20 s after moving off (changes since the previous scan), and after the route IGN_OFF and two empty-bus SCANs. The server stores every one in unit_events and acts on none until M8R.4: no boardings, notices, alerts, positions or photos. Cards are 13.56 MHz uids until rfid_cards takes UHF EPC ids (M8R.5).",
+  "rev_r": true,
+  "route": {
+    "code": "R-05",
+    "direction": "to_school",
+    "speed_kmh": 25,
+    "dwell_s": 60,
+    "path": [
+      { "at": [23.03000, 72.50000], "stop": "Ghatlodia" },
+      { "at": [23.03300, 72.50400] },
+      { "at": [23.03600, 72.50800], "stop": "Sola" },
+      { "at": [23.03950, 72.51200] },
+      { "at": [23.04300, 72.51600], "stop": "School gate", "radius_m": 80 }
+    ]
+  },
+  "report_s": 30,
+  "students": [
+    { "name": "Aarav Shah", "card": "04A1B2C3D4E5F6", "stop": "Ghatlodia", "guardians": 2 },
+    { "name": "Diya Patel", "card": "0A1B2C3D", "stop": "Sola" }
+  ],
+  "actions": [
+    { "stop": "Ghatlodia", "offset_s": 10, "door": "Aarav Shah", "dir": "in" },
+    { "stop": "Sola", "offset_s": 10, "door": "Diya Patel", "dir": "in" },
+    { "stop": "School gate", "offset_s": 10, "door": "Aarav Shah", "dir": "out" },
+    { "stop": "School gate", "offset_s": 20, "door": "Diya Patel", "dir": "out" }
+  ],
+  "expect": {
+    "boardings": [],
+    "tap_results": {},
+    "alerts": [],
+    "photos": 0,
+    "live": false,
+    "events": { "DOOR": 4, "SCAN": 4, "STOPPED": 3, "MOVING": 2, "IGN_OFF": 1, "TAP": 0, "TRIP_END": 0 }
+  }
+}

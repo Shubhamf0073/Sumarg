@@ -1,0 +1,6 @@
+{ "v": 1, "cfgVer": 19, "tk": "acme",
+  "report": { "movingS": 10, "movingM": 150, "headingDeg": 30, "idleS": 120, "offS": 1800, "batch": 6, "maxBatchS": 60 },
+  "school": { "tz": "Asia/Kolkata", "speedKmh": 40 },
+  "roster": { "ver": 18, "cards": [ ["E2801160600002084A1B2C3D", "Aarav"], ["E28011606000020856E4F1A2B3C4D5E6", "Diya"] ] },
+  "scan": { "reads": 2, "winS": 3, "strong": -55, "holdS": 60, "delayS": 20, "durS": 12, "emptyM": [2, 10], "pwrD": 20, "pwrC": 26 },
+  "trip": { "id": 123, "route": 9 } }

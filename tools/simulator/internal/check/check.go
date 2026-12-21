@@ -143,6 +143,18 @@ func Run(ctx context.Context, pool *pgxpool.Pool, sc *scenario.Scenario, s seed.
 			fail("tap results: got %v, want %v", gotTaps, wantTaps)
 		}
 
+		// Events per kind (M8R.3: DOOR, SCAN, STOPPED, MOVING are stored only), for the kinds the scenario names.
+		for k, want := range sc.Expect.Events {
+			var n int
+			if err := tx.QueryRow(ctx, `SELECT count(*) FROM unit_events WHERE tenant_id = $1 AND unit_id = $2
+				AND kind = $3`, s.TenantID, s.Unit.ID, k).Scan(&n); err != nil {
+				return fmt.Errorf("events %s: %w", k, err)
+			}
+			if n != want {
+				fail("%s events: got %d, want %d", k, n, want)
+			}
+		}
+
 		// The trip: started and ended as expected.
 		if te := sc.Expect.Trip; te != nil {
 			var status, startedBy, endedBy string
@@ -269,11 +281,16 @@ func Run(ctx context.Context, pool *pgxpool.Pool, sc *scenario.Scenario, s seed.
 			s.TenantID, s.Unit.ID, from, to).Scan(&minSeq, &maxSeq); err != nil {
 			return fmt.Errorf("seqs: %w", err)
 		}
-		if nPos != res.Records || nEv != res.Events {
-			fail("stored %d positions and %d events, the unit sent %d and %d", nPos, nEv, res.Records, res.Events)
+		// A Rev R unit's records carry no position (M8R.3): none is stored, so its seqs leave gaps; every event counts.
+		wantPos := res.Records
+		if sc.RevR {
+			wantPos = 0
 		}
-		if minSeq == nil || *minSeq != res.FirstSeq || *maxSeq != res.LastSeq ||
-			int64(nPos+nEv) != res.LastSeq-res.FirstSeq+1 {
+		if nPos != wantPos || nEv != res.Events {
+			fail("stored %d positions and %d events, the unit sent %d and %d", nPos, nEv, wantPos, res.Events)
+		}
+		if !sc.RevR && (minSeq == nil || *minSeq != res.FirstSeq || *maxSeq != res.LastSeq ||
+			int64(nPos+nEv) != res.LastSeq-res.FirstSeq+1) {
 			fail("seq gaps: stored seqs %v..%v (%d rows), the unit sent %d..%d", deref(minSeq), deref(maxSeq),
 				nPos+nEv, res.FirstSeq, res.LastSeq)
 		}

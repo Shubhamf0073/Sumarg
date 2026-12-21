@@ -199,7 +199,11 @@
             "SOS",
             "SOS_CLEAR",
             "TRIP_START",
-            "TRIP_END"
+            "TRIP_END",
+            "DOOR",
+            "SCAN",
+            "STOPPED",
+            "MOVING"
           ]
         },
         "la": {
@@ -486,19 +490,202 @@
               }
             }
           }
+        },
+        {
+          "if": {
+            "properties": {
+              "k": {
+                "const": "DOOR"
+              }
+            },
+            "required": [
+              "k"
+            ]
+          },
+          "then": {
+            "required": [
+              "d"
+            ],
+            "properties": {
+              "d": {
+                "type": "object",
+                "required": [
+                  "uid",
+                  "r"
+                ],
+                "properties": {
+                  "uid": {
+                    "$ref": "#/$defs/cardUid"
+                  },
+                  "r": {
+                    "enum": [
+                      "I",
+                      "O"
+                    ],
+                    "description": "unit's hint: I = got on (door then cabin), O = got off (a hint; the server decides)"
+                  },
+                  "trip": {
+                    "$ref": "#/$defs/tripId"
+                  },
+                  "rs": {
+                    "type": "integer",
+                    "minimum": -127,
+                    "maximum": 0,
+                    "description": "peak RSSI of the door reads, dBm"
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "k": {
+                "const": "SCAN"
+              }
+            },
+            "required": [
+              "k"
+            ]
+          },
+          "then": {
+            "required": [
+              "d"
+            ],
+            "properties": {
+              "d": {
+                "type": "object",
+                "required": [
+                  "id",
+                  "why",
+                  "n"
+                ],
+                "properties": {
+                  "id": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 4294967295,
+                    "description": "scan number, rising per unit"
+                  },
+                  "why": {
+                    "enum": [
+                      "stop",
+                      "camp",
+                      "dep",
+                      "empty",
+                      "btn"
+                    ],
+                    "description": "after-stop / campus boarding / departure from campus / empty-bus after ignition off / door-pod button"
+                  },
+                  "pv": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 4294967295,
+                    "description": "id of the scan in/out are changes against; absent = in is every card found (always absent for empty)"
+                  },
+                  "in": {
+                    "$ref": "#/$defs/cardList",
+                    "description": "cards found now and not on scan pv (every card found when pv is absent)"
+                  },
+                  "out": {
+                    "$ref": "#/$defs/cardList",
+                    "description": "cards on scan pv and not found now (absent when pv is)"
+                  },
+                  "n": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 255,
+                    "description": "cards found in this scan"
+                  },
+                  "emp": {
+                    "enum": [
+                      0,
+                      1
+                    ],
+                    "description": "1 = no card found"
+                  },
+                  "trip": {
+                    "$ref": "#/$defs/tripId"
+                  }
+                },
+                "dependentRequired": {
+                  "out": [
+                    "pv"
+                  ]
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "k": {
+                "const": "STOPPED"
+              }
+            },
+            "required": [
+              "k"
+            ]
+          },
+          "then": {
+            "properties": {
+              "d": {
+                "type": "object",
+                "properties": {
+                  "trip": {
+                    "$ref": "#/$defs/tripId"
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "k": {
+                "const": "MOVING"
+              }
+            },
+            "required": [
+              "k"
+            ]
+          },
+          "then": {
+            "properties": {
+              "d": {
+                "type": "object",
+                "properties": {
+                  "trip": {
+                    "$ref": "#/$defs/tripId"
+                  }
+                }
+              }
+            }
+          }
         }
       ]
     },
     "cardUid": {
       "type": "string",
-      "pattern": "^([0-9A-F]{8}|[0-9A-F]{14}|[0-9A-F]{20})$",
-      "description": "card UID, uppercase hex of 4, 7 or 10 bytes"
+      "pattern": "^([0-9A-F]{8}|[0-9A-F]{14}|[0-9A-F]{20}|[0-9A-F]{24}|[0-9A-F]{32})$",
+      "description": "card id, uppercase hex: a 13.56 MHz UID of 4, 7 or 10 bytes, or a UHF EPC of 96 or 128 bits (Rev R)"
     },
     "tripId": {
       "type": "integer",
       "minimum": 1,
       "maximum": 2147483647,
       "description": "server trip id (config.trip / TRIP_START command)"
+    },
+    "cardList": {
+      "type": "array",
+      "maxItems": 128,
+      "uniqueItems": true,
+      "items": {
+        "$ref": "#/$defs/cardUid"
+      }
     }
   }
 }

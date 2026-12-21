@@ -125,7 +125,7 @@ bool uid_to_hex(const Uid& uid, char* out, std::size_t n) {
 bool uid_from_hex(const char* hex, Uid& out) {
     if (hex == nullptr) return false;
     std::size_t n = std::strlen(hex);
-    if (n != 8 && n != 14 && n != 20) return false;
+    if (n != 8 && n != 14 && n != 20 && n != 24 && n != 32) return false;
     Uid u;
     for (std::size_t i = 0; i < n / 2; ++i) {
         int hi = hexval(hex[2 * i]), lo = hexval(hex[2 * i + 1]);
@@ -193,6 +193,80 @@ int encode_trip(char* buf, std::size_t n, bool start, std::uint32_t seq, std::ui
         case TripBy::None: break;
     }
     w.put("}}");
+    return w.result();
+}
+
+static const char* scan_why_token(ScanWhy why) {
+    switch (why) {
+        case ScanWhy::Stop: return "stop";
+        case ScanWhy::Campus: return "camp";
+        case ScanWhy::Depart: return "dep";
+        case ScanWhy::Empty: return "empty";
+        case ScanWhy::Button: return "btn";
+    }
+    return nullptr;
+}
+
+// A list SCAN.d.in/out may carry: ≤ 128 valid cards, none twice.
+static bool scan_list_ok(const Uid* list, std::size_t n) {
+    if (n > kMaxScanList || (n > 0 && list == nullptr)) return false;
+    for (std::size_t i = 0; i < n; ++i) {
+        if (!list[i].valid()) return false;
+        for (std::size_t j = 0; j < i; ++j)
+            if (list[j] == list[i]) return false;
+    }
+    return true;
+}
+
+static void put_uids(Writer& w, const char* key, const Uid* list, std::size_t n) {
+    char hex[2 * kMaxUidLen + 1];
+    w.put(",\"%s\":[", key);
+    for (std::size_t i = 0; i < n; ++i) {
+        uid_to_hex(list[i], hex, sizeof hex);   // valid: checked by scan_list_ok
+        w.put(i == 0 ? "\"%s\"" : ",\"%s\"", hex);
+    }
+    w.put("]");
+}
+
+int encode_door(char* buf, std::size_t n, std::uint32_t seq, std::uint32_t t, const Uid& uid, DoorDir dir,
+                std::uint32_t trip, std::int16_t rssi) {
+    char hex[2 * kMaxUidLen + 1];
+    if (!uid_to_hex(uid, hex, sizeof hex) || trip > kMaxId || (rssi != kNoRssi && (rssi < -127 || rssi > 0)))
+        return -1;
+    Writer w(buf, n);
+    head(w, seq, t, "DOOR", EventFix{});
+    w.put(",\"d\":{\"uid\":\"%s\",\"r\":\"%c\"", hex, dir == DoorDir::In ? 'I' : 'O');
+    if (trip != 0) w.put(",\"trip\":%lu", static_cast<unsigned long>(trip));
+    if (rssi != kNoRssi) w.put(",\"rs\":%d", static_cast<int>(rssi));
+    w.put("}}");
+    return w.result();
+}
+
+int encode_scan(char* buf, std::size_t n, std::uint32_t seq, std::uint32_t t, const ScanResult& s) {
+    const char* why = scan_why_token(s.why);
+    if (why == nullptr || s.id == 0 || s.trip > kMaxId || s.found > 255) return -1;
+    if (!scan_list_ok(s.in, s.in_n) || !scan_list_ok(s.out, s.out_n)) return -1;
+    if (s.in_n > s.found) return -1;                                    // in is always among the cards found
+    if (s.prev == 0 && s.out_n > 0) return -1;                          // a full list: nothing went out
+    if (s.why == ScanWhy::Empty && s.prev != 0) return -1;              // empty-bus scans are never changes
+    Writer w(buf, n);
+    head(w, seq, t, "SCAN", EventFix{});
+    w.put(",\"d\":{\"id\":%lu,\"why\":\"%s\"", static_cast<unsigned long>(s.id), why);
+    if (s.prev != 0) w.put(",\"pv\":%lu", static_cast<unsigned long>(s.prev));
+    put_uids(w, "in", s.in, s.in_n);
+    if (s.prev != 0) put_uids(w, "out", s.out, s.out_n);
+    w.put(",\"n\":%u,\"emp\":%d", static_cast<unsigned>(s.found), s.found == 0 ? 1 : 0);
+    if (s.trip != 0) w.put(",\"trip\":%lu", static_cast<unsigned long>(s.trip));
+    w.put("}}");
+    return w.result();
+}
+
+int encode_motion(char* buf, std::size_t n, std::uint32_t seq, std::uint32_t t, bool stopped, std::uint32_t trip) {
+    if (trip > kMaxId) return -1;
+    Writer w(buf, n);
+    head(w, seq, t, stopped ? "STOPPED" : "MOVING", EventFix{});
+    if (trip != 0) w.put(",\"d\":{\"trip\":%lu}", static_cast<unsigned long>(trip));
+    w.put("}");
     return w.result();
 }
 

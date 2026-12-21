@@ -8,14 +8,14 @@
 
 namespace sf {
 
-constexpr std::size_t kMaxUidLen = 10;   // MIFARE UIDs are 4, 7 or 10 bytes
+constexpr std::size_t kMaxUidLen = 16;   // MIFARE UIDs are 4, 7 or 10 bytes; UHF EPCs (Rev R) 12 or 16
 
 struct Uid {
     std::array<std::uint8_t, kMaxUidLen> b{};
     std::uint8_t len = 0;
     bool operator==(const Uid& o) const;
     bool operator<(const Uid& o) const;    // ordering for the sorted roster
-    bool valid() const { return len == 4 || len == 7 || len == 10; }
+    bool valid() const { return len == 4 || len == 7 || len == 10 || len == 12 || len == 16; }
 };
 
 struct RosterEntry {

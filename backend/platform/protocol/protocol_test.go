@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -198,7 +199,14 @@ func TestTypes_CoverSchemaProperties(t *testing.T) {
 		{"trip start detail", reflect.TypeOf(TripDetail{}), eventDetailProps(t, KindTripStart)},
 		{"trip end detail", reflect.TypeOf(TripDetail{}), eventDetailProps(t, KindTripEnd)},
 		{"status.roster", reflect.TypeOf(StatusRoster{}), schemaProps(t, "status.v1.json", "properties", "roster")},
-		{"status.rdr", reflect.TypeOf(StatusOK{}), schemaProps(t, "status.v1.json", "properties", "rdr")},
+		{"status.rdr", reflect.TypeOf(StatusReader{}), schemaProps(t, "status.v1.json", "properties", "rdr")},
+		{"status.mdm", reflect.TypeOf(StatusModem{}), schemaProps(t, "status.v1.json", "properties", "mdm")},
+		{"status.cam", reflect.TypeOf(StatusOK{}), schemaProps(t, "status.v1.json", "properties", "cam")},
+		{"door detail", reflect.TypeOf(DoorDetail{}), eventDetailProps(t, KindDoor)},
+		{"scan detail", reflect.TypeOf(ScanDetail{}), eventDetailProps(t, KindScan)},
+		{"stopped detail", reflect.TypeOf(MotionDetail{}), eventDetailProps(t, KindStopped)},
+		{"moving detail", reflect.TypeOf(MotionDetail{}), eventDetailProps(t, KindMoving)},
+		{"config.scan", reflect.TypeOf(ConfigScan{}), schemaProps(t, "config.v1.json", "properties", "scan")},
 		{"config.school", reflect.TypeOf(ConfigSchool{}), schemaProps(t, "config.v1.json", "properties", "school")},
 		{"config.route", reflect.TypeOf(ConfigRoute{}), schemaProps(t, "config.v1.json", "properties", "routes", "items")},
 		{"config.roster", reflect.TypeOf(ConfigRoster{}), schemaProps(t, "config.v1.json", "properties", "roster")},
@@ -393,6 +401,40 @@ func TestValidate_SchoolEvents(t *testing.T) {
 		{"sos without d", "telemetry.v1.sos.json", func(m map[string]any) {
 			delete(m["evs"].([]any)[0].(map[string]any), "d")
 		}, true},
+		// Rev R (M8R.3): door events, cabin scans, stopped/moving; card ids widened to UHF EPC.
+		{"tap 96-bit epc", "telemetry.v1.tap.json", func(m map[string]any) { evD(m, 1)["uid"] = "E2801160600002084A1B2C3D" }, true},
+		{"door 128-bit epc", "telemetry.v1.rev-r.json", func(m map[string]any) {
+			evD(m, 1)["uid"] = "E28011606000020856E4F1A2B3C4D5E6"
+		}, true},
+		{"door 100-bit epc", "telemetry.v1.rev-r.json", func(m map[string]any) {
+			evD(m, 1)["uid"] = "E2801160600002084A1B2C3D0"
+		}, false},
+		{"door lowercase epc", "telemetry.v1.rev-r.json", func(m map[string]any) {
+			evD(m, 1)["uid"] = "e2801160600002084a1b2c3d"
+		}, false},
+		{"door without r", "telemetry.v1.rev-r.json", func(m map[string]any) { delete(evD(m, 1), "r") }, false},
+		{"door r B", "telemetry.v1.rev-r.json", func(m map[string]any) { evD(m, 1)["r"] = "B" }, false},
+		{"door without d", "telemetry.v1.rev-r.json", func(m map[string]any) {
+			delete(m["evs"].([]any)[1].(map[string]any), "d")
+		}, false},
+		{"door rssi positive", "telemetry.v1.rev-r.json", func(m map[string]any) { evD(m, 1)["rs"] = 3 }, false},
+		{"scan without id", "telemetry.v1.rev-r.json", func(m map[string]any) { delete(evD(m, 4), "id") }, false},
+		{"scan without n", "telemetry.v1.rev-r.json", func(m map[string]any) { delete(evD(m, 4), "n") }, false},
+		{"scan unknown reason", "telemetry.v1.rev-r.json", func(m map[string]any) { evD(m, 4)["why"] = "school" }, false},
+		{"scan out without pv", "telemetry.v1.rev-r.json", func(m map[string]any) { delete(evD(m, 4), "pv") }, false},
+		{"scan full list", "telemetry.v1.rev-r.json", func(m map[string]any) {
+			delete(evD(m, 4), "pv")
+			delete(evD(m, 4), "out")
+		}, true},
+		{"scan repeated card", "telemetry.v1.rev-r.json", func(m map[string]any) {
+			evD(m, 4)["in"] = []any{"E2801160600002084A1B2C3D", "E2801160600002084A1B2C3D"}
+		}, false},
+		{"scan bad card", "telemetry.v1.rev-r.json", func(m map[string]any) { evD(m, 4)["in"] = []any{"XYZ"} }, false},
+		{"scan emp 2", "telemetry.v1.rev-r.json", func(m map[string]any) { evD(m, 4)["emp"] = 2 }, false},
+		{"stopped without d", "telemetry.v1.rev-r.json", func(m map[string]any) {
+			delete(m["evs"].([]any)[0].(map[string]any), "d")
+		}, true},
+		{"moving trip 0", "telemetry.v1.rev-r.json", func(m map[string]any) { evD(m, 3)["trip"] = 0 }, false},
 		{"unknown kind", "telemetry.v1.sos.json", func(m map[string]any) {
 			m["evs"].([]any)[0].(map[string]any)["k"] = "PANIC"
 		}, false},
@@ -435,6 +477,16 @@ func TestValidate_SchoolConfig(t *testing.T) {
 			m["routes"].([]any)[0].(map[string]any)["geo"] = []any{[]any{23.0, 72.5, 5}}
 		}, false},
 		{"frame UXGA", func(m map[string]any) { m["tap"].(map[string]any)["frame"] = "UXGA" }, false},
+		{"128-bit epc card", func(m map[string]any) {
+			m["roster"].(map[string]any)["cards"] = []any{[]any{"E28011606000020856E4F1A2B3C4D5E6", "Ana"}}
+		}, true},
+		{"18-hex card", func(m map[string]any) {
+			m["roster"].(map[string]any)["cards"] = []any{[]any{"E28011606000020856", "Ana"}}
+		}, false},
+		{"scan reads 0", func(m map[string]any) { m["scan"] = map[string]any{"reads": 0} }, false},
+		{"scan strong -10", func(m map[string]any) { m["scan"] = map[string]any{"strong": -10} }, false},
+		{"scan emptyM 5 items", func(m map[string]any) { m["scan"] = map[string]any{"emptyM": []any{1, 2, 3, 4, 5}} }, false},
+		{"scan pwrC 26", func(m map[string]any) { m["scan"] = map[string]any{"pwrC": 26} }, true},
 	}
 	for _, c := range cases {
 		err := mutate(t, "config", "config.v1.bus.json", c.f)
@@ -484,5 +536,70 @@ func TestSchoolTypes_Decode(t *testing.T) {
 	}
 	if err := Validate("config", out); err != nil {
 		t.Errorf("marshalled config: %v", err)
+	}
+}
+
+func TestRevRTypes_Decode(t *testing.T) {
+	b, _ := os.ReadFile(filepath.Join(examplesDir(t), "telemetry.v1.rev-r.json")) // #nosec G304 -- test fixture path
+	var tel Telemetry
+	if err := json.Unmarshal(b, &tel); err != nil {
+		t.Fatal(err)
+	}
+	var door DoorDetail
+	if err := json.Unmarshal(tel.Evs[1].D, &door); err != nil {
+		t.Fatal(err)
+	}
+	if tel.Evs[1].K != KindDoor || door.UID != "E2801160600002084A1B2C3D" || door.R != DoorIn || *door.Rs != -48 {
+		t.Errorf("door = %+v", door)
+	}
+	var scan ScanDetail
+	if err := json.Unmarshal(tel.Evs[4].D, &scan); err != nil {
+		t.Fatal(err)
+	}
+	if tel.Evs[4].K != KindScan || scan.ID != 41 || scan.Why != ScanStop || *scan.Pv != 40 || len(scan.In) != 1 ||
+		len(scan.Out) != 1 || scan.N != 31 || *scan.Trip != 123 {
+		t.Errorf("scan = %+v", scan)
+	}
+	if tel.Recs[0].La != nil || *tel.Recs[0].TQ != 1 {
+		t.Errorf("rev r record = %+v: no fix, network time", tel.Recs[0])
+	}
+	b, _ = os.ReadFile(filepath.Join(examplesDir(t), "status.v1.rev-r-birth.json")) // #nosec G304 -- test fixture path
+	var st Status
+	if err := json.Unmarshal(b, &st); err != nil {
+		t.Fatal(err)
+	}
+	if st.Cam != nil || st.GPS != nil || st.Rdr == nil || st.Rdr.Ant != "1111" || st.Mdm == nil || !st.Mdm.OK {
+		t.Errorf("rev r status = %+v", st)
+	}
+	b, _ = os.ReadFile(filepath.Join(examplesDir(t), "config.v1.rev-r.json")) // #nosec G304 -- test fixture path
+	var c Config
+	if err := json.Unmarshal(b, &c); err != nil {
+		t.Fatal(err)
+	}
+	if c.Scan == nil || *c.Scan.Reads != 2 || len(c.Scan.EmptyM) != 2 || c.Roster.Cards[1][0] != "E28011606000020856E4F1A2B3C4D5E6" {
+		t.Errorf("rev r config = %+v", c)
+	}
+	out, _ := json.Marshal(c)
+	if err := Validate("config", out); err != nil {
+		t.Errorf("marshalled rev r config: %v", err)
+	}
+}
+
+// ValidCardID and the schemas' card id pattern must agree (ingest filters rosters with it).
+func TestValidCardID_MatchesSchema(t *testing.T) {
+	for _, id := range []string{"0A1B2C3D", "04A1B2C3D4E5F6", "04A1B2C3D4E5F6A7B8C9", "E2801160600002084A1B2C3D",
+		"E28011606000020856E4F1A2B3C4D5E6", "", "0a1b2c3d", "0A1B2C3", "04A1B2C3D4", "E2801160600002084A1B2C3D0",
+		"E28011606000020856E4F1A2B3C4D5E6F", "0A1B2C3G"} {
+		m := readExample(t, "config.v1.bus.json")
+		m["roster"].(map[string]any)["cards"] = []any{[]any{id, "Ana"}}
+		b, _ := json.Marshal(m)
+		if schemaOK := Validate("config", b) == nil; schemaOK != ValidCardID(id) {
+			t.Errorf("%q: schema %v, ValidCardID %v", id, schemaOK, ValidCardID(id))
+		}
+	}
+	for _, k := range BoardingKinds {
+		if !slices.Contains(SchoolKinds, k) {
+			t.Errorf("boarding kind %s is not a school kind", k)
+		}
 	}
 }

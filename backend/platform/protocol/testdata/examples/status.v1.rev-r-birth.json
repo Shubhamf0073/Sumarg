@@ -1,0 +1,3 @@
+{ "v": 1, "online": true, "did": "SB-1A2B3C", "fw": "0.2.0", "hw": "sb-revr", "imei": "869951012345678", "iccid": "89914509001234567890",
+  "cfgVer": 19, "boot": 1764390000, "reset": "POWERON", "csq": 18, "op": "40445", "rat": "LTE", "vb": 4100, "vi": 25300,
+  "rdr": { "ok": true, "ant": "1111" }, "mdm": { "ok": true, "rst": 0 }, "roster": { "ver": 18, "n": 2 }, "trip": 123 }

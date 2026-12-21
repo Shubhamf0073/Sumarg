@@ -36,7 +36,7 @@ const (
 	rejectInvalid     = "invalid"
 	rejectDIDMismatch = "did_mismatch"
 	rejectTooBig      = "too_big"
-	// A batch with a TAP/SOS recorded before the unit joined its current school (StoreEvents: KeepRaw).
+	// A batch with a TAP/SOS/DOOR/SCAN (protocol.BoardingKinds) recorded before the unit joined its current school (StoreEvents: KeepRaw).
 	rejectBeforeAllocation = "before_allocation"
 	// 'pending_events' (M3.3): a valid batch holding a school event, parked whole before ingest stored events. No
 	// longer written; Replay stores those rows (and 'invalid' telemetry a fixed parser now accepts).
@@ -343,8 +343,8 @@ func (p *Pipeline) batch(ctx context.Context, m Message, replay bool) error {
 	return nil
 }
 
-// storeBatch stores one batch's fixes and events under the unit's lock; keepRaw = it holds a TAP/SOS from before the
-// unit's allocation (EventResult.KeepRaw).
+// storeBatch stores one batch's fixes and events under the unit's lock; keepRaw = it holds a TAP/SOS/DOOR/SCAN from
+// before the unit's allocation (EventResult.KeepRaw).
 func (p *Pipeline) storeBatch(ctx context.Context, m Message, fixes []Fix, evs []Event, replay bool) (bool, error) {
 	st := p.unit(m.Unit.ID)
 	st.mu.Lock()

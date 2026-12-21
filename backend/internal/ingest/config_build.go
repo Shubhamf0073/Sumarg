@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"math"
-	"regexp"
 	"strings"
 	"unicode/utf8"
 
@@ -26,9 +25,6 @@ const (
 
 var defaultReport = json.RawMessage(
 	`{"movingS":10,"movingM":150,"headingDeg":30,"idleS":120,"offS":1800,"batch":6,"maxBatchS":60}`)
-
-// cardUIDRE is config.roster.cards[][0]: the uid lengths a TAP may carry (4/7/10 bytes).
-var cardUIDRE = regexp.MustCompile(`^([0-9A-F]{8}|[0-9A-F]{14}|[0-9A-F]{20})$`)
 
 // errRosterTooBig: the bus carries more cards than a unit holds. The unit keeps its previous config (no child is cut
 // from the roster silently); the publisher logs it for the school to split the routes.
@@ -112,7 +108,7 @@ func buildConfig(in UnitConfigInput) (builtConfig, error) {
 		roster := &protocol.ConfigRoster{Ver: in.RosterVer, Cards: [][2]string{}}
 		seen := map[string]bool{}
 		for _, c := range in.Cards {
-			if !cardUIDRE.MatchString(c.UID) || seen[c.UID] {
+			if !protocol.ValidCardID(c.UID) || seen[c.UID] {
 				b.skipped++
 				continue
 			}

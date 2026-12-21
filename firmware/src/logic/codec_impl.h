@@ -59,6 +59,29 @@ inline bool decode_route(ArduinoJson::JsonObjectConst o, RouteGeo& r) {
     return true;
 }
 
+// config.scan into s (docs/13 §6). false = outside the schema; absent keys keep s's values.
+inline bool decode_scan(ArduinoJson::JsonVariantConst v, ScanSettings& s) {
+    using namespace ArduinoJson;
+    if (v.isNull()) return true;
+    if (!v.is<JsonObjectConst>()) return false;
+    if (!opt_int(v["reads"], 1, 10, s.reads) || !opt_int(v["winS"], 1, 30, s.win_s) ||
+        !opt_int(v["strong"], -90, -20, s.strong_dbm) || !opt_int(v["holdS"], 0, 600, s.hold_s) ||
+        !opt_int(v["delayS"], 0, 300, s.delay_s) || !opt_int(v["durS"], 2, 60, s.dur_s) ||
+        !opt_int(v["pwrD"], 10, 33, s.pwr_door_dbm) || !opt_int(v["pwrC"], 10, 33, s.pwr_cabin_dbm))
+        return false;
+    JsonVariantConst em = v["emptyM"];
+    if (em.isNull()) return true;
+    JsonArrayConst list = em;
+    if (list.isNull() || list.size() < 1 || list.size() > kMaxEmptyScans) return false;
+    std::uint8_t k = 0;
+    for (JsonVariantConst m : list) {
+        if (m.isNull() || !opt_int(m, 1, 60, s.empty_m[k])) return false;
+        ++k;
+    }
+    s.empty_count = k;
+    return true;
+}
+
 }  // namespace detail
 
 template <std::size_t N>
@@ -71,6 +94,7 @@ ConfigError decode_config(const char* json, std::size_t len, Arena& arena, UnitC
     filter["roster"] = true;
     filter["tap"] = true;
     filter["trip"] = true;
+    filter["scan"] = true;
     filter["school"]["speedKmh"] = true;
     filter["routes"][0]["id"] = true;
     filter["routes"][0]["trip"] = true;
@@ -90,6 +114,7 @@ ConfigError decode_config(const char* json, std::size_t len, Arena& arena, UnitC
     out.roster_ver = 0;
     out.card_count = 0;
     out.tap = TapSettings{};
+    out.scan = ScanSettings{};
     out.speed_kmh = -1;
     out.trip_id = 0;
     out.trip_route = 0;
@@ -136,6 +161,8 @@ ConfigError decode_config(const char* json, std::size_t len, Arena& arena, UnitC
             else return ConfigError::BadValue;
         }
     }
+
+    if (!detail::decode_scan(root["scan"], out.scan)) return ConfigError::BadValue;
 
     if (!detail::opt_int(root["school"]["speedKmh"], 0, 200, out.speed_kmh)) return ConfigError::BadValue;
 

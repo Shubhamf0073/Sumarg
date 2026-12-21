@@ -27,7 +27,12 @@ type Scenario struct {
 	// then it has no trip and its taps are no_trip, which the server re-checks once the trip starts (M4.2). Absent =
 	// the trip was started on the server before the run and comes in the retained config.
 	UnitStart *UnitStart `json:"unit_start,omitempty"`
-	Expect    Expect     `json:"expect"`
+	// RevR: the unit is a Rev R (tapless UHF, docs/12 §0; protocol M8R.3): no fixes (records carry tq:1 and no
+	// position), no photos; STOPPED / MOVING at each stop, a cabin SCAN (why "stop") 20 s after moving off with the
+	// changes since the previous scan, DOOR events from the door actions, and after the route IGN_OFF and empty-bus
+	// SCANs 2 and 10 min later. The server only stores these until M8R.4.
+	RevR   bool   `json:"rev_r,omitempty"`
+	Expect Expect `json:"expect"`
 }
 
 // UnitStart is where the unit starts its trip.
@@ -73,6 +78,9 @@ type Action struct {
 	Photo       *bool  `json:"photo,omitempty"`
 	SOS         string `json:"sos,omitempty"`
 	ClearAfterS int    `json:"clear_after_s,omitempty"`
+	// Door (Rev R only) = student name: their card is counted at the door, Dir "in" (got on) or "out" (got off).
+	Door string `json:"door,omitempty"`
+	Dir  string `json:"dir,omitempty"`
 }
 
 // WantsPhoto reports whether a tap sends a photo.
@@ -112,6 +120,8 @@ type Expect struct {
 	TripPushes map[string]int `json:"trip_pushes,omitempty"`
 	// SOS checks every SOS alert of the school (M4.5), when given.
 	SOS *SOSExpect `json:"sos,omitempty"`
+	// Events counts the unit's unit_events rows per kind (e.g. DOOR, SCAN), for the kinds given.
+	Events map[string]int `json:"events,omitempty"`
 }
 
 // SOSExpect is what each SOS alert must show: its staff pushes queued at once (urgent 'sos' rows, never to
@@ -145,7 +155,9 @@ type Alert struct {
 var (
 	nameRE = regexp.MustCompile(`^[a-z][a-z0-9-]{1,15}$`) // school codes are "sim-<name>-a-xxxxxx" (≤ 30)
 	codeRE = regexp.MustCompile(`^[A-Z0-9-]{2,12}$`)
-	cardRE = regexp.MustCompile(`^(?:[0-9A-F]{8}|[0-9A-F]{14}|[0-9A-F]{20})$`) // 4/7/10-byte UIDs (docs/13 §3)
+	// 4/7/10-byte UIDs (docs/13 §3). UHF EPC ids (24/32 hex, M8R.3) wait for rfid_cards to take them (M8R.5).
+	cardRE = regexp.MustCompile(`^(?:[0-9A-F]{8}|[0-9A-F]{14}|[0-9A-F]{20})$`)
+	kindRE = regexp.MustCompile(`^[A-Z_]{2,24}$`) // unit_events.kind
 )
 
 // MaxDuration bounds a run: the timeline is placed in the recent past (it ends about now), inside the unit's
@@ -282,8 +294,25 @@ func (sc *Scenario) validate() error {
 				bad("actions[%d]: sos source longer than 16", i)
 			}
 		}
+		if a.Door != "" {
+			n++
+			if !students[a.Door] || (a.Dir != "in" && a.Dir != "out") {
+				bad("actions[%d]: door needs a known student and dir in or out", i)
+			}
+		} else if a.Dir != "" {
+			bad("actions[%d]: dir only with door", i)
+		}
 		if n != 1 {
-			bad("actions[%d]: exactly one of tap, uid, sos", i)
+			bad("actions[%d]: exactly one of tap, uid, sos, door", i)
+		}
+		if sc.RevR && (a.Tap != "" || a.UID != "") {
+			bad("actions[%d]: a Rev R unit takes no taps (door actions)", i)
+		}
+		if !sc.RevR && a.Door != "" {
+			bad("actions[%d]: door actions need rev_r", i)
+		}
+		if sc.RevR && a.SOS != "" {
+			bad("actions[%d]: a Rev R unit has no SOS button", i)
 		}
 		if a.ClearAfterS < 0 || (a.ClearAfterS > 0 && a.SOS == "") {
 			bad("actions[%d]: clear_after_s only with sos", i)
@@ -295,6 +324,14 @@ func (sc *Scenario) validate() error {
 		}
 		if f.AtS < 1 || f.DurS < 1 {
 			bad("faults[%d]: at_s and dur_s must be positive", i)
+		}
+	}
+	if sc.RevR && (sc.UnitStart != nil || sc.Expect.Live || sc.Expect.Photos != 0) {
+		bad("rev_r: no unit_start (no trip button), no live position, no photos")
+	}
+	for k, n := range sc.Expect.Events {
+		if !kindRE.MatchString(k) || n < 0 {
+			bad("expect.events: %q must be an event kind with a count ≥ 0", k)
 		}
 	}
 	if us := sc.UnitStart; us != nil {

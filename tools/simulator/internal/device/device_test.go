@@ -333,3 +333,93 @@ func TestConfigFromRouteTrips(t *testing.T) {
 		t.Fatalf("route without trip: %+v", c.RouteTrips)
 	}
 }
+
+// A Rev R unit (M8R.3): no position on records or events, STOPPED/MOVING at each stop, DOOR events from the door
+// actions, a cabin SCAN 20 s after moving off with the changes since the previous one, IGN_OFF and two full-list
+// empty-bus SCANs after the route, no TRIP_END or photos; every payload validates (flush checks) and matches the
+// examples' shapes.
+func TestRevR(t *testing.T) {
+	sc, plan := load(t, "rev-r-protocol")
+	cfg := testConfig(sc)
+	res, err := Run(sc, plan, "SB-0A0A0B", cfg, start, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tels, photos, _ := sent(t, res)
+	if len(photos) != 0 {
+		t.Fatalf("photos %v", photos)
+	}
+	var kinds []string
+	var scans []protocol.ScanDetail
+	for _, tel := range tels {
+		for _, r := range tel.Recs {
+			if r.La != nil || r.Lo != nil || r.TQ == nil || *r.TQ != 1 {
+				t.Fatalf("rev r record %+v: no position, network time", r)
+			}
+		}
+		for _, e := range tel.Evs {
+			if e.La != nil {
+				t.Fatalf("%s carries a position", e.K)
+			}
+			kinds = append(kinds, e.K)
+			if e.K == protocol.KindScan {
+				var d protocol.ScanDetail
+				if err := json.Unmarshal(e.D, &d); err != nil {
+					t.Fatal(err)
+				}
+				scans = append(scans, d)
+			}
+		}
+	}
+	want := []string{"STOPPED", "DOOR", "MOVING", "SCAN", "STOPPED", "DOOR", "MOVING", "SCAN", "STOPPED", "DOOR",
+		"DOOR", "IGN_OFF", "SCAN", "SCAN"}
+	if !slices.Equal(kinds, want) {
+		t.Fatalf("events %v\nwant   %v", kinds, want)
+	}
+	aarav, diya := "04A1B2C3D4E5F6", "0A1B2C3D"
+	got, _ := json.Marshal(scans)
+	wantScans := `[{"id":1,"why":"stop","in":["` + aarav + `"],"n":1,"emp":0,"trip":77},` +
+		`{"id":2,"why":"stop","pv":1,"in":["` + diya + `"],"n":2,"emp":0,"trip":77},` +
+		`{"id":3,"why":"empty","n":0,"emp":1},{"id":4,"why":"empty","n":0,"emp":1}]`
+	if string(got) != wantScans {
+		t.Errorf("scans %s\nwant  %s", got, wantScans)
+	}
+	if last := tels[len(tels)-1].Evs; last[len(last)-1].T != start.Unix()+int64(plan.DurationS())+EmptyScansS {
+		t.Errorf("last empty-bus scan at %d", last[len(last)-1].T)
+	}
+
+	shapes := map[string]string{}
+	b, err := os.ReadFile(examples + "telemetry.v1.rev-r.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var ex protocol.Telemetry
+	if err := json.Unmarshal(b, &ex); err != nil {
+		t.Fatal(err)
+	}
+	for _, e := range ex.Evs {
+		shapes[e.K] = shape(t, e)
+	}
+	for _, tel := range tels {
+		for _, e := range tel.Evs {
+			if w, ok := shapes[e.K]; ok && e.K != protocol.KindScan { // a scan's keys follow pv (examples: both)
+				if g := shape(t, e); g != w {
+					t.Errorf("%s: shape %s, example %s", e.K, g, w)
+				}
+			}
+		}
+	}
+
+	cfg.RevR = true
+	birth, err := Birth("SB-0A0A0B", cfg, start.Unix(), 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var st protocol.Status
+	if err := json.Unmarshal(birth, &st); err != nil {
+		t.Fatal(err)
+	}
+	if st.GPS != nil || st.Cam != nil || st.Rdr.Ant != "1111" || st.Mdm == nil {
+		t.Errorf("rev r birth %s", birth)
+	}
+}

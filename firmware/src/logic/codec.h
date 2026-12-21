@@ -1,6 +1,6 @@
 // Protocol v1 codec for the Sumarg additions (docs/13 §3, §6): writes the TAP / SOS / SOS_CLEAR / TRIP_* telemetry
-// events and reads the roster, tap settings, school, routes (stop geofences, start, today's trip) and running trip
-// from the retained config. Keys exactly as
+// events and the Rev R DOOR / SCAN / STOPPED / MOVING events (M8R.3), and reads the roster, tap and scan settings,
+// school, routes (stop geofences, start, today's trip) and running trip from the retained config. Keys exactly as
 // backend/platform/protocol/schemas; the host tests check the output against testdata/examples.
 // Pure C++17, no heap: events are written with snprintf into the caller's buffer, the config is parsed by
 // ArduinoJson into a caller-owned Arena (fixed capacity, docs/14 §10).
@@ -32,9 +32,10 @@ private:
     unsigned char* last_ = nullptr;   // last block handed out (grows in place)
 };
 
-// Card UID as the protocol writes it: uppercase hex of 4, 7 or 10 bytes. out needs 2*len+1 bytes (21 for any).
+// Card id as the protocol writes it: uppercase hex of a 4/7/10-byte UID or a 12/16-byte (96/128-bit) UHF EPC.
+// out needs 2*len+1 bytes (33 for any).
 bool uid_to_hex(const Uid& uid, char* out, std::size_t n);
-// Strict: uppercase hex only, 8/14/20 digits.
+// Strict: uppercase hex only, 8/14/20/24/32 digits.
 bool uid_from_hex(const char* hex, Uid& out);
 
 // Position attached to an event (absent without a fix).
@@ -58,6 +59,38 @@ enum class TripBy : std::uint8_t { None, Button, Command, Geofence };
 int encode_trip(char* buf, std::size_t n, bool start, std::uint32_t seq, std::uint32_t t, const EventFix& fix,
                 std::uint32_t trip, TripBy by);
 
+// Rev R events (no fix: the unit has no GNSS, so these carry no la/lo). trip 0 = none (left out).
+
+// DOOR: a card counted at the door while stopped; dir is the unit's hint. rssi = peak dBm (-127..0), or kNoRssi.
+enum class DoorDir : std::uint8_t { In, Out };
+constexpr std::int16_t kNoRssi = 1;
+int encode_door(char* buf, std::size_t n, std::uint32_t seq, std::uint32_t t, const Uid& uid, DoorDir dir,
+                std::uint32_t trip, std::int16_t rssi);
+
+// SCAN reasons (d.why): after a stop, campus boarding, departure from campus, empty-bus, door-pod button.
+enum class ScanWhy : std::uint8_t { Stop, Campus, Depart, Empty, Button };
+constexpr std::size_t kMaxScanList = 128;   // SCAN.d.in / out maxItems
+
+// One cabin scan's result as changes against scan prev (in = found now, not on prev; out = on prev, not found now).
+// prev 0 = none: in is every card found (always so for Empty). found = cards found (≤ 255); emp follows from it.
+struct ScanResult {
+    std::uint32_t id = 0;      // ≥ 1, rising per unit
+    ScanWhy why = ScanWhy::Stop;
+    std::uint32_t prev = 0;
+    const Uid* in = nullptr;
+    std::size_t in_n = 0;
+    const Uid* out = nullptr;
+    std::size_t out_n = 0;
+    std::uint16_t found = 0;
+    std::uint32_t trip = 0;
+};
+// -1 also when the lists break the schema: over 128, a repeated card, out without prev, Empty with prev, or an in
+// list longer than found. A full scan of 35 EPC cards needs ~1 KB.
+int encode_scan(char* buf, std::size_t n, std::uint32_t seq, std::uint32_t t, const ScanResult& scan);
+
+// STOPPED (stopped = true) / MOVING: the unit's own stopped/moving state (accelerometer + ignition).
+int encode_motion(char* buf, std::size_t n, std::uint32_t seq, std::uint32_t t, bool stopped, std::uint32_t trip);
+
 // The result letter TAP.d.r carries for r.
 char tap_result_code(TapResult r);
 
@@ -70,6 +103,21 @@ struct TapSettings {
     bool photo = true;
     std::uint8_t jpeg_q = 12;
     Frame frame = Frame::VGA;
+};
+
+// config.scan (Rev R, docs/05 §3): absent keys keep these defaults.
+constexpr std::size_t kMaxEmptyScans = 4;   // config.scan.emptyM maxItems
+struct ScanSettings {
+    std::uint8_t reads = 2;         // door reads within win_s that count a card
+    std::uint8_t win_s = 3;
+    std::int8_t strong_dbm = -55;   // one read at or above this counts
+    std::uint16_t hold_s = 60;      // hold-off between two changes of one card
+    std::uint16_t delay_s = 20;     // cabin scan this long after moving off
+    std::uint8_t dur_s = 12;        // cabin scan length
+    std::array<std::uint8_t, kMaxEmptyScans> empty_m{{2, 10}};   // empty-bus scans, minutes after ignition off
+    std::uint8_t empty_count = 2;
+    std::uint8_t pwr_door_dbm = 20;
+    std::uint8_t pwr_cabin_dbm = 26;
 };
 
 constexpr std::size_t kMaxRoutes = 16;       // config.routes maxItems
@@ -102,6 +150,7 @@ struct UnitConfig {
     std::array<RosterEntry, N> cards{};
     std::size_t card_count = 0;
     TapSettings tap;
+    ScanSettings scan;
     std::int32_t speed_kmh = -1;   // school.speedKmh; -1 = absent
     std::uint32_t trip_id = 0;     // config.trip; 0 = no trip running
     std::uint32_t trip_route = 0;
@@ -113,7 +162,7 @@ enum class ConfigError : std::uint8_t {
     Ok,
     Json,          // not JSON, or the arena is too small
     Missing,       // v / cfgVer absent or not v1
-    BadValue,      // a value outside the schema (uid, ranges, frame, trip, routes)
+    BadValue,      // a value outside the schema (uid, ranges, frame, trip, routes, scan)
     TooManyCards,  // more cards than this unit holds
 };
 

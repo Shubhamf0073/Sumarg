@@ -4,13 +4,14 @@ Base: **Previa Fleet protocol v1** (`backend/platform/protocol`, schemas in `bac
 reused unchanged where possible — docs/11). The JSON Schemas win if this page disagrees with them. Change both together
 with `/device-protocol` (the `protocol-guardian` review applies).
 
-> **Rev R (human decision 2026-12-18, docs/02 A33/A34):** the unit we build has no GNSS, camera or SOS buttons and
-> reads UHF cards without a tap. It will send door events (board/alight hints), after-stop cabin-scan lists (as
-> changes), empty-bus scan results and stopped/moving/ignition state; it sends no GPS fixes and no photos. Position and
-> stops come from the bus tracker's vendor API, not from this protocol; Phase 1 has no SOS (docs/02 A34): a unit
-> `SOS` event is acked and stored (result `ignored`) but raises no alert while `SOS_ENABLED` is false. Those changes are **additive v1
-> changes made in M8R.3 through `/device-protocol`** (schemas, examples, this page, firmware codec, ingest, simulator
-> together — CLAUDE.md invariant 7); until then this page describes v1 as built.
+> **Rev R (human decision 2026-12-18, docs/02 A33/A34; protocol built in M8R.3):** the unit we build has no GNSS,
+> camera or SOS buttons and reads UHF cards without a tap. It sends `DOOR` events (in/out hints), cabin `SCAN`s
+> (changes against the previous scan; empty-bus scans as full lists), `STOPPED`/`MOVING` and ignition events, and
+> status with reader antennas and modem health (§3, §4); card ids widen to UHF EPC (§3). It sends **no GPS fixes and
+> no photos**: its records carry `tq`:1 and no position. Position and stops come from the bus tracker's vendor API,
+> not from this protocol; Phase 1 has no SOS (docs/02 A34): a unit `SOS` event is acked and stored (result `ignored`)
+> but raises no alert while `SOS_ENABLED` is false. Ingest stores the Rev R events only; reconciliation into
+> boardings is M8R.4 (docs/05 §3). All of it is additive v1: TAP units keep working unchanged.
 
 ## 1. Transport
 
@@ -20,7 +21,9 @@ with `/device-protocol` (the `protocol-guardian` review applies).
   ids are refused); password = the unit's 32-char secret (encrypted NVS).
 - CA: ISRG Root X1 pinned in firmware (Let's Encrypt). Certificates rotate every 60–90 days; the root does not.
 - Last Will: `…/status` `{"v":1,"online":false}`, retained, QoS 1.
-- Time: `t` = Unix seconds UTC from GNSS (network time before first fix, `tq`:1).
+- Time: `t` = Unix seconds UTC from GNSS (network time before first fix, `tq`:1). Rev R has no GNSS: `t` is network
+  time (modem NITZ/NTP) and every record carries `tq`:1; a unit without network time since boot holds its records and
+  events until it has it (`t` ≥ 2020-01-01 in the schema).
 
 ## 2. Topics
 
@@ -31,7 +34,7 @@ with `/device-protocol` (the `protocol-guardian` review applies).
 | ↑ | `v1/t/{tk}/d/{id}/telemetry` | 1 | no | `telemetry.v1.json` — position records + events |
 | ↑ | `v1/t/{tk}/d/{id}/status` | 1 | yes | `status.v1.json` — birth/health; LWT offline |
 | ↑ | `v1/t/{tk}/d/{id}/ack` | 1 | no | `ack.v1.json` |
-| ↑ | `v1/t/{tk}/d/{id}/photo/{seq}` | 1 | no | **binary JPEG** (≤ 60 KB) for the TAP event with the same `seq` — Sumarg addition |
+| ↑ | `v1/t/{tk}/d/{id}/photo/{seq}` | 1 | no | **binary JPEG** (≤ 60 KB) for the TAP event with the same `seq` — Sumarg addition; never from Rev R |
 | ↓ | `v1/t/{tk}/d/{id}/config` | 1 | yes | `config.v1.json` — full desired config incl. **roster** and **trip** (Sumarg additions) |
 | ↓ | `v1/t/{tk}/d/{id}/cmd` | 1 | no | `command.v1.json` — OTA, REBOOT, TRIP_START, TRIP_END, SELFTEST |
 
@@ -60,7 +63,16 @@ Sumarg event kinds (`k`, in the schema enum since M3.3 — additive, so v1 stays
 | `SOS` | `{"src":"btn1"}` (optional) | SOS button pressed (latched until cleared). `src` is free text ≤ 16, not an enum: an SOS is never refused over it |
 | `SOS_CLEAR` | `{"by":"key"\|"cmd"}` (optional) | cleared at the unit (key switch) or by command |
 | `TRIP_START` / `TRIP_END` | **required** `{"trip":123,"by":"btn"\|"cmd"\|"geo"}` | trip boundaries seen by the unit (`by` optional) |
+| `DOOR` (Rev R) | **required** `{"uid":"E280…","r":"I"\|"O","trip":123,"rs":-48}` | a card counted at the door while stopped (2 reads in `winS` or one ≥ `strong`); `r` = unit's hint In (door then cabin antenna) / Out; `rs` peak RSSI dBm (−127…0, optional); `trip` optional |
+| `SCAN` (Rev R) | **required** `{"id":41,"why":…,"pv":40,"in":[…],"out":[…],"n":31,"emp":0,"trip":123}` | a cabin scan's result: `id` rising per unit (1…2³²−1); `why` = `stop` (after a stop, `delayS` after moving off) / `camp` (campus boarding) / `dep` (moving off from campus) / `empty` (empty-bus, after ignition off) / `btn` (door-pod button); `in` = cards found now and not on scan `pv`, `out` = on `pv` and not found now (`out` needs `pv`); **`pv` absent → `in` is every card found** (first scan after boot, and always for `empty`); `n` = cards found (0–255, required), `emp`:1 = none; lists ≤ 128 cards, no repeats; an empty list may be `[]` or left out |
+| `STOPPED` / `MOVING` (Rev R) | `{"trip":123}` (optional) | the unit's stopped/moving state (accelerometer + ignition); a stop is the stopped period until stop names come from the tracker (M8R.2) |
 | `IGN_ON`, `IGN_OFF`, `POWER_CUT`, `POWER_RESTORE`, `TAMPER`, `GPS_LOST`, `GPS_FIX`, `BOOT`, `SD_ERROR`, `OVERSPEED_LOCAL` | as Previa Fleet | |
+
+Card ids (`TAP.d.uid`, `DOOR.d.uid`, `SCAN` lists, `config.roster`): uppercase hex of a 13.56 MHz UID of 4, 7 or
+10 bytes (8/14/20 digits) **or a UHF EPC of 96 or 128 bits (24/32 digits, Rev R, M8R.3)** — `protocol.CardIDPattern`.
+Rev R events carry no `la`/`lo`. Example batches `telemetry.v1.rev-r.json` (stop, door in/out, moving, after-stop
+scan) and `telemetry.v1.empty-scan.json` (ignition off, empty-bus scans). The unit sends `DOOR` and `SCAN` at once, like
+`TAP` (the simulator does; the firmware's send path comes with M8R.6).
 
 The server is authoritative: it recomputes board/alight from the trip's boarding history and may disagree with `r`
 (e.g. the unit rebooted mid-trip). `D`/`N` taps are stored as events, not boardings. An unknown card is a `TAP`
@@ -68,7 +80,7 @@ with `r:"U"` (there is no separate event kind).
 
 Ingest (M3.4) stores every event in `unit_events` once (key `<uid>:<seq>`; a resend is a no-op) in one transaction
 per batch, after the batch's positions; a database error withholds the PUBACK. Events before the unit's allocation
-are refused (a batch holding such a `TAP`/`SOS` is kept raw in `unit_rejects`, reason `before_allocation`, for Previa
+are refused (a batch holding such a `TAP`/`SOS`/`DOOR`/`SCAN` (`protocol.BoardingKinds`) is kept raw in `unit_rejects`, reason `before_allocation`, for Previa
 staff — never handed to the new school), before its install on the current bus stored without bus (no boarding or
 alert), like positions. Photos: ≤ 240 per unit per hour, beyond that no PUBACK. A new
 `TAP` → boarding + parent notices, or an `unknown_card` alert (docs/05 §3); `SOS` → a critical alert whose urgent staff
@@ -77,7 +89,8 @@ pushes repeat every minute until acknowledged (portal siren meanwhile, M4.5, doc
 result `trip_start` / `trip_end`, or `ignored` for another bus's or stale trip, one already started/ended, an end
 before the start); `TAMPER` → a `tamper` alert, `POWER_CUT` within a trip window → a `power_cut` alert,
 `POWER_RESTORE` → its `restored_at` (M4.3a, docs/05 §4; result `alert` when one is raised); other kinds are stored
-only. An event time more than 5 min ahead
+only — including, until M8R.4, `DOOR`, `SCAN`, `STOPPED` and `MOVING` (stored with `d` as sent, no result, no
+boarding, notice or alert). An event time more than 5 min ahead
 is taken as the time it was received. The photo on `photo/{seq}` (a JPEG ≤ 60 KB, anything else is dropped) is
 written to disk and `files` before its PUBACK and attached to the tap's boarding or alert — but only once its `TAP`
 is stored for the unit's school (so it was taken after the unit's allocation). A photo that comes before its `TAP`
@@ -89,6 +102,10 @@ From M3.3 to M3.4 such batches were parked in `unit_rejects` (`pending_events`);
 
 Previa Fleet `status.v1` plus `"rdr":{"ok":true}` (reader), `"cam":{"ok":true}`, `"roster":{"ver":17,"n":38}`
 (`n` ≤ 128), `"trip":123` (absent when no trip runs) — example `status.v1.bus-birth.json`. Sent on connect and every 30 min. Missing reader/camera → unit-health warning on the admin screen.
+
+Rev R (M8R.3, example `status.v1.rev-r-birth.json`): no `cam` and no `gps`; `rdr.ant` = one digit per antenna D, C1,
+C2, C3 (`"1111"`; `1` = the antenna answered its last check); `"mdm":{"ok":true,"rst":0}` = 4G modem health and
+modem resets since boot; signal stays in `csq`/`op`/`rat`. Shown on `/admin → Units` from M8R.12.
 
 ## 5. Commands
 
@@ -135,6 +152,14 @@ today). The unit's own `TRIP_START` carries this id; the server still decides (d
 
 `tap`: `dedupeS` 1–60, `minRideS` 0–3600, `jpegQ` 4–63, `frame` `QVGA`/`VGA`.
 
+`scan` (Rev R, optional, M8R.3; example `config.v1.rev-r.json`): every key optional, an absent key or block keeps
+the unit's default — `reads` 1–10 (2) door reads within `winS` 1–30 s (3) count a card, or one read at or above
+`strong` −90…−20 dBm (−55); `holdS` 0–600 (60) between two changes of one card; `delayS` 0–300 (20) from moving off
+to the cabin scan; `durS` 2–60 (12) scan length; `emptyM` 1–4 values of 1–60 (`[2, 10]`) minutes after ignition off
+for the empty-bus scans; `pwrD` / `pwrC` 10–33 dBm (20 / 26) reader power on the door / ceiling antennas. The
+publisher does not send it yet: the defaults stand until the pilot (docs/12 §0) tunes them. A roster for a Rev R bus
+carries EPC ids (`config.v1.rev-r.json`); the publisher takes every id `protocol.ValidCardID` accepts.
+
 Top-level `trip` (`id` + `route`, both required, ≤ 2³¹−1) is the trip running now and is absent otherwise: the
 command starts a trip at once, the retained config lets a unit that rebooted or was offline at the start pick it up.
 
@@ -143,7 +168,7 @@ database every 10 s and at start. Data: `tk` = school code; `school.speedKmh` = 
 `tz` Asia/Kolkata; `tap.photo` = `photo_on_tap`, `minRideS` = the server's (90), `dedupeS` 5, `jpegQ` 12, `VGA`;
 `report` as the example. Installed units only: `routes` = the bus's active routes with their active stops (cut to
 16 / 64) and `trip` as above (the IST day moves it, so a config changes at midnight), `roster` = `vehicle_rosters.ver` + current cards of active transport students on those routes (first word of
-the name, ≤ 15 characters; uids of other lengths left out), `trip` = the bus's started trip. `cfgVer` is
+the name, ≤ 15 characters; ids that are not card ids — §3 — left out), `trip` = the bus's started trip. `cfgVer` is
 `bus_units.cfg_ver`: it moves only when the config (without cfgVer) changes, so a restart republishes the same one.
 The config is validated before publishing; one that fails, or a roster over 128 cards, is not published (the unit
 keeps the previous one; logged). A unit whose school, bus or status changes while connected is disconnected and
@@ -180,3 +205,21 @@ or trip (docs/05 §13).
 | **Total** | | **≈ 110 MB** (plan for 250 MB with retries and margin) |
 
 Photos dominate: `tap.photo=false` or `frame:"QVGA"` per school halves the bill if a SIM plan is tight.
+
+**Rev R** (M8R.3; no fixes, no photos; one bus, 2 trips a day, 35 riders, 15 stops a trip, powered every day for the
+empty-bus scans; sizes include MQTT/TLS framing ≈ 60 B a publish):
+
+| Traffic | Assumption | MB/month |
+|---|---|---|
+| Door events | 35 × 2 per trip × 2 trips = 140/day × ~150 B (sent at once) | ≈ 0.5 |
+| Cabin scans | ~32/day (15 after-stop + campus/departure per trip) × ~200 B (changes) + 2 empty-bus scans | ≈ 0.2 |
+| Stopped/moving, ignition | ~65 events/day × ~100 B, batched | ≈ 0.2 |
+| Records (no position) | `idleS` 120 while ignition on, 4 h/day, ~90 B, batched by 6 | ≈ 0.3 |
+| Status | every 30 min, ~420 B, 30 days | ≈ 0.6 |
+| Keep-alive | PINGREQ/RESP every 120 s over TLS, ~110 B a pair, 30 days | ≈ 2.4 |
+| Reconnects | ~20/day × ~6 KB TLS handshake + birth + resubscribe | ≈ 3.6 |
+| OTA | one 1.5 MB image every ~2 months | ≈ 0.8 |
+| **Total** | | **≈ 9 MB** (plan for 30 MB with retries, lost PUBACKs and a bad-signal depot; the pilot measures it — docs/12 §0) |
+
+Keep-alive and reconnects dominate, not the events: a scan of a full cabin (35 EPC-96 cards) is ~1 KB only as a full
+list (`pv` absent, after a boot); as changes it is a few cards.
