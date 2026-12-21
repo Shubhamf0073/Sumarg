@@ -70,3 +70,47 @@ export function useCancelTrip() {
     onSettled: () => qc.invalidateQueries({ queryKey: TRIPS }),
   });
 }
+
+/** 409 trip_running: the bus still runs another trip; the message names it. Confirming sends end_running. */
+export class TripRunning extends Error {}
+
+/** The school starts today's trip now (M8R.16); `endRunning` after the user confirmed ending the bus's other trip. */
+export function useStartTrip() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async ({
+      id,
+      version,
+      endRunning,
+    }: {
+      id: number;
+      version: number;
+      endRunning: boolean;
+    }) => {
+      const { data, error, response } = await api.POST("/api/school/trips/{id}/start", {
+        params: { path: { id } },
+        body: { version, end_running: endRunning },
+      });
+      if (error?.code === "trip_running") throw new TripRunning(error.message);
+      if (error || !data) fail(response.status, error?.message, "Could not start the trip.");
+      return data;
+    },
+    onSettled: () => qc.invalidateQueries({ queryKey: TRIPS }),
+  });
+}
+
+/** The school ends a running trip now (M8R.16). */
+export function useEndTrip() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async ({ id, version }: { id: number; version: number }) => {
+      const { data, error, response } = await api.POST("/api/school/trips/{id}/end", {
+        params: { path: { id } },
+        body: { version },
+      });
+      if (error || !data) fail(response.status, error?.message, "Could not end the trip.");
+      return data;
+    },
+    onSettled: () => qc.invalidateQueries({ queryKey: TRIPS }),
+  });
+}

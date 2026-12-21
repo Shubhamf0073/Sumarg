@@ -105,3 +105,27 @@ JOIN students s ON s.tenant_id = t.tenant_id AND s.status = 'active' AND s.trans
 JOIN student_guardians sg ON sg.tenant_id = s.tenant_id AND sg.student_id = s.id AND sg.is_active
 WHERE t.id = ANY (@trip_ids::bigint[]) AND t.status = 'cancelled'
 ON CONFLICT (tenant_id, dedupe_key) DO NOTHING;
+
+-- name: LockSchoolTrip :one
+-- Admin start / end (transport, M8R.16): the trip, locked (before the bus's lock, as the driver's start), if it is in
+-- the caller's scope (no row → 404); whether it is today's (IST) and its inspection gate.
+SELECT t.id, t.status, t.vehicle_id, t.version, t.inspection_ok,
+       (t.inspection_override_at IS NOT NULL)::boolean AS overridden,
+       (t.service_date = (now() AT TIME ZONE 'Asia/Kolkata')::date)::boolean AS is_today
+FROM trips t
+JOIN routes r ON r.tenant_id = t.tenant_id AND r.id = t.route_id
+WHERE t.id = @id::bigint
+  AND (sqlc.narg(scope)::bigint IS NULL OR r.campus_id = sqlc.narg(scope)::bigint)
+FOR UPDATE OF t;
+
+-- name: StartTripByAdmin :one
+-- Admin start: the scheduled trip runs from now (started_by admin), conditional on the version the page loaded.
+UPDATE trips SET status = 'started', started_at = now(), started_by = 'admin', version = version + 1
+WHERE id = @id::bigint AND status = 'scheduled' AND version = @version::int
+RETURNING id;
+
+-- name: EndTripByAdmin :one
+-- Admin end: the running trip is completed now (ended_by admin), conditional on the version the page loaded.
+UPDATE trips SET status = 'completed', ended_at = now(), ended_by = 'admin', version = version + 1
+WHERE id = @id::bigint AND status = 'started' AND version = @version::int
+RETURNING id;

@@ -1,5 +1,6 @@
-// Package trips is the school portal's Trips page: one day's trips, a trip's detail, cancelling a trip that hasn't
-// started and adding one by hand for a half-day/activity route (docs/04 "School portal", docs/05 §1).
+// Package trips is the school portal's Trips page: one day's trips, a trip's detail, starting or ending a trip for
+// the school (M8R.16), cancelling a trip that hasn't started and adding one by hand for a half-day/activity route
+// (docs/04 "School portal", docs/05 §1).
 package trips
 
 import (
@@ -41,6 +42,17 @@ func Register(api huma.API) {
 			"Resolves the trip's inspection_failed alert",
 		Errors: writeErrs,
 	}, override)
+	huma.Register(api, huma.Operation{
+		OperationID: "trips-start", Method: http.MethodPost, Path: Path + "/{id}/start", Tags: []string{"school"},
+		Summary: "Start today's scheduled trip now (transport; started_by admin); conditional on version. Another " +
+			"trip running on the bus → 409 trip_running unless end_running",
+		Errors: writeErrs,
+	}, start)
+	huma.Register(api, huma.Operation{
+		OperationID: "trips-end", Method: http.MethodPost, Path: Path + "/{id}/end", Tags: []string{"school"},
+		Summary: "End a running trip now (transport; ended_by admin); conditional on version",
+		Errors:  writeErrs,
+	}, end)
 	huma.Register(api, huma.Operation{
 		OperationID: "trips-cancel", Method: http.MethodPost, Path: Path + "/{id}/cancel", Tags: []string{"school"},
 		Summary: "Cancel a trip that hasn't started (transport), with a reason; conditional on version",
@@ -154,6 +166,43 @@ type overrideIn struct {
 
 func override(ctx context.Context, in *overrideIn) (*tripOut, error) {
 	t, err := overrideInspection(ctx, in.ID, in.Body)
+	if err != nil {
+		return nil, err
+	}
+	return &tripOut{Body: *t}, nil
+}
+
+// TripStart is the portal's start of a trip.
+type TripStart struct {
+	Version    int32 `json:"version" minimum:"1"`
+	EndRunning bool  `json:"end_running,omitempty" doc:"the user confirmed: complete the bus's running trip first"`
+}
+
+type startIn struct {
+	ID   int64 `path:"id" minimum:"1"`
+	Body TripStart
+}
+
+func start(ctx context.Context, in *startIn) (*tripOut, error) {
+	t, err := startTrip(ctx, in.ID, in.Body)
+	if err != nil {
+		return nil, err
+	}
+	return &tripOut{Body: *t}, nil
+}
+
+// TripEnd is the portal's end of a running trip.
+type TripEnd struct {
+	Version int32 `json:"version" minimum:"1"`
+}
+
+type endIn struct {
+	ID   int64 `path:"id" minimum:"1"`
+	Body TripEnd
+}
+
+func end(ctx context.Context, in *endIn) (*tripOut, error) {
+	t, err := endTrip(ctx, in.ID, in.Body)
 	if err != nil {
 		return nil, err
 	}

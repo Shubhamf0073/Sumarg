@@ -11,10 +11,12 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 
+	"github.com/Shubhamf0073/previa-school-fleet/backend/internal/shared/locks"
 	"github.com/Shubhamf0073/previa-school-fleet/backend/internal/store/tenantq"
 	"github.com/Shubhamf0073/previa-school-fleet/backend/internal/tenant/audit"
 	"github.com/Shubhamf0073/previa-school-fleet/backend/internal/tenant/auth"
 	"github.com/Shubhamf0073/previa-school-fleet/backend/internal/tenant/perms"
+	"github.com/Shubhamf0073/previa-school-fleet/backend/platform/clock"
 	"github.com/Shubhamf0073/previa-school-fleet/backend/platform/db"
 	"github.com/Shubhamf0073/previa-school-fleet/backend/platform/httpx"
 )
@@ -38,6 +40,12 @@ var (
 		"A trip can be added for today or up to 30 days ahead.")
 	errValue = httpx.NewError(http.StatusUnprocessableEntity, "value_invalid",
 		"One of the values isn't accepted. Check the form and try again.")
+	errNotToday     = httpx.NewError(http.StatusConflict, "trip_not_today", "Only today's trip can be started.")
+	errNotStartable = httpx.NewError(http.StatusConflict, "trip_not_scheduled",
+		"This trip has already started, ended or been cancelled.")
+	errNotStarted       = httpx.NewError(http.StatusConflict, "trip_not_started", "This trip isn't running.")
+	errInspectionFailed = httpx.NewError(http.StatusConflict, "inspection_failed",
+		"The inspection failed. Allow the trip to start (with a reason) first, or fix the bus and inspect again.")
 	errNoTx = errors.New("trips: no request transaction")
 )
 
@@ -303,6 +311,150 @@ func overrideAllowed(r tenantq.GetTripRow) error {
 		return errNotFailed
 	}
 	return nil
+}
+
+// lockTrip is the trip in the caller's scope, locked (out of scope → 404).
+func lockTrip(ctx context.Context, q *tenantq.Queries, p *auth.Principal, id int64) (tenantq.LockSchoolTripRow, error) {
+	t, err := q.LockSchoolTrip(ctx, id, p.Scope())
+	if errors.Is(err, pgx.ErrNoRows) {
+		return t, errNotFound
+	}
+	if err != nil {
+		return t, fmt.Errorf("trips: lock: %w", err)
+	}
+	return t, nil
+}
+
+// startTrip runs today's scheduled trip from now for the school (started_by admin; docs/05 §1, M8R.16), under the
+// driver's start rules: the bus runs one trip at a time (another running → 409 trip_running unless endRunning, which
+// completes it, ended_by auto), the riders' guardians get trip_started, ingest queues TRIP_START. No inspection yet
+// is fine (the driver may not use the app); a failed one must be allowed first (human decision 2026-12-21).
+func startTrip(ctx context.Context, id int64, in TripStart) (*Trip, error) {
+	p, q, err := writer(ctx)
+	if err != nil {
+		return nil, err
+	}
+	t, err := lockTrip(ctx, q, p, id)
+	if err != nil {
+		return nil, err
+	}
+	switch {
+	case t.Status != "scheduled":
+		return nil, errNotStartable
+	case !t.IsToday:
+		return nil, errNotToday
+	case t.InspectionOk != nil && !*t.InspectionOk && !t.Overridden:
+		return nil, errInspectionFailed
+	case t.Version != in.Version:
+		return nil, errChanged
+	}
+	if err := q.LockBusTrips(ctx, locks.BusTrips(t.VehicleID)); err != nil {
+		return nil, fmt.Errorf("trips: lock bus: %w", err)
+	}
+	run, err := q.RunningTripOnBus(ctx, t.VehicleID, id)
+	switch {
+	case errors.Is(err, pgx.ErrNoRows):
+	case err != nil:
+		return nil, fmt.Errorf("trips: running: %w", err)
+	case !in.EndRunning:
+		return nil, runningErr(run)
+	default:
+		if err := endRunning(ctx, q, p, run, id); err != nil {
+			return nil, err
+		}
+	}
+	if _, err := q.StartTripByAdmin(ctx, id, in.Version); errors.Is(err, pgx.ErrNoRows) {
+		return nil, errChanged // locked and checked above: can't happen
+	} else if err != nil {
+		return nil, fmt.Errorf("trips: start: %w", err)
+	}
+	if _, err := q.QueueTripStarted(ctx, id); err != nil {
+		return nil, fmt.Errorf("trips: started push: %w", err)
+	}
+	if err := q.NotifyTrips(ctx); err != nil {
+		return nil, fmt.Errorf("trips: notify: %w", err)
+	}
+	r, err := load(ctx, q, p, id)
+	if err != nil {
+		return nil, err
+	}
+	out := from(r)
+	if err := audit.Record(ctx, q, p, audit.Entry{Action: "trip.started", Entity: "trip", EntityID: id,
+		Summary: fmt.Sprintf("Started trip %s on %s from the portal", out.Route.Code, out.ServiceDate),
+		Changes: map[string]any{"started_by": "admin", "inspection_ok": t.InspectionOk,
+			"override": t.Overridden}}); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// endRunning completes the bus's other running trip before an admin start (ended_by auto), as the driver's start.
+func endRunning(ctx context.Context, q *tenantq.Queries, p *auth.Principal, run tenantq.RunningTripOnBusRow,
+	forTrip int64) error {
+	_, err := q.AutoEndTrip(ctx, run.ID)
+	switch {
+	case errors.Is(err, pgx.ErrNoRows):
+		return nil // ended meanwhile: the bus is free
+	case err != nil:
+		return fmt.Errorf("trips: end running: %w", err)
+	}
+	if _, err := q.QueueArrivedSchool(ctx, run.ID); err != nil {
+		return fmt.Errorf("trips: arrived push: %w", err)
+	}
+	return audit.Record(ctx, q, p, audit.Entry{Action: "trip.ended", Entity: "trip", EntityID: run.ID,
+		Summary: fmt.Sprintf("Ended trip %s: another trip was started on the bus from the portal", run.RouteCode),
+		Changes: map[string]any{"ended_by": "auto", "for_trip": forTrip}})
+}
+
+// runningErr is the 409 that asks the user to confirm ending the bus's running trip.
+func runningErr(r tenantq.RunningTripOnBusRow) *httpx.Error {
+	since := ""
+	if r.StartedAt != nil {
+		since = " (started " + r.StartedAt.In(clock.IST).Format("3:04 PM") + ")"
+	}
+	return httpx.NewError(http.StatusConflict, "trip_running",
+		fmt.Sprintf("This bus is still running %s%s. Start anyway to end it.", r.RouteCode, since))
+}
+
+// endTrip completes a running trip now for the school (ended_by admin; M8R.16), any day's (one left running too):
+// the arrived_school push as the driver's end, ingest queues TRIP_END.
+func endTrip(ctx context.Context, id int64, in TripEnd) (*Trip, error) {
+	p, q, err := writer(ctx)
+	if err != nil {
+		return nil, err
+	}
+	t, err := lockTrip(ctx, q, p, id)
+	if err != nil {
+		return nil, err
+	}
+	switch {
+	case t.Status != "started":
+		return nil, errNotStarted
+	case t.Version != in.Version:
+		return nil, errChanged
+	}
+	if _, err := q.EndTripByAdmin(ctx, id, in.Version); errors.Is(err, pgx.ErrNoRows) {
+		return nil, errChanged // locked and checked above: can't happen
+	} else if err != nil {
+		return nil, fmt.Errorf("trips: end: %w", err)
+	}
+	if _, err := q.QueueArrivedSchool(ctx, id); err != nil {
+		return nil, fmt.Errorf("trips: arrived push: %w", err)
+	}
+	if err := q.NotifyTrips(ctx); err != nil {
+		return nil, fmt.Errorf("trips: notify: %w", err)
+	}
+	r, err := load(ctx, q, p, id)
+	if err != nil {
+		return nil, err
+	}
+	out := from(r)
+	if err := audit.Record(ctx, q, p, audit.Entry{Action: "trip.ended", Entity: "trip", EntityID: id,
+		Summary: fmt.Sprintf("Ended trip %s on %s from the portal", out.Route.Code, out.ServiceDate),
+		Changes: map[string]any{"ended_by": "admin"}}); err != nil {
+		return nil, err
+	}
+	return &out, nil
 }
 
 func clockString(t pgtype.Time) string {

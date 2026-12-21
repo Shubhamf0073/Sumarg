@@ -19,8 +19,9 @@
   Mon–Fri; a school open on Saturdays adds 6) minus the holidays the owner/admin enters (school-wide, one per date,
   today up to 400 days ahead). A holiday added for today cancels today's trips that haven't started; removing a
   holiday never brings cancelled trips back. Changing the weekdays applies from the next run.
-- Start: driver app (after inspection; failed inspection → alert, trip can still start with admin override) or the
-  unit (`geo` rule, docs/14 §4). End: driver app, unit, or auto (docs/14 §4). Times are stored in UTC, shown in IST.
+- Start: driver app (after inspection; failed inspection → alert, trip can still start with admin override), the
+  school on the Trips page (`transport`, M8R.16), or the unit (`geo` rule, docs/14 §4; Rev R sends none). End: driver
+  app, the school, unit, or auto (docs/14 §4). Times are stored in UTC, shown in IST.
   Rules (M4.2a, human decisions 2026-12-08):
   - Only the trip's **driver** inspects, starts and ends it in the app (the attendant can't). Inspection: seven
     checks ok/fail on today's scheduled trip; the latest counts; a failure raises the trip's `inspection_failed`
@@ -28,13 +29,18 @@
     (`transport`, with a reason; resolves the alert). Any new inspection ends the override, and a new failure
     reopens the alert: the school decides again (human decision 2026-12-08, after the security review). The **unit's** `TRIP_START` is never gated: the bus is
     already moving with children on it.
+  - The **school** (Trips page, `transport`; human decisions 2026-12-18 V21, 2026-12-21) starts today's scheduled
+    trip or ends a started one (any day's) with the page's version, `started_by` / `ended_by admin`, under the
+    driver's rules below (one running trip per bus — the user confirms ending it —, the trip pushes, the unit's
+    commands). No inspection yet doesn't stop it (on Rev R the driver may not use the app); a **failed** one not
+    yet allowed does: the user allows it first (the override above, with its reason).
   - A bus runs **one trip at a time** (`trips_one_running`). An app start while another trip runs on the bus asks
     the driver first (409 `trip_running`); once confirmed, the running trip is completed (`ended_by auto`). A unit
     `TRIP_START` ends the running trip at the event's time (auto) if that trip started before it; else it is ignored.
   - The unit's `TRIP_START` / `TRIP_END` act only on its own bus's trip of the event's IST day or the day before,
     at the event's time (start: a `scheduled` trip; end: the `started` one, not before it started); anything else
     is stored as `ignored`. The server decides; the unit's event is a hint.
-  - A trip started or ended in the app (or auto) makes ingest queue `TRIP_START` / `TRIP_END` for the bus's unit,
+  - A trip started or ended in the app or the portal (or auto) makes ingest queue `TRIP_START` / `TRIP_END` for the bus's unit,
     once per trip, valid 10 min (the retained config carries the running trip for a unit that missed it).
   - The worker (00:30 IST) completes trips of earlier days left running (`ended_by auto`) at the bus's last moving
     fix on the trip (≥ 5 km/h), or at their start without one.

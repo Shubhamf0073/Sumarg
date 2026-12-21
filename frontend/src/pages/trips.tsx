@@ -1,7 +1,15 @@
 import { useState } from "react";
 import { useMe } from "../api/auth";
 import { useRoutes } from "../api/routes";
-import { type Trip, useAddTrip, useCancelTrip, useTrips } from "../api/trips";
+import {
+  type Trip,
+  TripRunning,
+  useAddTrip,
+  useCancelTrip,
+  useEndTrip,
+  useStartTrip,
+  useTrips,
+} from "../api/trips";
 import { formatTime, todayIST } from "../lib/dates";
 import { can } from "../lib/perms";
 import { Field } from "../shell/field";
@@ -159,6 +167,7 @@ function TripDetail({ trip: t, canEdit }: { trip: Trip; canEdit: boolean }) {
         </div>
       )}
       {t.inspection_ok != null && <div>Inspection: {t.inspection_ok ? "passed" : "failed"}</div>}
+      {canEdit && <StartEnd trip={t} />}
       {canEdit && t.status === "scheduled" && (
         <form
           className="row"
@@ -278,4 +287,57 @@ function AddTrip({ date }: { date: string }) {
       </div>
     </section>
   );
+}
+
+/** Start today's scheduled trip or end a running one from the portal (M8R.16) — for a bus whose driver doesn't use
+ * the app. A bus still running another trip asks first; a failed inspection must be allowed first (API 409). */
+function StartEnd({ trip: t }: { trip: Trip }) {
+  const start = useStartTrip();
+  const end = useEndTrip();
+  const running = start.error instanceof TripRunning;
+  const [sure, setSure] = useState(false);
+  if (t.status === "scheduled" && t.service_date === todayIST()) {
+    return (
+      <div style={{ display: "grid", gap: 6 }}>
+        <div className="row" style={{ gap: 12, alignItems: "center" }}>
+          <button
+            className="btn"
+            type="button"
+            disabled={start.isPending}
+            onClick={() => start.mutate({ id: t.id, version: t.version, endRunning: running })}
+          >
+            {running ? "Start anyway" : "Start trip now"}
+          </button>
+          <span className="mut fs12">
+            Parents are told the bus has started, as when the driver starts it in the app.
+          </span>
+        </div>
+        {start.error && <p role="alert">{start.error.message}</p>}
+      </div>
+    );
+  }
+  if (t.status === "started") {
+    return (
+      <div style={{ display: "grid", gap: 6 }}>
+        <div>
+          <button
+            className="btn btn-outline"
+            type="button"
+            disabled={end.isPending}
+            onClick={() => (sure ? end.mutate({ id: t.id, version: t.version }) : setSure(true))}
+          >
+            {sure ? "Yes, end it" : "End trip now"}
+          </button>
+          {sure && (
+            <span className="mut fs12">
+              {" "}
+              The trip can't be restarted, and the bus's unit is told it ended.
+            </span>
+          )}
+        </div>
+        {end.error && <p role="alert">{end.error.message}</p>}
+      </div>
+    );
+  }
+  return null;
 }

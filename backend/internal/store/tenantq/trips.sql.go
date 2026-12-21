@@ -56,6 +56,20 @@ func (q *Queries) CancelTrip(ctx context.Context, reason string, iD int64, versi
 	return id, err
 }
 
+const endTripByAdmin = `-- name: EndTripByAdmin :one
+UPDATE trips SET status = 'completed', ended_at = now(), ended_by = 'admin', version = version + 1
+WHERE id = $1::bigint AND status = 'started' AND version = $2::int
+RETURNING id
+`
+
+// Admin end: the running trip is completed now (ended_by admin), conditional on the version the page loaded.
+func (q *Queries) EndTripByAdmin(ctx context.Context, iD int64, version int32) (int64, error) {
+	row := q.db.QueryRow(ctx, endTripByAdmin, iD, version)
+	var id int64
+	err := row.Scan(&id)
+	return id, err
+}
+
 const getTrip = `-- name: GetTrip :one
 SELECT t.id, t.service_date, t.status, t.route_id, r.code AS route_code, r.name AS route_name, r.direction,
        r.shift, r.planned_start, t.vehicle_id, v.label AS vehicle_label, v.reg_no, u.uid AS unit_uid,
@@ -263,6 +277,44 @@ func (q *Queries) ListTrips(ctx context.Context, arg ListTripsParams) ([]ListTri
 	return items, nil
 }
 
+const lockSchoolTrip = `-- name: LockSchoolTrip :one
+SELECT t.id, t.status, t.vehicle_id, t.version, t.inspection_ok,
+       (t.inspection_override_at IS NOT NULL)::boolean AS overridden,
+       (t.service_date = (now() AT TIME ZONE 'Asia/Kolkata')::date)::boolean AS is_today
+FROM trips t
+JOIN routes r ON r.tenant_id = t.tenant_id AND r.id = t.route_id
+WHERE t.id = $1::bigint
+  AND ($2::bigint IS NULL OR r.campus_id = $2::bigint)
+FOR UPDATE OF t
+`
+
+type LockSchoolTripRow struct {
+	ID           int64
+	Status       string
+	VehicleID    int64
+	Version      int32
+	InspectionOk *bool
+	Overridden   bool
+	IsToday      bool
+}
+
+// Admin start / end (transport, M8R.16): the trip, locked (before the bus's lock, as the driver's start), if it is in
+// the caller's scope (no row → 404); whether it is today's (IST) and its inspection gate.
+func (q *Queries) LockSchoolTrip(ctx context.Context, iD int64, scope *int64) (LockSchoolTripRow, error) {
+	row := q.db.QueryRow(ctx, lockSchoolTrip, iD, scope)
+	var i LockSchoolTripRow
+	err := row.Scan(
+		&i.ID,
+		&i.Status,
+		&i.VehicleID,
+		&i.Version,
+		&i.InspectionOk,
+		&i.Overridden,
+		&i.IsToday,
+	)
+	return i, err
+}
+
 const lockTripRoute = `-- name: LockTripRoute :one
 SELECT campus_id, is_active, vehicle_id,
        ($1::date BETWEEN (now() AT TIME ZONE 'Asia/Kolkata')::date
@@ -324,6 +376,20 @@ func (q *Queries) QueueTripCancelled(ctx context.Context, tripIds []int64) (int6
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const startTripByAdmin = `-- name: StartTripByAdmin :one
+UPDATE trips SET status = 'started', started_at = now(), started_by = 'admin', version = version + 1
+WHERE id = $1::bigint AND status = 'scheduled' AND version = $2::int
+RETURNING id
+`
+
+// Admin start: the scheduled trip runs from now (started_by admin), conditional on the version the page loaded.
+func (q *Queries) StartTripByAdmin(ctx context.Context, iD int64, version int32) (int64, error) {
+	row := q.db.QueryRow(ctx, startTripByAdmin, iD, version)
+	var id int64
+	err := row.Scan(&id)
+	return id, err
 }
 
 const tripRouteCampus = `-- name: TripRouteCampus :one
