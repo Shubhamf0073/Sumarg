@@ -6,6 +6,7 @@ order and test them.
 ```
 hardware/
   sb-c1/          SB-C1 carrier + front-panel board (first schools)  — SPEC.md, bom.csv, bringup-test.md, KiCad project
+  rev-r-rig/      Rev R bench rig (modules on the bench, R1 pins)     — README.md (wiring), parts.csv (order list)
   sb-r1/          SB-R1 integrated board (later)                     — SPEC.md (outline), KiCad project later
   lib/            project symbol/footprint/3D libraries (sb.kicad_sym, sb.pretty/)
   checklists/     schematic review, layout review, fab release

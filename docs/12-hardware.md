@@ -29,6 +29,9 @@ GPIO11 · LTE_DTR GPIO12 · LTE_STATUS GPIO14 · RFSW_V1 GPIO15 / V2 GPIO16 · R
 (U1RXD) · USB D− GPIO19 / D+ GPIO20 · LED_STAT GPIO38 · TAMPER GPIO39 · LTE TXD GPIO43 / RXD GPIO44. These go into
 `board_pins.h` as a new `HW_REV` only after bench measurement (CLAUDE.md invariant 8).
 
+**Bench rig (M8R.20):** parts list and wiring in `hardware/rev-r-rig/` (dev board with the same module, R300, SP4T,
+A7670C, LIS3DH, door pod, wired to the R1 GPIOs above) so firmware runs before the boards arrive.
+
 **Builds (before GST, per unit):** A door only ₹4,273 (no cabin scan — never alone) · **B door + 3 cabin antennas
 ₹5,160 (chosen)** · C Impinj E310/E710 33 dBm + circular panels ₹12,344 (only if the pilot misses > 1 card in 50
 per scan) · B without 4G ₹4,225 (not recommended: no live alerts). 32 units for KSV ≈ ₹1,65,120. Cards ₹25–40 each

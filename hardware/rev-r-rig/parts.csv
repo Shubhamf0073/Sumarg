@@ -1,0 +1,37 @@
+Ref,Qty,Block,Function,Value / spec,Candidate part,Manufacturer,Status,Est. INR incl GST (each),Notes
+DK1,1,brain,ESP32-S3 dev board with the Rev R module,ESP32-S3-MINI-1-N8 (8 MB flash; no PSRAM) with native USB port,ESP32-S3-DevKitM-1-N8,Espressif,verify,quote,Not the -N8U (external antenna) or DevKitC (WROOM module). Check its header pinout exposes GPIO 1-18 38 39 43 44 (README §4)
+RD1,1,reader,UHF RFID reader module,R300 module as in the Rev R sheets; 865-867 MHz India band; UART 115200; 5 V; one SMA/u.FL RF port,select (R300),select,select,quote,Ask the seller for the datasheet before paying: UART logic level (3.3 V or 5 V); EN pin; output power (assumed 26 dBm); India band region setting
+RD2,1,reader,R300 evaluation/adaptor board or pigtail,u.FL to SMA pigtail if the module has u.FL,—,—,select,quote,Only if the module ships without an SMA connector
+SW1,1,antenna switch,SP4T RF switch evaluation board,>= +33 dBm input at 866 MHz; 4 SMA throws + 1 SMA common; 3.3 V logic V1/V2,select (part from the Rev R sheets),select,select,quote,Same switch IC as the board if an eval board exists. Check control truth table and logic level
+ANT1,1,antennas,UHF antenna,1 dBi PCB antenna with reflector 865-867 MHz SMA (Rev R),select,select,select,quote,One for the rig; the board uses four
+CB1,1,antennas,Antenna lead,RG-58 SMA-male to SMA-male 1-2 m,—,—,select,250,Bench length; the bus uses <= 4.5 m
+CB2,2,antennas,Short RF jumpers,SMA-male to SMA-male 15-20 cm (RG-316 is fine),—,—,select,150,Reader -> switch common; spare
+TERM1,3,antennas,50 ohm SMA terminations,>= 1 W DC-3 GHz SMA-male,—,—,select,250,On every switch port without an antenna. Never transmit into an open port
+ATT1,1,antennas,Fixed SMA attenuator (optional),20 dB >= 2 W,—,—,optional,600,For first-light read tests on the desk at low radiated power
+LTE1,1,4G,A7670C module breakout board,SIMCom A7670C-LASS breakout exposing VBAT; PWRKEY; STATUS; DTR; 1.8 V UART; VDD_EXT; nano-SIM holder; LTE antenna connector,select,SIMCom (module),select,quote,Prefer a bare-module breakout (signals at 1.8 V like the board). A board with its own 3.3 V shifting also works: then skip LS1 and note it in README §6
+LTE2,1,4G,LTE antenna,LTE Cat-1 bands 1/3/5/8/40/41 + GSM 900/1800; connector to match LTE1,—,—,select,250,
+LS1,4,4G,Level shifter 1.8 V <-> 3.3 V,SN74LVC1T45 on SOT-23-6 adaptor (as on the board) or one 4-channel 1.8/3.3 V shifter breakout,SN74LVC1T45,Texas Instruments,verify,60,Four signals: TXD RXD DTR STATUS (README §4). Check how schematic R1 shifts DTR and STATUS and copy it
+BK1,1,4G,Buck module 3.8 V for VBAT,in 9-30 V; out adjustable set to 3.8 V; >= 3 A; EN pin,select,—,select,350,EN driven by LTE_PWR_EN (GPIO11). Set to 3.8 V before connecting the modem
+C1,1,4G,Bulk capacitor at VBAT,1000 uF >= 10 V low-ESR electrolytic,—,—,select,20,Right at the breakout VBAT pins (as on the board)
+C2,1,4G,Capacitor at VBAT,100 uF >= 10 V,—,—,select,10,
+Q1,1,4G,PWRKEY driver,NPN small signal (2N3904 / BC547) + 4.7 k base + 10 k base-emitter,—,—,verify,10,Only if schematic R1 drives PWRKEY through a transistor (check); then GPIO10 HIGH = key pressed
+SIM1,1,4G,Nano-SIM with data,Any prepaid data SIM for the bench (M2M SIM comes with the pilot),—,—,—,250,Note the APN
+ACC1,1,motion,LIS3DH breakout,3.3 V; I2C; INT1 broken out,LIS3DH breakout (e.g. Adafruit 2809 or equivalent),select,verify,450,Address 0x18 with SDO low (README §4)
+OC1,1,ignition,Optocoupler for ACC,PC817 (DIP-4) + 4.7 k 0.25 W series + 1N4148 reverse across the LED + 10 k pull-up,PC817,Sharp / clones,verify,15,Same circuit as the board: IGN_ON LOW = ignition on
+SWACC,1,ignition,Toggle switch,SPST >= 1 A; stands in for the ignition (ACC) line,—,—,—,40,
+R1,1,power sense,VBUS_SENSE divider,100 k + 10 k 1 % + 100 nF,—,—,—,10,24 V in -> 2.2 V at GPIO1
+PB1,1,power,Buck module 5 V for the reader and dev board,in 9-36 V (12 and 24 V buses); out 5 V >= 3 A,select,—,select,350,Stands in for LMR16030. R300 ~0.8 A while reading
+F1,1,power,Inline fuse,1.5 A slow-blow + holder (stands in for the 1.5 A PTC),—,—,—,60,
+D1,1,power,Reverse-polarity diode,SS56 (or any >= 5 A 60 V Schottky),SS56,—,verify,10,In series with +12/24 V like the board
+PSU1,1,power,Bench power supply,0-30 V >= 3 A adjustable with current limit,—,—,—,quote,Skip if one is already on the bench. Run at 12 V and 24 V
+LS2,1,load switch,R300 enable,P-MOSFET high-side switch module or a 5 V load switch with EN,select,—,select,100,Only if the R300 has no EN pin of its own (README §4 R300_EN)
+POD1,1,door pod,Door LED,Green 5 mm LED + 330 R (direct) or NPN + 150 R if the 4 m cable is used,—,—,—,10,
+POD2,1,door pod,Scan-now button,12 mm momentary push button (NO) + 10 k pull-up + 100 nF,—,—,—,40,
+POD3,1,door pod,Pod cable,4-core 4 m cable + 2 connectors (JST-XH 4-pin or similar),—,—,—,150,Optional: proves the LED and button over the real cable length
+BZ1,1,other,Buzzer,Active buzzer 5 V + NPN (2N3904) + 1 k base + 1N4148 flyback,—,—,—,40,
+LED1,1,other,Status LED,Any 3 mm LED + 330 R,—,—,—,5,LED_STAT GPIO38
+TP1,1,other,Lid tamper switch,Microswitch (NO or NC to match schematic R1) + 10 k pull-up,—,—,verify,40,Check the switch sense in schematic R1
+CARD1,10,cards,UHF test cards,ISO 18000-63 (EPC Gen2) PVC cards; Impinj M730/M750 or NXP UCODE 8/9 chip,—,—,select,40,Same chip as the pilot cards. Two or three with a 5 mm foam holder
+MISC1,1,misc,Breadboard + jumper wires + perfboard,Full-size breadboard; M-M/M-F jumpers; 2 perfboards; pin headers; wire,—,—,—,500,
+MISC2,1,misc,USB-C cable,Data-capable USB-C to the Mac (native USB port of DK1),—,—,—,200,
+MISC3,1,misc,USB logic analyser (optional),8-channel 24 MHz (sigrok/PulseView compatible),—,—,optional,900,For UART and switch-timing checks: switch V1/V2 only between inventory rounds
