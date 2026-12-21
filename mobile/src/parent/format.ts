@@ -78,6 +78,7 @@ const ERRORS: Record<string, StringKey> = {
   not_on_roster: "err.notOnRoster",
   qr_invalid: "err.qrInvalid",
   photo_invalid: "err.photoInvalid",
+  alert_resolved: "err.alertResolved",
 };
 
 export function errorKey(code: string | undefined): StringKey {

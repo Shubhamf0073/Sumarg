@@ -103,7 +103,7 @@ func gate(d auth.Deps, requestTx, admin func(http.Handler) http.Handler) func(ht
 				return
 			}
 			switch r.URL.Path {
-			case auth.PathLogin, auth.PathPIN, auth.PathOTP, auth.PathOTPVerify, auth.PathSetPassword:
+			case auth.PathLogin, auth.PathPIN, auth.PathStaffApp, auth.PathOTP, auth.PathOTPVerify, auth.PathSetPassword:
 				next.ServeHTTP(w, r)
 			case auth.PathLogout, auth.PathCrewPIN, auth.PathMePassword:
 				sessionOnly.ServeHTTP(w, r)

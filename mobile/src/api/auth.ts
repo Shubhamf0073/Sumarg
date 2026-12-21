@@ -22,6 +22,7 @@ export function signInErrorKey(
 ): StringKey {
   if (status === 429 || code === "rate_limited") return "auth.err.tooMany";
   if (status === 423 || code === "school_closed") return "auth.err.schoolClosed";
+  if (code === "secret_change_required") return "auth.err.setPasswordFirst";
   if (status === 401) return wrong;
   if (status === 422 || status === 400) return "auth.err.invalid";
   return "auth.err.network";
@@ -97,6 +98,26 @@ export function useStaffSignIn() {
           principal: "driver",
           ...(mustChangePin ? { mustChangePin } : {}),
         });
+      } catch (e) {
+        throw e instanceof SignInError ? e : new SignInError("auth.err.network");
+      }
+    },
+  });
+}
+
+/**
+ * Owner, admin or transport manager: school code, mobile and portal password → a staff app session (alerts inbox and
+ * pushes, M8R.27). A password an admin set is refused until it is changed on the portal.
+ */
+export function useOfficeSignIn() {
+  return useMutation({
+    mutationFn: async (input: CodeRequest & { password: string }) => {
+      try {
+        const { data, error, response } = await api.POST("/api/auth/app/password", {
+          body: { ...input, install_id: await installId() },
+        });
+        if (!data) return await fail(response, error, "auth.err.badPassword");
+        await saveSession({ token: data.token, principal: "staff" });
       } catch (e) {
         throw e instanceof SignInError ? e : new SignInError("auth.err.network");
       }

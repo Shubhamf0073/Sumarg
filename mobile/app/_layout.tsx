@@ -3,6 +3,7 @@ import * as Notifications from "expo-notifications";
 import { router, Slot, useRootNavigationState, useSegments } from "expo-router";
 import { useEffect, useRef } from "react";
 import { StatusBar } from "react-native";
+import { resetFeatures } from "../src/features";
 import { initLang, useLang } from "../src/i18n";
 import { createChannels, initPushHandler } from "../src/push/setup";
 import { tapTarget } from "../src/push/target";
@@ -22,6 +23,16 @@ function Gate() {
   const group = useSegments()[0];
   const lang = useLang();
   const wanted = homeGroup(session);
+
+  // Whenever the session goes away — sign-out, or the server ending it (401, a staff password reset) — nothing the
+  // last user loaded may show to whoever signs in next on this phone (M8R.27 review).
+  const token = session?.token ?? null;
+  useEffect(() => {
+    if (ready && !token) {
+      queryClient.clear();
+      resetFeatures();
+    }
+  }, [ready, token]);
 
   // A tapped push (app in the background, or the tap that started it) opens the screen it names, once the Gate has
   // put the user in their group. Each tap is followed once; a tap that opens nothing is dropped.

@@ -21,10 +21,12 @@ import (
 
 // Paths, shared with the router in cmd/schoolfleet, which decides what each one runs behind.
 const (
-	PathLogin  = "/api/auth/login"
-	PathPIN    = "/api/auth/app/pin"
-	PathLogout = "/api/auth/logout"
-	PathMe     = "/api/me"
+	PathLogin = "/api/auth/login"
+	PathPIN   = "/api/auth/app/pin"
+	// PathStaffApp is the staff app's sign-in: the portal password, bound to the install (M8R.27).
+	PathStaffApp = "/api/auth/app/password"
+	PathLogout   = "/api/auth/logout"
+	PathMe       = "/api/me"
 	// PathOTP and PathOTPVerify are the parent app's sign-in (pre-session, like PathLogin and PathPIN).
 	PathOTP       = "/api/auth/app/otp"
 	PathOTPVerify = "/api/auth/app/otp/verify"
@@ -46,6 +48,12 @@ func Register(api huma.API) {
 		Errors:  []int{http.StatusUnauthorized, http.StatusLocked},
 	}, pinLogin)
 	huma.Register(api, huma.Operation{
+		OperationID: "auth-staff-app", Method: http.MethodPost, Path: PathStaffApp, Tags: []string{"auth"},
+		Summary: "Staff app sign-in (owner, admin, transport manager): school code, mobile and portal password → " +
+			"bearer token bound to the install (7 days, not renewed); alerts inbox and pushes only",
+		Errors: []int{http.StatusUnauthorized, http.StatusForbidden, http.StatusLocked},
+	}, staffAppLogin)
+	huma.Register(api, huma.Operation{
 		OperationID: "auth-otp", Method: http.MethodPost, Path: PathOTP, Tags: []string{"auth"},
 		Summary: "Parent app sign-in, step 1: school code and mobile → an SMS code to invited guardians " +
 			"(202 for every mobile)",
@@ -59,7 +67,7 @@ func Register(api huma.API) {
 	}, otpVerifyHandler)
 	huma.Register(api, huma.Operation{
 		OperationID: "auth-push-token", Method: http.MethodPost, Path: PathPushToken, Tags: []string{"auth"},
-		Summary:       "Parent / driver app: register this install's FCM token for the signed-in session",
+		Summary:       "Parent / driver / staff app: register this install's FCM token for the signed-in session",
 		DefaultStatus: http.StatusNoContent,
 		Errors:        []int{http.StatusUnauthorized, http.StatusForbidden, http.StatusTooManyRequests},
 	}, registerPushToken)
@@ -98,7 +106,7 @@ type schoolBody struct {
 }
 
 type MeBody struct {
-	Client      string        `json:"client" enum:"web,driver_app,parent_app"`
+	Client      string        `json:"client" enum:"web,driver_app,parent_app,staff_app"`
 	User        *userBody     `json:"user,omitempty" doc:"school staff or crew"`
 	Guardian    *guardianBody `json:"guardian,omitempty" doc:"parent"`
 	School      schoolBody    `json:"school"`
@@ -254,6 +262,40 @@ func pinLogin(ctx context.Context, in *pinLoginIn) (*pinLoginOut, error) {
 	presented, _ := strings.CutPrefix(in.Authorization, "Bearer ")
 	res, err := login(ctx, d, loginRequest{
 		Kind: pin, SchoolCode: in.Body.SchoolCode, Mobile: in.Body.Mobile, Secret: in.Body.PIN,
+		InstallID: in.Body.InstallID, Presented: presented, IP: in.client.ip, UserAgent: in.client.userAgent,
+	})
+	if err != nil {
+		return nil, err
+	}
+	out := &pinLoginOut{}
+	out.Body.Token, out.Body.MeBody = res.Token, meFrom(&res.Principal)
+	return out, nil
+}
+
+// ── staff app password (M8R.27) ──
+
+type staffAppLoginIn struct {
+	Authorization string `header:"Authorization" doc:"an earlier token on this install, if any: it is revoked"`
+	Body          struct {
+		SchoolCode string `json:"school_code" pattern:"^[A-Za-z0-9-]{3,30}$"`
+		Mobile     string `json:"mobile" pattern:"^[6-9][0-9]{9}$"`
+		Password   string `json:"password" minLength:"1" maxLength:"128"`
+		InstallID  string `json:"install_id" pattern:"^[A-Za-z0-9-]{16,64}$" doc:"random id the app made at install; send it as X-Install-Id on every request"`
+	}
+	client clientInfo
+}
+
+func (in *staffAppLoginIn) Resolve(ctx huma.Context) []error { in.client.resolve(ctx); return nil }
+
+// staffAppLogin: the same checks, backoff and daily cap as the portal's sign-in (one count per user over both).
+func staffAppLogin(ctx context.Context, in *staffAppLoginIn) (*pinLoginOut, error) {
+	d, err := depsFrom(ctx)
+	if err != nil {
+		return nil, err
+	}
+	presented, _ := strings.CutPrefix(in.Authorization, "Bearer ")
+	res, err := login(ctx, d, loginRequest{
+		Kind: appPassword, SchoolCode: in.Body.SchoolCode, Mobile: in.Body.Mobile, Secret: in.Body.Password,
 		InstallID: in.Body.InstallID, Presented: presented, IP: in.client.ip, UserAgent: in.client.userAgent,
 	})
 	if err != nil {

@@ -3392,7 +3392,8 @@
             "enum": [
               "web",
               "driver_app",
-              "parent_app"
+              "parent_app",
+              "staff_app"
             ],
             "type": "string"
           },
@@ -4766,7 +4767,8 @@
             "enum": [
               "web",
               "driver_app",
-              "parent_app"
+              "parent_app",
+              "staff_app"
             ],
             "type": "string"
           },
@@ -6034,6 +6036,36 @@
         },
         "required": [
           "language"
+        ],
+        "type": "object"
+      },
+      "StaffAppLoginInBody": {
+        "additionalProperties": false,
+        "properties": {
+          "install_id": {
+            "description": "random id the app made at install; send it as X-Install-Id on every request",
+            "pattern": "^[A-Za-z0-9-]{16,64}$",
+            "type": "string"
+          },
+          "mobile": {
+            "pattern": "^[6-9][0-9]{9}$",
+            "type": "string"
+          },
+          "password": {
+            "maxLength": 128,
+            "minLength": 1,
+            "type": "string"
+          },
+          "school_code": {
+            "pattern": "^[A-Za-z0-9-]{3,30}$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "school_code",
+          "mobile",
+          "password",
+          "install_id"
         ],
         "type": "object"
       },
@@ -10326,6 +10358,98 @@
         ]
       }
     },
+    "/api/auth/app/password": {
+      "post": {
+        "operationId": "auth-staff-app",
+        "parameters": [
+          {
+            "description": "an earlier token on this install, if any: it is revoked",
+            "in": "header",
+            "name": "Authorization",
+            "schema": {
+              "description": "an earlier token on this install, if any: it is revoked",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StaffAppLoginInBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PinLoginOutBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "423": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Locked"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Staff app sign-in (owner, admin, transport manager): school code, mobile and portal password → bearer token bound to the install (7 days, not renewed); alerts inbox and pushes only",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
     "/api/auth/app/pin": {
       "post": {
         "operationId": "auth-pin",
@@ -10638,7 +10762,7 @@
             "description": "Internal Server Error"
           }
         },
-        "summary": "Parent / driver app: register this install's FCM token for the signed-in session",
+        "summary": "Parent / driver / staff app: register this install's FCM token for the signed-in session",
         "tags": [
           "auth"
         ]

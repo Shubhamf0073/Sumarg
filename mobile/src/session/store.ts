@@ -18,7 +18,10 @@ function parse(raw: string | null): Session | null {
   if (!raw) return null;
   try {
     const v = JSON.parse(raw) as Partial<Session>;
-    if (typeof v.token === "string" && (v.principal === "parent" || v.principal === "driver")) {
+    if (
+      typeof v.token === "string" &&
+      (v.principal === "parent" || v.principal === "driver" || v.principal === "staff")
+    ) {
       return {
         token: v.token,
         principal: v.principal,
@@ -65,6 +68,10 @@ export async function setMustChangePin(mustChangePin: boolean): Promise<void> {
     principal: s.principal,
     ...(mustChangePin ? { mustChangePin } : {}),
   });
+}
+
+export function currentPrincipal(): Session["principal"] | null {
+  return state.session?.principal ?? null;
 }
 
 export function currentToken(): string | null {

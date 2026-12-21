@@ -20,6 +20,13 @@ describe("signInErrorKey", () => {
     expect(signInErrorKey(422)).toBe("auth.err.invalid");
     expect(signInErrorKey(500)).toBe("auth.err.network");
     expect(signInErrorKey(401, "bad_credentials", "auth.err.badPin")).toBe("auth.err.badPin");
+    // Staff app: a password an admin set is changed on the portal first (M8R.27).
+    expect(signInErrorKey(401, "bad_credentials", "auth.err.badPassword")).toBe(
+      "auth.err.badPassword",
+    );
+    expect(signInErrorKey(403, "secret_change_required", "auth.err.badPassword")).toBe(
+      "auth.err.setPasswordFirst",
+    );
   });
 });
 

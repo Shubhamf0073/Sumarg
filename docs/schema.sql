@@ -567,14 +567,14 @@ CREATE UNIQUE INDEX student_guardians_one_primary ON student_guardians (tenant_i
 
 -- ═══════════════════════════════ Sessions and app identity ═══════════════════════════════
 
-CREATE TABLE sessions (                            -- portal, driver app and parent app sessions
+CREATE TABLE sessions (                            -- portal, driver app, parent app and staff app sessions
     id                 bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     tenant_id          bigint  NOT NULL REFERENCES tenants(id),
     token_hash         bytea   NOT NULL UNIQUE,
     user_id            bigint,
     guardian_id        bigint,
     platform_user_id   bigint  REFERENCES platform_users(id),    -- Previa support view (read-only)
-    client             text    NOT NULL CHECK (client IN ('web','driver_app','parent_app')),
+    client             text    NOT NULL CHECK (client IN ('web','driver_app','parent_app','staff_app')), -- staff_app: owner/admin/transport manager in the app (A36)
     install_id         text,                                     -- random id per app install (push + device binding)
     read_only          boolean NOT NULL DEFAULT false,
     created_at         timestamptz NOT NULL DEFAULT now(),
@@ -589,7 +589,7 @@ CREATE TABLE sessions (                            -- portal, driver app and par
     CONSTRAINT sessions_one_principal CHECK (num_nonnulls(user_id, guardian_id, platform_user_id) = 1)
 );
 CREATE INDEX sessions_guardian ON sessions (tenant_id, guardian_id) WHERE revoked_at IS NULL;
-CREATE INDEX sessions_user ON sessions (tenant_id, user_id, install_id) WHERE user_id IS NOT NULL; -- known driver install
+CREATE INDEX sessions_user ON sessions (tenant_id, user_id, install_id) WHERE user_id IS NOT NULL; -- known driver/staff install
 
 CREATE TABLE otp_challenges (                      -- parent login (SMS OTP); one live challenge per mobile
     id             bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,

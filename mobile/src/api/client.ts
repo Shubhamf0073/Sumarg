@@ -1,6 +1,6 @@
 import createClient, { type Middleware } from "openapi-fetch";
 import { installId } from "../session/install";
-import { clearSession, currentToken, setMustChangePin } from "../session/store";
+import { clearSession, currentPrincipal, currentToken, setMustChangePin } from "../session/store";
 import type { paths } from "./schema";
 
 export const BASE_URL = process.env.EXPO_PUBLIC_API_URL ?? "https://sumarg.previasoftwares.com";
@@ -53,13 +53,24 @@ const auth: Middleware = {
     if (response.status === 401 && !new URL(request.url).pathname.startsWith("/api/auth/app/")) {
       await clearSession();
     }
-    // The PIN an admin set must be changed first (docs/05 §10): the root layout moves to the change screen.
-    if (response.status === 403) {
+    // The PIN an admin set must be changed first (docs/05 §10): the root layout moves to the change screen. A staff
+    // user's password an admin set is changed on the portal, so the staff app signs out (M8R.27).
+    if (response.status === 403 && !new URL(request.url).pathname.startsWith("/api/auth/app/")) {
       const body = (await response
         .clone()
         .json()
         .catch(() => null)) as { code?: string } | null;
-      if (body?.code === "secret_change_required") await setMustChangePin(true);
+      if (body?.code === "secret_change_required") {
+        if (currentPrincipal() === "staff") {
+          // Best effort: end the session on the server too (it may only reach /me and logout until it expires).
+          const headers = new Headers(request.headers);
+          headers.delete("Content-Type");
+          await globalThis
+            .fetch(`${BASE_URL}/api/auth/logout`, { method: "POST", headers })
+            .catch(() => undefined);
+          await clearSession();
+        } else await setMustChangePin(true);
+      }
     }
     return response;
   },

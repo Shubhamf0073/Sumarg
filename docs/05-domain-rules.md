@@ -61,8 +61,12 @@
 | Own trips: start/end, inspection, manual mark, SOS, incidents (`crew_trips`) | — | — | — | assigned | assigned | — |
 | Children's live bus, notifications, absence, requests (`children`) | — | — | — | — | — | own children |
 | Reports, audit (`reports`) | ✓ | ✓ | campus | — | — | — |
+| Alerts inbox in the staff app: list, acknowledge, resolve (`staff_alerts`) | ✓ | ✓ | campus | — | — | — |
 
-The code names are what `internal/tenant/perms` checks and what `GET /api/me` returns in `permissions` (the portal
+Each permission is used from one client: `settings`, `transport`, `live`, `reports` from the portal (`web`),
+`crew_trips` from the driver app, `children` from the parent app and `staff_alerts` from the staff app (M8R.27,
+human decision 2026-12-21: a staff phone reaches the alerts inbox only, not all of `live` — the live board, absences
+and parents' requests stay on the portal). The code names are what `internal/tenant/perms` checks and what `GET /api/me` returns in `permissions` (the portal
 hides menu items with it; the API is what enforces). A permission the role lacks → 403 `forbidden`.
 
 Campus-scoped users (`users.campus_id` set, whatever the role) see only their campus (`scope`): another campus's
@@ -343,6 +347,13 @@ settled code-SMS rows are deleted by the worker after 24 h (the sealed code is w
   absolute 7 days, CSRF double-submit + Origin *(Cargo)*.
 - Apps: `Authorization: Bearer <tenant_id>.<token>`; 90-day session bound to `install_id`, renewed on use; one
   active driver session per user (a new phone logs out the old one).
+- Staff app (M8R.27, docs/02 A36): owners, admins and transport managers sign in to the same app with their portal
+  password (`/auth/app/password`) → client `staff_app`, bound to `install_id` like crew, one per user, **7 days from
+  sign-in, not renewed** (the portal's absolute end; human decision 2026-12-21 — no pushes after it ends until they
+  sign in again). Backoff and the daily cap are the portal's (one count per user); a known device is an install that
+  has had a staff app session. A password an admin set (`must_change_secret`) gets no app session (403
+  `secret_change_required` after it verifies) and a live one reaches only `/me` and logout: it is changed on the
+  portal. A reset, a password change or deactivation ends the staff app session with the others.
 - Parent OTP: 6 digits, 5 min, max 5 attempts, max 3 OTPs per mobile per hour and 10 SMS per school per minute —
   **60 per minute in the launch window** (school not live yet, or `go_live_on` within the last 14 days, IST), when
   every parent signs in at once. SMS only ever go to invited numbers, so the school limit caps cost, not toll fraud.

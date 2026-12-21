@@ -18,7 +18,8 @@ import (
 	"github.com/Shubhamf0073/previa-school-fleet/backend/platform/ratelimit"
 )
 
-// Session lifetimes (docs/05 §10). Portal idle (12 h) is enforced in GetSession; app sessions renew on use.
+// Session lifetimes (docs/05 §10). Portal idle (12 h) is enforced in GetSession; driver and parent app sessions renew
+// on use. Staff app sessions get webSessionSecs and are not renewed (TouchSession).
 const (
 	webSessionSecs = 7 * 24 * 60 * 60
 	appSessionSecs = 90 * 24 * 60 * 60
@@ -35,16 +36,37 @@ var (
 type secretKind int
 
 const (
-	password secretKind = iota // portal: owner, admin, transport_manager
-	pin                        // driver app: driver, attendant
+	password    secretKind = iota // portal: owner, admin, transport_manager
+	pin                           // driver app: driver, attendant
+	appPassword                   // staff app: owner, admin, transport_manager with the portal password (M8R.27)
 )
+
+// app: the kind signs in an app install (bearer token bound to install_id) rather than a portal browser.
+func (k secretKind) app() bool { return k != password }
+
+// client is the sessions.client the kind's sessions get.
+func (k secretKind) client() string {
+	switch k {
+	case pin:
+		return ClientDriverApp
+	case appPassword:
+		return ClientStaffApp
+	}
+	return ClientWeb
+}
+
+// ErrSetPasswordFirst: a staff user still on a password an admin set signs in to the app. The secret was right, but
+// the admin saw it, so the app gets no session until the user sets their own on the portal (human decision
+// 2026-12-21; the crew PIN equivalent is ErrSecretChangeRequired).
+var ErrSetPasswordFirst = httpx.NewError(http.StatusForbidden, "secret_change_required",
+	"Set a new password on the school portal first, then sign in here.")
 
 type loginRequest struct {
 	Kind       secretKind
 	SchoolCode string
 	Mobile     string
 	Secret     string
-	InstallID  string // pin only
+	InstallID  string // app kinds only (pin, appPassword)
 	Presented  string // a token the client already holds: revoked, never reused (no fixation)
 	Device     string // password only: the browser's device cookie, if any (DeviceCookie)
 	IP         *netip.Addr
@@ -80,7 +102,7 @@ func verify(ctx context.Context, secret, encoded string) (bool, error) {
 func roleFits(k secretKind, role string) bool {
 	switch role {
 	case "owner", "admin", "transport_manager":
-		return k == password
+		return k == password || k == appPassword
 	case "driver", "attendant":
 		return k == pin
 	}
@@ -128,7 +150,7 @@ func login(ctx context.Context, d Deps, req loginRequest) (*loginResult, error) 
 				return err
 			}
 			if err == nil {
-				stored = user.PasswordHash
+				stored = user.PasswordHash // portal and staff app
 				if req.Kind == pin {
 					stored = user.PinHash
 				}
@@ -192,6 +214,15 @@ func login(ctx context.Context, d Deps, req loginRequest) (*loginResult, error) 
 	if school.Status == "cancelled" {
 		return nil, ErrSchoolClosed
 	}
+	if req.Kind == appPassword && user.MustChangeSecret {
+		// No session; the try still counts as a success (the secret was right), as it would on the portal.
+		if err := d.DB.InTenant(ctx, school.TenantID, func(tx pgx.Tx) error {
+			return tenantq.New(tx).StaffLoginSucceeded(ctx, deviceKey == "", user.ID)
+		}); err != nil {
+			return nil, fmt.Errorf("auth: login succeeded: %w", err)
+		}
+		return nil, ErrSetPasswordFirst
+	}
 	res, err := startSession(ctx, d, req, school, user, deviceKey == "")
 	if err != nil {
 		return nil, err
@@ -204,20 +235,22 @@ func login(ctx context.Context, d Deps, req loginRequest) (*loginResult, error) 
 	return res, nil
 }
 
-// knownDevice reports whether the try comes from a device this user has signed in on: for the driver app, an
-// install that has had a session; for the portal, a valid device cookie. key is the device's backoff key.
+// knownDevice reports whether the try comes from a device this user has signed in on: for the driver and staff
+// apps, an install that has had a session of that app; for the portal, a valid device cookie. key is the device's
+// backoff key.
 func knownDevice(ctx context.Context, d Deps, q *tenantq.Queries, req loginRequest, tenantID, userID int64) (
 	string, bool, error) {
 	prefix := strconv.FormatInt(tenantID, 10) + "|" + strconv.FormatInt(userID, 10) + "|"
-	if req.Kind == pin {
+	if req.Kind.app() {
 		if req.InstallID == "" {
 			return "", false, nil
 		}
-		ok, err := q.KnownDriverInstall(ctx, &userID, &req.InstallID)
+		client := req.Kind.client()
+		ok, err := q.KnownAppInstall(ctx, &userID, client, &req.InstallID)
 		if err != nil {
 			return "", false, fmt.Errorf("known install: %w", err)
 		}
-		return "pin|" + prefix + req.InstallID, ok, nil
+		return client + "|" + prefix + req.InstallID, ok, nil
 	}
 	id, ok := d.Device.known(req.Device, tenantID, userID)
 	return "web|" + prefix + id, ok, nil
@@ -226,10 +259,13 @@ func knownDevice(ctx context.Context, d Deps, q *tenantq.Queries, req loginReque
 // counted: this try was claimed against the daily cap (false for a known device's try past a closed cap).
 func startSession(ctx context.Context, d Deps, req loginRequest, school tenantq.TenantByCodeRow,
 	user tenantq.StaffForLoginRow, counted bool) (*loginResult, error) {
-	client, lifetime := ClientWeb, float64(webSessionSecs)
+	client, lifetime := req.Kind.client(), float64(webSessionSecs)
 	var installID *string
-	if req.Kind == pin {
-		client, lifetime, installID = ClientDriverApp, float64(appSessionSecs), &req.InstallID
+	if req.Kind.app() {
+		installID = &req.InstallID
+	}
+	if req.Kind == pin { // the staff app keeps the portal's 7-day absolute end (human decision 2026-12-21)
+		lifetime = float64(appSessionSecs)
 	}
 	token, hash, err := newToken(school.TenantID)
 	if err != nil {
@@ -252,8 +288,8 @@ func startSession(ctx context.Context, d Deps, req loginRequest, school tenantq.
 				return err
 			}
 		}
-		if client == ClientDriverApp { // one app session per crew user: the new phone logs the old one out
-			if err := q.RevokeDriverAppSessions(ctx, &user.ID); err != nil {
+		if req.Kind.app() { // one app session per user and app: the new phone logs the old one out
+			if err := q.RevokeAppSessions(ctx, &user.ID, client); err != nil {
 				return err
 			}
 		}

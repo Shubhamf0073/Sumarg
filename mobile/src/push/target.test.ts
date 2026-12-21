@@ -4,6 +4,7 @@ import { pushData, tapTarget } from "./target";
 
 const parent: Session = { token: "1.a", principal: "parent" };
 const driver: Session = { token: "1.b", principal: "driver" };
+const staff: Session = { token: "1.c", principal: "staff" };
 
 const req = (content: unknown, trigger: unknown = null) => ({
   content: { data: content },
@@ -53,5 +54,23 @@ describe("tapTarget", () => {
     expect(tapTarget(child, driver)).toBeNull();
     expect(tapTarget(child, { ...driver, mustChangePin: true })).toBeNull();
     expect(tapTarget(req({ screen: "alert", alert_id: "2" }), parent)).toBeNull();
+    expect(tapTarget(req({ screen: "alert", alert_id: "2" }), driver)).toBeNull();
+  });
+
+  it("opens the alerts inbox with the pushed alert for staff, and nothing a parent push names", () => {
+    expect(tapTarget(req({ screen: "alert", alert_id: "42", kind: "sos" }), staff)).toEqual({
+      pathname: "/(staff)/staff-alerts",
+      params: { alert: "42" },
+    });
+    expect(
+      tapTarget(
+        req({}, { type: "push", remoteMessage: { data: { screen: "alert", alert_id: 9 } } }),
+        staff,
+      ),
+    ).toEqual({ pathname: "/(staff)/staff-alerts", params: { alert: "9" } });
+    expect(tapTarget(req({ screen: "alert", alert_id: "x" }), staff)).toEqual({
+      pathname: "/(staff)/staff-alerts",
+    });
+    expect(tapTarget(req({ screen: "child", student_id: "7" }), staff)).toBeNull();
   });
 });

@@ -432,6 +432,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/auth/app/password": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Staff app sign-in (owner, admin, transport manager): school code, mobile and portal password → bearer token bound to the install (7 days, not renewed); alerts inbox and pushes only */
+        post: operations["auth-staff-app"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/auth/app/pin": {
         parameters: {
             query?: never;
@@ -492,7 +509,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Parent / driver app: register this install's FCM token for the signed-in session */
+        /** Parent / driver / staff app: register this install's FCM token for the signed-in session */
         post: operations["auth-push-token"];
         delete?: never;
         options?: never;
@@ -2759,7 +2776,7 @@ export interface components {
         };
         MeBody: {
             /** @enum {string} */
-            client: "web" | "driver_app" | "parent_app";
+            client: "web" | "driver_app" | "parent_app" | "staff_app";
             /** @description product switches for this school (M8R.11), on GET /api/me only: the apps hide what is off */
             features?: components["schemas"]["FeaturesBody"];
             /** @description parent */
@@ -3194,7 +3211,7 @@ export interface components {
         };
         PinLoginOutBody: {
             /** @enum {string} */
-            client: "web" | "driver_app" | "parent_app";
+            client: "web" | "driver_app" | "parent_app" | "staff_app";
             /** @description product switches for this school (M8R.11), on GET /api/me only: the apps hide what is off */
             features?: components["schemas"]["FeaturesBody"];
             /** @description parent */
@@ -3607,6 +3624,13 @@ export interface components {
         SettingsInBody: {
             /** @enum {string} */
             language: "en" | "gu" | "hi";
+        };
+        StaffAppLoginInBody: {
+            /** @description random id the app made at install; send it as X-Install-Id on every request */
+            install_id: string;
+            mobile: string;
+            password: string;
+            school_code: string;
         };
         StageInBody: {
             /**
@@ -6067,6 +6091,78 @@ export interface operations {
             };
             /** @description Too Many Requests */
             429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+        };
+    };
+    "auth-staff-app": {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description an earlier token on this install, if any: it is revoked */
+                Authorization?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StaffAppLoginInBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PinLoginOutBody"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Locked */
+            423: {
                 headers: {
                     [name: string]: unknown;
                 };

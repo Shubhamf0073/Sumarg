@@ -81,6 +81,11 @@ func (d Deps) Resolve(r *http.Request) (db.Resolved, error) {
 	if p.Client == ClientDriverApp && p.MustChangeSecret && !allowedBeforePINChange(r.URL.Path) {
 		return db.Resolved{}, ErrSecretChangeRequired
 	}
+	// A staff app session whose password an admin has since set (a reset also ends the user's sessions; this holds
+	// if one ever doesn't): only who it is and sign-out, until the user sets their own on the portal.
+	if p.Client == ClientStaffApp && p.MustChangeSecret && r.URL.Path != PathMe && r.URL.Path != PathLogout {
+		return db.Resolved{}, ErrSetPasswordFirst
+	}
 	p.IP = httpx.ClientIP(r.RemoteAddr, r.Header.Get("X-Forwarded-For"), d.TrustedProxies)
 	return db.Resolved{TenantID: p.TenantID, ReadOnly: p.ReadOnly, Ctx: withPrincipal(r.Context(), p)}, nil
 }

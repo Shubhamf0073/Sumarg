@@ -263,15 +263,16 @@ func (q *Queries) InsertAudit(ctx context.Context, arg InsertAuditParams) error 
 	return err
 }
 
-const knownDriverInstall = `-- name: KnownDriverInstall :one
+const knownAppInstall = `-- name: KnownAppInstall :one
 SELECT EXISTS (SELECT 1 FROM sessions
-               WHERE user_id = $1 AND client = 'driver_app' AND install_id = $2)::boolean
+               WHERE user_id = $1 AND client = $2 AND install_id = $3)::boolean
 `
 
-// Driver app PIN login, only once the daily cap is closed: has this install had a session for this user? Then it is
-// the user's own phone and may keep trying at a reduced rate (docs/05 §10). Revoked and expired sessions count.
-func (q *Queries) KnownDriverInstall(ctx context.Context, userID *int64, installID *string) (bool, error) {
-	row := q.db.QueryRow(ctx, knownDriverInstall, userID, installID)
+// Driver app PIN / staff app password login, only once the daily cap is closed: has this install had a session of
+// this client for this user? Then it is the user's own phone and may keep trying at a reduced rate (docs/05 §10).
+// Revoked and expired sessions count.
+func (q *Queries) KnownAppInstall(ctx context.Context, userID *int64, client string, installID *string) (bool, error) {
+	row := q.db.QueryRow(ctx, knownAppInstall, userID, client, installID)
 	var column_1 bool
 	err := row.Scan(&column_1)
 	return column_1, err
@@ -370,14 +371,15 @@ func (q *Queries) RetireOtherPushTokens(ctx context.Context, sessionID int64, ke
 	return err
 }
 
-const revokeDriverAppSessions = `-- name: RevokeDriverAppSessions :exec
+const revokeAppSessions = `-- name: RevokeAppSessions :exec
 UPDATE sessions SET revoked_at = now()
-WHERE user_id = $1 AND client = 'driver_app' AND revoked_at IS NULL
+WHERE user_id = $1 AND client = $2 AND revoked_at IS NULL
 `
 
-// Driver app PIN login: one active app session per crew user, so a new phone logs the old one out (docs/05 §10).
-func (q *Queries) RevokeDriverAppSessions(ctx context.Context, userID *int64) error {
-	_, err := q.db.Exec(ctx, revokeDriverAppSessions, userID)
+// Driver app PIN / staff app password login: one active app session per user and client, so a new phone logs the
+// old one out (docs/05 §10).
+func (q *Queries) RevokeAppSessions(ctx context.Context, userID *int64, client string) error {
+	_, err := q.db.Exec(ctx, revokeAppSessions, userID, client)
 	return err
 }
 
@@ -630,12 +632,12 @@ func (q *Queries) TenantByCode(ctx context.Context, code string) (TenantByCodeRo
 const touchSession = `-- name: TouchSession :exec
 UPDATE sessions
 SET last_seen_at = now(),
-    expires_at = CASE WHEN client = 'web' THEN expires_at ELSE now() + interval '90 days' END
+    expires_at = CASE WHEN client IN ('web', 'staff_app') THEN expires_at ELSE now() + interval '90 days' END
 WHERE id = $1 AND revoked_at IS NULL
 `
 
-// Every authenticated request, at most once per 5 minutes (touch_due). App sessions are renewed for 90 days on use;
-// portal sessions keep their 7-day absolute end.
+// Every authenticated request, at most once per 5 minutes (touch_due). Driver and parent app sessions are renewed
+// for 90 days on use; portal and staff app sessions keep their 7-day absolute end (human decision 2026-12-21).
 func (q *Queries) TouchSession(ctx context.Context, id int64) error {
 	_, err := q.db.Exec(ctx, touchSession, id)
 	return err

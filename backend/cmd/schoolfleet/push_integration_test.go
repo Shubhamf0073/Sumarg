@@ -117,7 +117,7 @@ func TestPushSender(t *testing.T) {
 
 		owner := s.ownerID
 		f.staffTok = "staff-" + randomUID(t)
-		token(s, session(s, nil, &owner, "driver_app", ""), f.staffTok)
+		token(s, session(s, nil, &owner, "staff_app", ""), f.staffTok)
 		f.staffAlert = queue(s, nil, &owner, "alert", `{"screen":"alert","alert_id":5,"kind":"sos"}`)
 
 		lonely := e.guardian(t, s, randomMobile(t), true)

@@ -47,9 +47,9 @@ func fromRow(r tenantq.ListAlertsRow) InboxAlert {
 		ResolvedAt: r.ResolvedAt, Resolution: r.Resolution, CanClearUnit: r.CanClearUnit}
 }
 
-// list is the inbox: alerts of the caller's scope, newest first.
+// list is the inbox: alerts of the caller's scope, newest first. The staff app reads it too (M8R.27).
 func list(ctx context.Context, status, kind string, before int64, limit int32) ([]InboxAlert, *int64, error) {
-	p, err := auth.Require(ctx, perms.Live)
+	p, err := auth.Require(ctx, perms.Live, perms.StaffAlerts)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -107,9 +107,9 @@ func inScope(ctx context.Context, q *tenantq.Queries, scope *int64, id int64) (t
 	return r, nil
 }
 
-// resolve closes an open or acknowledged alert with a resolution (audited).
+// resolve closes an open or acknowledged alert with a resolution (audited); from the portal or the staff app.
 func resolve(ctx context.Context, id int64, resolution string) (*InboxAlert, error) {
-	p, err := auth.RequireWrite(ctx, perms.Live)
+	p, err := auth.RequireWrite(ctx, perms.Live, perms.StaffAlerts)
 	if err != nil {
 		return nil, err
 	}

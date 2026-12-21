@@ -45,11 +45,12 @@ RETURNING fail_window_count;
 -- the transaction an id so its commit is flushed like a claim's, and the timing doesn't say whether the mobile exists.
 SELECT pg_current_xact_id();
 
--- name: KnownDriverInstall :one
--- Driver app PIN login, only once the daily cap is closed: has this install had a session for this user? Then it is
--- the user's own phone and may keep trying at a reduced rate (docs/05 §10). Revoked and expired sessions count.
+-- name: KnownAppInstall :one
+-- Driver app PIN / staff app password login, only once the daily cap is closed: has this install had a session of
+-- this client for this user? Then it is the user's own phone and may keep trying at a reduced rate (docs/05 §10).
+-- Revoked and expired sessions count.
 SELECT EXISTS (SELECT 1 FROM sessions
-               WHERE user_id = @user_id AND client = 'driver_app' AND install_id = @install_id)::boolean;
+               WHERE user_id = @user_id AND client = @client AND install_id = @install_id)::boolean;
 
 -- name: StaffLoginSucceeded :exec
 -- Portal / driver app login: the secret verified; reset the run of failures and, when this attempt was claimed up
@@ -81,10 +82,11 @@ UPDATE sessions SET revoked_at = now() WHERE token_hash = @token_hash AND revoke
 -- Logout: the signed-in session.
 UPDATE sessions SET revoked_at = now() WHERE id = @id AND revoked_at IS NULL;
 
--- name: RevokeDriverAppSessions :exec
--- Driver app PIN login: one active app session per crew user, so a new phone logs the old one out (docs/05 §10).
+-- name: RevokeAppSessions :exec
+-- Driver app PIN / staff app password login: one active app session per user and client, so a new phone logs the
+-- old one out (docs/05 §10).
 UPDATE sessions SET revoked_at = now()
-WHERE user_id = @user_id AND client = 'driver_app' AND revoked_at IS NULL;
+WHERE user_id = @user_id AND client = @client AND revoked_at IS NULL;
 
 -- name: GetSession :one
 -- Every authenticated request, inside db.InTenant(tenant id parsed from the token): a forged tenant id finds no
@@ -109,11 +111,11 @@ WHERE s.token_hash = @token_hash
   AND (s.guardian_id IS NULL OR g.app_enabled);
 
 -- name: TouchSession :exec
--- Every authenticated request, at most once per 5 minutes (touch_due). App sessions are renewed for 90 days on use;
--- portal sessions keep their 7-day absolute end.
+-- Every authenticated request, at most once per 5 minutes (touch_due). Driver and parent app sessions are renewed
+-- for 90 days on use; portal and staff app sessions keep their 7-day absolute end (human decision 2026-12-21).
 UPDATE sessions
 SET last_seen_at = now(),
-    expires_at = CASE WHEN client = 'web' THEN expires_at ELSE now() + interval '90 days' END
+    expires_at = CASE WHEN client IN ('web', 'staff_app') THEN expires_at ELSE now() + interval '90 days' END
 WHERE id = @id AND revoked_at IS NULL;
 
 -- ── Parent OTP (docs/05 §10, docs/07 S4) ──

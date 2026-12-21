@@ -12,6 +12,9 @@ const (
 	CrewTrips = "crew_trips" // own trips: start/end, inspection, manual mark, SOS, incidents
 	Children  = "children"   // children's live bus, notifications, absence, requests
 	Reports   = "reports"    // reports, audit
+	// StaffAlerts: the alerts inbox in the staff app — list, acknowledge, resolve (M8R.27, A36; human decision
+	// 2026-12-21: the app gets the alerts only, not all of `live`).
+	StaffAlerts = "staff_alerts"
 )
 
 // Clients (sessions.client); the same strings as auth.Client*.
@@ -19,13 +22,14 @@ const (
 	clientWeb    = "web"
 	clientDriver = "driver_app"
 	clientParent = "parent_app"
+	clientStaff  = "staff_app"
 )
 
 // byRole is docs/05 §2. Campus-scoped users get the same names; their campus scope narrows what they reach.
 var byRole = map[string][]string{
-	"owner":             {Settings, Transport, Live, Reports},
-	"admin":             {Settings, Transport, Live, Reports},
-	"transport_manager": {Transport, Live, Reports},
+	"owner":             {Settings, Transport, Live, Reports, StaffAlerts},
+	"admin":             {Settings, Transport, Live, Reports, StaffAlerts},
+	"transport_manager": {Transport, Live, Reports, StaffAlerts},
 	"driver":            {CrewTrips},
 	"attendant":         {CrewTrips},
 	"parent":            {Children},
@@ -35,7 +39,7 @@ var byRole = map[string][]string{
 // nothing from that client's set.
 var clientFor = map[string]string{
 	Settings: clientWeb, Transport: clientWeb, Live: clientWeb, Reports: clientWeb,
-	CrewTrips: clientDriver, Children: clientParent,
+	CrewTrips: clientDriver, Children: clientParent, StaffAlerts: clientStaff,
 }
 
 // Of returns what a role holds on a client, sorted (the /api/me list).

@@ -72,9 +72,10 @@ func openSOS(ctx context.Context) (*SOSList, error) {
 }
 
 // acknowledge marks an open alert of the caller's scope acknowledged (audited); an SOS stops repeating. Another
-// school's or campus's alert → 404; one already acknowledged or resolved → returned unchanged.
+// school's or campus's alert → 404; one already acknowledged or resolved → returned unchanged. From the portal or
+// the staff app (M8R.27).
 func acknowledge(ctx context.Context, id int64) (*Ack, error) {
-	p, err := auth.RequireWrite(ctx, perms.Live)
+	p, err := auth.RequireWrite(ctx, perms.Live, perms.StaffAlerts)
 	if err != nil {
 		return nil, err
 	}

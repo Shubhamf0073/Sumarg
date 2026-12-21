@@ -10,6 +10,7 @@ const (
 	ClientWeb       = "web"
 	ClientDriverApp = "driver_app"
 	ClientParentApp = "parent_app"
+	ClientStaffApp  = "staff_app" // owner, admin, transport manager in the app: alerts inbox and pushes (M8R.27)
 )
 
 // Principal is who a request is signed in as, from the session row. Handlers read it with FromContext; it is set
