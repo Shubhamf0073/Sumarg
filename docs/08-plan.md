@@ -1,6 +1,6 @@
 # 08 — Build plan
 
-**Current milestone: M11**
+**Current milestone: M8R**
 
 `/next` picks the first unchecked task (`- [ ]`) in the current milestone. A task marked `- [-]` is parked, blocked or
 dropped (its line says what it waits for, or why) and is never picked; turn it into `- [ ]` when it is unblocked. Tags: **[opus]** = switch to Opus for this task;
@@ -644,7 +644,7 @@ Registrations run from day 1 in parallel (docs/15 §1: start R1 D-U-N-S, R7 DLT 
 - [-] M10.3 Pre-compliance RF/EMC scan; 10 boards; bring-up; HW_REV 2 pins; bus trial **[hw]** — superseded by M8R (2026-12-18)
 - [-] M10.4 Compliance filings for R1 per the consultant (hardware/compliance.md); switch new installs to SB-R1 — superseded by M8R (2026-12-18)
 
-### M11 — Staging for demos (human decision 2026-12-18, docs/02 A37) *(do first; then set Current milestone: M8R)*
+### M11 — Staging for demos (human decision 2026-12-18, docs/02 A37) *(done 2026-12-21; current milestone now M8R)*
 Staging runs the same compose as production. **For now it runs on Shubham's MacBook** (Docker + a Cloudflare Tunnel;
 human decision 2026-12-18, docs/09 V36), so it is up only while the Mac is on, awake and online. A Hostinger KVM 1 VPS
 in India is the later option. It holds demo data only: no real children's data, no SMS, no pushes to real numbers.

@@ -48,16 +48,16 @@ Defaults are what the code does until someone answers. ⚠ = blocks a milestone.
 ## Hardware and firmware
 | # | Question | Default | Ref | Answer |
 |---|---|---|---|---|
-| H1 | ⚠ Quotes for SB-C1 parts, PCB + assembly (10 and 100 units) and enclosure; assembler for batches | estimates in 12 §6 / `hardware/sb-c1/bom.csv` | 12 §6 | |
+| H1 | ⚠ Quotes for SB-C1 parts, PCB + assembly (10 and 100 units) and enclosure; assembler for batches | estimates in 12 §6 / `hardware/sb-c1/bom.csv` | 12 §6 | **Closed 2026-12-21 — superseded by A33:** SB-C1 dropped; Rev R quotes are M8R.7 (V27, V35) |
 | H2 | KiCad source of an earlier board to start from | none exists — design from scratch: bench → SB-C1 carrier → SB-R1 | 12 | "We haven't prepared any KiCad … we need to" — 20 Nov |
-| H3 | GNSS: NavIC module on R1 (AIS-140-ready) or the cheaper module first? | NavIC-capable | 12 §1 | |
+| H3 | GNSS: NavIC module on R1 (AIS-140-ready) or the cheaper module first? | NavIC-capable | 12 §1 | **Closed 2026-12-21 — superseded by A33/A34:** Rev R has no GNSS; position comes from the bus's tracker |
 | H4 | AIS-140 certification budget/timeline from ICAT/ARAI | Phase 3 | 12 §6 | |
 | H5 | IoT SIM provider and plan (250 MB/month, pooled) | Airtel/Jio/Vi IoT, ≤ ₹150/month; requirements in docs/15 §6 | 15 §6 | "We can buy that" — 20 Nov. Provider still to pick |
 | H6 | Card type: MIFARE Classic 1K printed ID cards now, NTAG 424 DNA in Phase 2? | yes | 07 §2 | **Superseded by A33 (2026-12-18):** UHF EPC cards — see V19 |
 | H7 | Where is the firmware signing key kept (token/air-gapped laptop) and who signs? | founder + one backup | 14 §9 | |
 | H8 | ⚠ Compliance: WPC ETA, MTCTE ("tracking device"), M2MSP registration, EPR — what applies and by when? | consultant before paid installs at scale; M2MSP first (blocks SIMs) | `hardware/compliance.md` | |
-| H9 | ⚠ Who designs SB-C1 in KiCad: in-house engineer or contracted designer? Budget? | contracted designer, fixed price, Previa owns the files; ₹1.5–3 lakh incl. first boards | `hardware/README.md`, 10 §1 | |
-| H10 | Heat gate: does the Waveshare charger stop charging above 45 °C? | ship SB-C1 without the 18650 until proven | 12 §5 | |
+| H9 | ⚠ Who designs SB-C1 in KiCad: in-house engineer or contracted designer? Budget? | contracted designer, fixed price, Previa owns the files; ₹1.5–3 lakh incl. first boards | `hardware/README.md`, 10 §1 | **Closed 2026-12-21 — superseded by A33:** the PCB supplier designs Rev R from the Rev R sheets (V27, V35) |
+| H10 | Heat gate: does the Waveshare charger stop charging above 45 °C? | ship SB-C1 without the 18650 until proven | 12 §5 | **Closed 2026-12-21 — superseded by A33:** Rev R has no backup cell or charger |
 
 ## Per school (collected during onboarding — `onboarding/school-checklist.md`)
 No pilot school yet (20 Nov): every school goes through the same pipeline (`onboarding/README.md`); these are the
