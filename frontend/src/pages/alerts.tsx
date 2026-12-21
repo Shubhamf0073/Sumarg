@@ -8,30 +8,14 @@ import {
   useClearUnitSOS,
   useResolveAlert,
 } from "../api/inbox";
+import { ALERT_KIND, SEVERITY_BADGE } from "../lib/alert-kinds";
 import { formatDate, formatTime } from "../lib/dates";
 import { useFeatures } from "../lib/features";
 import { can } from "../lib/perms";
 import { Field } from "../shell/field";
 
-const KIND: Record<string, string> = {
-  sos: "SOS",
-  overspeed: "Overspeed",
-  route_deviation: "Off route",
-  late_start: "Late start",
-  delay: "Running late",
-  unit_offline: "Unit offline",
-  power_cut: "Power cut",
-  tamper: "Tamper",
-  not_dropped: "Not dropped",
-  unknown_card: "Unknown card",
-  inspection_failed: "Inspection failed",
-};
-
-const SEVERITY: Record<InboxAlert["severity"], string> = {
-  critical: "bd bd-red",
-  high: "bd bd-yellow",
-  normal: "bd bd-gray",
-};
+const KIND = ALERT_KIND;
+const SEVERITY = SEVERITY_BADGE;
 
 const STATUS: Record<InboxAlert["status"], string> = {
   open: "Open",

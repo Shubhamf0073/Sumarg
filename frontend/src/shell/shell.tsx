@@ -2,6 +2,7 @@ import { Link, Navigate, NavLink, Outlet, useNavigate } from "react-router";
 import { SignedOut, useLogout, useMe } from "../api/auth";
 import { useFeatures } from "../lib/features";
 import { can } from "../lib/perms";
+import { AlertBell } from "./alert-bell";
 import type { NavItem } from "./nav";
 import { SosSiren } from "./sos-siren";
 
@@ -46,6 +47,7 @@ export function Shell({ items, brand }: { items: NavItem[]; brand: string }) {
         <header className="tb">
           <span className="sp" />
           {me.data.read_only && <span className="mut">Read-only</span>}
+          <AlertBell enabled={can(perms, "live")} readOnly={!!me.data.read_only} />
           <Link className="mut" to="/account" title="Change password">
             {me.data.user?.name}
           </Link>

@@ -182,6 +182,12 @@ As built (M4.3a; human decisions 2026-12-08):
   started yet only on its own IST day — else stored only (a battery switched off at night); **`POWER_RESTORE`** sets
   `restored_at` on the bus's power cuts of the last day without one. `OVERSPEED_LOCAL` is stored only (the server
   confirms from fixes).
+- **Portal bell** (M8R.28; human decisions 2026-12-21): every portal screen of a `live` user shows the open alerts of
+  their scope — "unread" means open, not yet acknowledged by anyone (no per-user read marks) — newest 20 ("20+"
+  beyond), polled every 10 s, also in a background tab; acknowledge in place or open the inbox. A high/critical alert
+  chimes once per tab (one short chime, not repeated; ones already open when the portal loads chime too); the SOS
+  siren stays the only alarm that rings until acknowledged. The cap holds for the chime and the badge colour too: a
+  high/critical alert older than the newest 20 open ones shows only in the inbox. Read-only users see no Acknowledge.
 - A critical/high alert queues, in its transaction, one `alert` push (`notifications.user_id`, dedupe
   `alert:<alert id>:<user id>`) per active owner/admin/transport manager whose campus is the trip's route campus
   (else the bus's) or all; M4.4 sends them. SOS pushes its own way (urgent, repeated until acknowledged: §7).

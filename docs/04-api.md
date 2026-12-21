@@ -10,7 +10,7 @@ Machine contract = OpenAPI 3.1 built by huma from the Go handlers; `make gen-api
 | Errors | flat `{"code","message","request_id","fields"?}` (`fields` = `[{"path","message"}]`, validation errors only); out-of-scope ids → 404 `not_found` |
 | Paging | `?limit=50&after=<cursor>` → `{items, next}` (limit+1) |
 | Idempotency | Manual marks, incidents, SOS from the app carry `Idempotency-Key` |
-| Live | Live endpoints are served from memory, `Cache-Control: no-store`, polled every 10 s only on live screens (exception: the SOS siren list, `GET /school/alerts/sos`, polled every 10 s on every portal screen — a small indexed query, not from memory) |
+| Live | Live endpoints are served from memory, `Cache-Control: no-store`, polled every 10 s only on live screens (exceptions: the SOS siren list, `GET /school/alerts/sos`, and the alert bell, `GET /school/alerts?status=open&limit=20` (M8R.28), polled every 10 s on every portal screen — small indexed queries, not from memory) |
 
 ## Auth (all clients)
 | Method | Path | Body → Result |

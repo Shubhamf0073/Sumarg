@@ -4,8 +4,12 @@ import { api } from "./client";
 import type { components } from "./schema";
 
 export type OpenSos = components["schemas"]["SOS"];
+export type OpenAlert = components["schemas"]["InboxAlert"];
 
 const SOS = ["school", "alerts", "sos"] as const;
+const OPEN = ["school", "alerts", "open"] as const;
+/** The bell lists this many; more shows as "20+". */
+export const BELL_LIMIT = 20;
 
 function fail(status: number, message: string | undefined, fallback: string): never {
   if (status === 401) throw new SignedOut();
@@ -30,6 +34,27 @@ export function useOpenSos(enabled: boolean) {
   });
 }
 
+/**
+ * The notification bell on every portal screen (M8R.28, docs/02 A36): open alerts of my scope — "unread" is open,
+ * not yet acknowledged by anyone (human decision 2026-12-21) — newest first, at most BELL_LIMIT. Polled every 10 s
+ * like the siren, in the background too, so a high/critical one chimes in a tab that isn't in front.
+ */
+export function useOpenAlerts(enabled: boolean) {
+  return useQuery({
+    queryKey: OPEN,
+    enabled,
+    queryFn: async () => {
+      const { data, error, response } = await api.GET("/api/school/alerts", {
+        params: { query: { status: "open", limit: BELL_LIMIT } },
+      });
+      if (error || !data) fail(response.status, error?.message, "Could not check for new alerts.");
+      return { items: data.items ?? [], more: data.next != null };
+    },
+    refetchInterval: 10_000,
+    refetchIntervalInBackground: true,
+  });
+}
+
 /** Acknowledge an alert: an SOS stops ringing and repeating its pushes. */
 export function useAcknowledgeAlert() {
   const qc = useQueryClient();
@@ -41,6 +66,7 @@ export function useAcknowledgeAlert() {
       if (error || !data) fail(response.status, error?.message, "Could not acknowledge the alert.");
       return data;
     },
-    onSettled: () => qc.invalidateQueries({ queryKey: SOS }),
+    onSettled: () =>
+      Promise.all([SOS, OPEN].map((k) => qc.invalidateQueries({ queryKey: [...k] }))),
   });
 }

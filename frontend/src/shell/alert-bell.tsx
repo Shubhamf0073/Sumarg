@@ -1,0 +1,213 @@
+import { Bell } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { useNavigate } from "react-router";
+import { type OpenAlert, useOpenAlerts } from "../api/alerts";
+import { useAckFromInbox } from "../api/inbox";
+import { ALERT_KIND, isUrgent, SEVERITY_BADGE } from "../lib/alert-kinds";
+import { formatDate, formatTime } from "../lib/dates";
+
+/**
+ * A short two-note chime from the Web Audio API (no sound file). Browsers start audio only after a click on the
+ * page: a chime asked for before then plays at the first click, and `blocked` says so.
+ */
+function useChime() {
+  const ctx = useRef<AudioContext | null>(null);
+  const pending = useRef(false);
+  const play = useRef<() => void>(() => {});
+  const [blocked, setBlocked] = useState(false);
+  const [chime] = useState(() => () => play.current());
+
+  useEffect(() => {
+    const sound = (ac: AudioContext) => {
+      pending.current = false;
+      [880, 1320].forEach((hz, i) => {
+        const t = ac.currentTime + i * 0.18;
+        const osc = ac.createOscillator();
+        const gain = ac.createGain();
+        osc.type = "sine";
+        osc.frequency.value = hz;
+        gain.gain.setValueAtTime(0.0001, t);
+        gain.gain.exponentialRampToValueAtTime(0.2, t + 0.02);
+        gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.35);
+        osc.connect(gain).connect(ac.destination);
+        osc.start(t);
+        osc.stop(t + 0.4);
+      });
+    };
+    const unlock = () => {
+      const ac = ctx.current;
+      if (!ac) return;
+      void ac.resume().then(() => {
+        setBlocked(ac.state !== "running");
+        if (ac.state === "running" && pending.current) sound(ac);
+      });
+    };
+    document.addEventListener("pointerdown", unlock);
+    play.current = () => {
+      const ac = ctx.current ?? new AudioContext();
+      ctx.current = ac;
+      if (ac.state === "running") return sound(ac);
+      pending.current = true;
+      void ac.resume().then(() => {
+        setBlocked(ac.state !== "running");
+        if (ac.state === "running" && pending.current) sound(ac);
+      });
+    };
+    return () => {
+      document.removeEventListener("pointerdown", unlock);
+      void ctx.current?.close();
+      ctx.current = null;
+    };
+  }, []);
+
+  return { chime, blocked };
+}
+
+/**
+ * Chimes once for each open high/critical alert not heard yet in this tab (human decision 2026-12-21), including
+ * those already open when the portal loads. One chime per poll however many arrived.
+ */
+function useChimeOnNew(items: OpenAlert[] | undefined) {
+  const heard = useRef(new Set<number>());
+  const { chime, blocked } = useChime();
+  useEffect(() => {
+    if (!items) return;
+    let fresh = false;
+    for (const a of items) {
+      if (!isUrgent(a.severity) || heard.current.has(a.id)) continue;
+      heard.current.add(a.id);
+      fresh = true;
+    }
+    if (fresh) chime();
+  }, [items, chime]);
+  return blocked;
+}
+
+function what(a: OpenAlert): string {
+  const parts = [a.bus?.label, a.route?.label, a.student?.label].filter(Boolean);
+  return parts.length > 0 ? parts.join(" · ") : "School-wide";
+}
+
+/**
+ * The notification bell in the portal's top bar for `live` users (M8R.28, docs/02 A36): the open alerts of their
+ * scope with a count, a chime for new high/critical ones, acknowledge in place, and a way to the Alerts inbox.
+ */
+export function AlertBell({ enabled, readOnly }: { enabled: boolean; readOnly: boolean }) {
+  const open = useOpenAlerts(enabled);
+  const ack = useAckFromInbox();
+  const navigate = useNavigate();
+  const [shown, setShown] = useState(false);
+  const box = useRef<HTMLDivElement>(null);
+  const items = open.data?.items;
+  const blocked = useChimeOnNew(items);
+
+  useEffect(() => {
+    if (!shown) return;
+    const away = (e: PointerEvent) => {
+      if (box.current && !box.current.contains(e.target as Node)) setShown(false);
+    };
+    const esc = (e: KeyboardEvent) => e.key === "Escape" && setShown(false);
+    document.addEventListener("pointerdown", away);
+    document.addEventListener("keydown", esc);
+    return () => {
+      document.removeEventListener("pointerdown", away);
+      document.removeEventListener("keydown", esc);
+    };
+  }, [shown]);
+
+  if (!enabled) return null;
+  const n = items?.length ?? 0;
+  const count = open.data?.more ? `${n}+` : String(n);
+  const urgent = items?.some((a) => isUrgent(a.severity)) ?? false;
+  const go = () => {
+    setShown(false);
+    navigate("/alerts");
+  };
+
+  return (
+    <div ref={box} style={{ position: "relative" }}>
+      <button
+        type="button"
+        className="tb-ic"
+        title={blocked ? "Alerts — click anywhere to turn the alert sound on" : "Alerts"}
+        aria-label={n > 0 ? `Alerts, ${count} open` : "Alerts, none open"}
+        aria-haspopup="true"
+        aria-expanded={shown}
+        onClick={() => setShown((s) => !s)}
+      >
+        <Bell size={21} />
+        {n > 0 && (
+          <span className="n" style={urgent ? undefined : { background: "#64748b" }}>
+            {count}
+          </span>
+        )}
+      </button>
+      {shown && (
+        <div className="dd" style={{ position: "absolute", top: 42, right: 0, width: 360 }}>
+          <div className="dd-h">
+            Open alerts
+            <span className="sp" />
+            <button type="button" className="link" onClick={go}>
+              All alerts
+            </button>
+          </div>
+          {blocked && (
+            <div className="fs12 mut" style={{ padding: "0 10px 6px" }}>
+              Click anywhere on the page to turn the alert sound on.
+            </div>
+          )}
+          <div className="dd-sep" />
+          {open.error && (
+            <p role="alert" className="fs12" style={{ padding: "6px 10px" }}>
+              {open.error.message}
+            </p>
+          )}
+          {ack.error && (
+            <p role="alert" className="fs12" style={{ padding: "6px 10px" }}>
+              {ack.error.message}
+            </p>
+          )}
+          {items && n === 0 && (
+            <div className="fs13 mut" style={{ padding: "10px" }}>
+              No open alerts.
+            </div>
+          )}
+          <div style={{ maxHeight: 420, overflowY: "auto" }}>
+            {items?.map((a) => (
+              <div key={a.id} className="dd-i" style={{ alignItems: "flex-start" }}>
+                <button
+                  type="button"
+                  onClick={go}
+                  style={{ flex: 1, minWidth: 0, textAlign: "left" }}
+                >
+                  <span className={SEVERITY_BADGE[a.severity]}>{ALERT_KIND[a.kind] ?? a.kind}</span>
+                  <div className="sb6 fs13" style={{ marginTop: 4 }}>
+                    {what(a)}
+                  </div>
+                  <div className="fs11 mut">
+                    {formatDate(a.at)} {formatTime(a.at)}
+                  </div>
+                </button>
+                {!readOnly && (
+                  <button
+                    type="button"
+                    className="btn btn-sm btn-outline"
+                    disabled={ack.isPending}
+                    onClick={() => ack.mutate(a.id)}
+                  >
+                    Acknowledge
+                  </button>
+                )}
+              </div>
+            ))}
+          </div>
+          {open.data?.more && (
+            <div className="fs12 mut" style={{ padding: "6px 10px" }}>
+              Showing the newest {n}. The rest are in All alerts.
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}

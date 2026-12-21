@@ -79,7 +79,7 @@ export function useResolveAlert() {
       if (error || !data) fail(response.status, error?.message, "Could not resolve the alert.");
       return data;
     },
-    [KEY.alerts, ["school", "alerts", "sos"]],
+    [KEY.alerts, ["school", "alerts", "sos"], ["school", "alerts", "open"]],
   );
 }
 
@@ -93,7 +93,7 @@ export function useAckFromInbox() {
       if (error || !data) fail(response.status, error?.message, "Could not acknowledge the alert.");
       return data;
     },
-    [KEY.alerts, ["school", "alerts", "sos"]],
+    [KEY.alerts, ["school", "alerts", "sos"], ["school", "alerts", "open"]],
   );
 }
 
