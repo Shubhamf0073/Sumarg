@@ -134,6 +134,24 @@ func (q *Queries) MarkUnitOffline(ctx context.Context, unitID int64, tenantID in
 	return result.RowsAffected(), nil
 }
 
+const markUnitOnline = `-- name: MarkUnitOnline :execrows
+UPDATE bus_units
+SET last_status = COALESCE(last_status, '{"v":1}'::jsonb) || '{"online":true}'::jsonb,
+    last_seen_at = GREATEST(last_seen_at, $1::timestamptz)
+WHERE id = $2::bigint AND tenant_id = $3::bigint AND status IN ('allocated', 'installed')
+`
+
+// Ingest → the first message of a unit not known to be online here (after a disconnect, a sweep or a restart): any
+// message counts — status, telemetry with or without fixes, ack (M8R.12; a Rev R unit sends no fixes). Keeps the
+// last health fields, flips online.
+func (q *Queries) MarkUnitOnline(ctx context.Context, at time.Time, unitID int64, tenantID int64) (int64, error) {
+	result, err := q.db.Exec(ctx, markUnitOnline, at, unitID, tenantID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const notifyLive = `-- name: NotifyLive :exec
 SELECT pg_notify('sf_live', $1::text)
 `
@@ -191,6 +209,36 @@ func (q *Queries) StartedTripForVehicle(ctx context.Context, tenantID int64, veh
 	var id int64
 	err := row.Scan(&id)
 	return id, err
+}
+
+const sweepOfflineUnits = `-- name: SweepOfflineUnits :many
+UPDATE bus_units
+SET last_status = last_status || '{"online":false}'::jsonb
+WHERE status IN ('allocated', 'installed') AND last_status->>'online' = 'true'
+  AND id <> ALL(coalesce($1::bigint[], '{}'::bigint[]))
+RETURNING id
+`
+
+// Ingest → every minute, with SweepOfflineVehicles: units shown online that have no open connection here go
+// offline (M8R.12: a bus's online state is its installed unit's). Cross-tenant by design; the rows name their school.
+func (q *Queries) SweepOfflineUnits(ctx context.Context, connected []int64) ([]int64, error) {
+	rows, err := q.db.Query(ctx, sweepOfflineUnits, connected)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []int64{}
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const sweepOfflineVehicles = `-- name: SweepOfflineVehicles :many

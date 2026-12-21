@@ -32,9 +32,10 @@ FROM
    JOIN routes r ON r.tenant_id = t.tenant_id AND r.id = t.route_id
    WHERE t.service_date = (now() AT TIME ZONE 'Asia/Kolkata')::date
      AND ($1::bigint IS NULL OR r.campus_id = $1::bigint)) tr,
-  (SELECT count(*)::int AS active_n, (count(*) FILTER (WHERE vl.online))::int AS online_n
+  (SELECT count(*)::int AS active_n, (count(*) FILTER (WHERE u.id IS NOT NULL))::int AS online_n -- M8R.12
    FROM vehicles v
-   LEFT JOIN vehicle_live vl ON vl.tenant_id = v.tenant_id AND vl.vehicle_id = v.id
+   LEFT JOIN bus_units u ON u.tenant_id = v.tenant_id AND u.vehicle_id = v.id AND u.status = 'installed'
+                        AND u.last_status->>'online' = 'true'
    WHERE v.status <> 'retired'
      AND ($1::bigint IS NULL OR v.campus_id = $1::bigint)) bu,
   (SELECT count(*)::int AS n

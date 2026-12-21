@@ -10,9 +10,12 @@ FROM vehicle_live;
 
 -- name: LiveBoard :many
 -- Portal → Live board (polled every 10 s): every bus in the user's scope that isn't retired, with its running trip
--- and route. At most 500 buses (a school has far fewer).
+-- and route, and online = its installed unit is connected (M8R.12: from any unit message, fixes or not). At most 500
+-- buses (a school has far fewer).
 SELECT v.id, v.label, v.reg_no, v.campus_id, v.status,
-       t.id AS trip_id, t.started_at, r.id AS route_id, r.code AS route_code, r.name AS route_name, r.direction
+       t.id AS trip_id, t.started_at, r.id AS route_id, r.code AS route_code, r.name AS route_name, r.direction,
+       EXISTS (SELECT 1 FROM bus_units u WHERE u.tenant_id = v.tenant_id AND u.vehicle_id = v.id
+                 AND u.status = 'installed' AND u.last_status->>'online' = 'true')::boolean AS online
 FROM vehicles v
 LEFT JOIN trips t ON t.tenant_id = v.tenant_id AND t.id = (
     SELECT tr.id FROM trips tr
@@ -28,8 +31,11 @@ LIMIT 500;
 
 -- name: ParentLiveRoute :one
 -- Parent app → Tracking (polled every 10 s): the route only if it carries one of this guardian's active children
--- (current links; invariant 3) — no row → 404 — with the route's running trip and its bus, if any (none → 409).
-SELECT r.id, t.id AS trip_id, t.started_at, t.vehicle_id, v.label AS vehicle_label, v.reg_no
+-- (current links; invariant 3) — no row → 404 — with the route's running trip and its bus, if any (none → 409);
+-- online as LiveBoard's.
+SELECT r.id, t.id AS trip_id, t.started_at, t.vehicle_id, v.label AS vehicle_label, v.reg_no,
+       EXISTS (SELECT 1 FROM bus_units u WHERE u.tenant_id = v.tenant_id AND u.vehicle_id = v.id
+                 AND u.status = 'installed' AND u.last_status->>'online' = 'true')::boolean AS online
 FROM routes r
 LEFT JOIN trips t ON t.tenant_id = r.tenant_id AND t.id = (
     SELECT tr.id FROM trips tr
@@ -46,8 +52,11 @@ WHERE r.id = @route_id::bigint
                 AND st.status = 'active' AND r.id IN (st.to_route_id, st.from_route_id));
 
 -- name: CrewLiveTrip :one
--- Driver app → Trip live (polled every 10 s): the trip only if the caller is its driver or attendant — no row → 404.
-SELECT t.id, t.status, t.started_at, t.vehicle_id, v.label AS vehicle_label, v.reg_no
+-- Driver app → Trip live (polled every 10 s): the trip only if the caller is its driver or attendant — no row → 404;
+-- online as LiveBoard's.
+SELECT t.id, t.status, t.started_at, t.vehicle_id, v.label AS vehicle_label, v.reg_no,
+       EXISTS (SELECT 1 FROM bus_units u WHERE u.tenant_id = v.tenant_id AND u.vehicle_id = v.id
+                 AND u.status = 'installed' AND u.last_status->>'online' = 'true')::boolean AS online
 FROM trips t
 JOIN vehicles v ON v.tenant_id = t.tenant_id AND v.id = t.vehicle_id
 WHERE t.id = @id::bigint

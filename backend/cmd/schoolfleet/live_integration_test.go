@@ -76,6 +76,17 @@ func (e *authEnv) liveSchool(t *testing.T, s school) liveSchool {
 	return ls
 }
 
+// installUnit puts a unit on the bus with the given connection state (bus_units.last_status online, M8R.12).
+func (e *authEnv) installUnit(t *testing.T, s school, bus int64, online bool) int64 {
+	t.Helper()
+	var id int64
+	e.q(t, `INSERT INTO bus_units (uid, hw_rev, secret_hash, tenant_id, vehicle_id, status, allocated_at, installed_at,
+			last_status)
+		VALUES ($1, 'sb-revr', 'x', $2, $3, 'installed', now() - interval '1 day', now() - interval '1 day',
+			jsonb_build_object('v', 1, 'online', $4::boolean)) RETURNING id`, &id, randomUID(t), s.id, bus, online)
+	return id
+}
+
 func boardItems(t *testing.T, r resp) map[float64]map[string]any {
 	t.Helper()
 	out := map[float64]map[string]any{}
@@ -109,6 +120,11 @@ func TestLiveEndpoints(t *testing.T) {
 	// Bus 2 of school A is only in vehicle_live (heard before the api started): the first request warms it.
 	e.exec(t, `INSERT INTO vehicle_live (tenant_id, vehicle_id, at, lat, lon, online) VALUES ($1, $2, now(), 23.2, 72.7, false)`,
 		a.id, la.bus2)
+	// Online is the installed unit's (M8R.12), not the map's: A's bus 1 unit is connected, bus 2's is not; B's bus 1
+	// has no unit (offline, whatever the map says) and B's bus 2 has a Rev R unit connected with no fix at all.
+	e.installUnit(t, a, la.bus1, true)
+	e.installUnit(t, a, la.bus2, false)
+	e.installUnit(t, b, lb.bus2, true)
 
 	// ── Live board ──
 	oa := e.owner(t, a)
@@ -137,6 +153,9 @@ func TestLiveEndpoints(t *testing.T) {
 	if len(items) != 2 || lat(t, items[float64(lb.bus1)]) != 21.17 || lat(t, items[float64(lb.bus2)]) != nil {
 		t.Fatalf("board B shows another school's data: %s", r.raw)
 	}
+	if items[float64(lb.bus1)]["online"] != false || items[float64(lb.bus2)]["online"] != true {
+		t.Fatalf("board B online: a bus without a unit is offline, a fix-less connected unit online: %s", r.raw)
+	}
 
 	// A campus user sees only their campus's bus; transport managers hold `live`; a driver on the web has nothing.
 	r = e.do(t, schoolCall(e.staffSession(t, a, "transport_manager", &la.campus2), http.MethodGet, livesvc.PathBoard, nil))
@@ -149,7 +168,8 @@ func TestLiveEndpoints(t *testing.T) {
 	tok := e.pinSession(t, a, install)
 	r = e.do(t, bearer(tok, install, crewLivePath(la.trip)))
 	wantCode(t, "crew own trip", r, http.StatusOK, "")
-	if lat(t, r.body) != 23.01 || r.body["trip_id"] != float64(la.trip) || r.header.Get("Cache-Control") != "no-store" {
+	if lat(t, r.body) != 23.01 || r.body["trip_id"] != float64(la.trip) || r.body["online"] != true ||
+		r.header.Get("Cache-Control") != "no-store" {
 		t.Fatalf("crew live: %s", r.raw)
 	}
 	wantCode(t, "crew scheduled trip", e.do(t, bearer(tok, install, crewLivePath(la.scheduledTrip))), http.StatusConflict, "no_trip")

@@ -2461,6 +2461,28 @@ export interface components {
             /** Format: int32 */
             version: number;
         };
+        Health: {
+            /** @description Rev R: one digit per antenna D, C1, C2, C3; 1 = answered its last check */
+            antennas: string | null;
+            camera_ok: boolean | null;
+            /**
+             * Format: int64
+             * @description signal quality 0–31
+             */
+            csq: number | null;
+            modem_ok: boolean | null;
+            /**
+             * Format: int64
+             * @description modem resets since the unit booted
+             */
+            modem_resets: number | null;
+            /** @description the unit is connected now (any message counts, fixes or not) */
+            online: boolean;
+            /** @description reader, antenna D/C1/C2/C3, modem, camera: each part the status says is not ok */
+            problems: string[] | null;
+            rat: string | null;
+            reader_ok: boolean | null;
+        };
         HistoryEntry: {
             action: string;
             actor: string;
@@ -4073,6 +4095,8 @@ export interface components {
             bus: components["schemas"]["Ref"];
             fw_channel: string;
             fw_version: string | null;
+            /** @description from the unit's last status message (docs/13 §4, M8R.12) */
+            health: components["schemas"]["Health"];
             hw_rev: string;
             iccid: string | null;
             /** Format: int64 */
@@ -4096,6 +4120,8 @@ export interface components {
             created_at: string;
             fw_channel: string;
             fw_version: string | null;
+            /** @description from the unit's last status message (docs/13 §4, M8R.12) */
+            health: components["schemas"]["Health"];
             history: components["schemas"]["HistoryEntry"][] | null;
             hw_rev: string;
             iccid: string | null;

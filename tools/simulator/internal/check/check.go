@@ -340,6 +340,29 @@ func Live(ctx context.Context, pool *pgxpool.Pool, s seed.School, last time.Time
 	}
 }
 
+// Presence waits until bus_units shows the school's unit online (or offline) as `want` (M8R.12): ingest writes it at
+// once on a disconnect and on the first message after one, fixes or not.
+func Presence(ctx context.Context, pool *pgxpool.Pool, s seed.School, want bool) error {
+	for {
+		var on *bool
+		err := platformdb.InPlatformReadOnly(ctx, pool, func(tx pgx.Tx) error {
+			return tx.QueryRow(ctx, `SELECT (last_status->>'online')::boolean FROM bus_units
+				WHERE id = $1 AND tenant_id = $2`, s.Unit.ID, s.TenantID).Scan(&on)
+		})
+		if err != nil {
+			return fmt.Errorf("presence %s: %w", s.Code, err)
+		}
+		if on != nil && *on == want {
+			return nil
+		}
+		select {
+		case <-ctx.Done():
+			return fmt.Errorf("presence %s: unit online %v, want %v: %w", s.Code, on != nil && *on, want, ctx.Err())
+		case <-time.After(500 * time.Millisecond):
+		}
+	}
+}
+
 // tripStops checks the school's trip_stops against the route (see Run).
 func tripStops(ctx context.Context, tx pgx.Tx, sc *scenario.Scenario, s seed.School, fail func(string, ...any)) error {
 	var others int

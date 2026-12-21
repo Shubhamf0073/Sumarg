@@ -68,6 +68,14 @@ type fakePipeStore struct {
 	failEnsure       bool
 	swept            [][]int64     // SweepOffline calls (connected units)
 	sweepOff         []live.Notice // what SweepOffline turns off
+	sweepUnits       []int64       // the units SweepOffline marks offline
+	onlines          []onlineCall  // MarkOnline calls
+	failOnline       bool
+}
+
+type onlineCall struct {
+	unit int64
+	at   time.Time
 }
 
 func (f *fakePipeStore) note(n *live.Notice) {
@@ -255,14 +263,28 @@ func (f *fakePipeStore) EnsurePartitions(context.Context) error {
 	return nil
 }
 
-func (f *fakePipeStore) SweepOffline(_ context.Context, connected []int64) ([]live.Notice, error) {
+func (f *fakePipeStore) SweepOffline(_ context.Context, connected []int64) ([]live.Notice, []int64, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if f.failFlush {
-		return nil, errors.New("db down")
+		return nil, nil, errors.New("db down")
 	}
 	f.swept = append(f.swept, connected)
-	return f.sweepOff, nil
+	return f.sweepOff, f.sweepUnits, nil
+}
+
+func (f *fakePipeStore) MarkOnline(_ context.Context, u Unit, at time.Time, n *live.Notice) (bool, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.failOnline {
+		return false, errors.New("db down")
+	}
+	if f.moved {
+		return false, nil
+	}
+	f.onlines = append(f.onlines, onlineCall{u.ID, at})
+	f.note(n)
+	return true, nil
 }
 
 func deref(s *string) string {
@@ -1190,5 +1212,108 @@ func TestPipelineAlertEpisodes(t *testing.T) {
 	}
 	if st.watchLoads != loads+1 {
 		t.Fatalf("limit not refreshed: watch loads %d", st.watchLoads)
+	}
+}
+
+// M8R.12: a Rev R unit sends no fixes; any message (ack, telemetry with events only) turns it online — once, not on
+// every message — after a start, a disconnect or a sweep. A message received before the disconnect, a replayed batch
+// and a failed write don't; the next message retries the write.
+func TestFixlessUnitPresence(t *testing.T) {
+	p, st, clk := newPipe(t)
+	ctx := context.Background()
+	ack := func() error {
+		return p.Handle(ctx, Message{Unit: busUnit, Channel: ChanAck, Received: clk.Now(),
+			Payload: []byte(`{"v":1,"id":"c404","ok":true,"t":1764900000}`)})
+	}
+	evs := func(s int, at time.Time) []byte {
+		return []byte(fmt.Sprintf(`{"v":1,"did":%q,"fw":"0.2.0","bt":%d,"recs":[],"evs":[{"s":%d,"t":%d,"k":"IGN_OFF"}]}`,
+			busUnit.UID, at.Unix(), s, at.Unix()))
+	}
+	want := func(n int, why string) {
+		t.Helper()
+		if len(st.onlines) != n {
+			t.Fatalf("%s: MarkOnline calls = %+v, want %d", why, st.onlines, n)
+		}
+	}
+
+	// After a start nothing is known: the first message (an ack) marks it online, the next doesn't write again.
+	if err := ack(); err != nil {
+		t.Fatal(err)
+	}
+	want(1, "first message")
+	if st.onlines[0].unit != busUnit.ID || !st.onlines[0].at.Equal(t0) {
+		t.Fatalf("online call = %+v", st.onlines[0])
+	}
+	if err := p.Handle(ctx, tele(busUnit, evs(1, clk.Now()), clk.Now())); err != nil {
+		t.Fatal(err)
+	}
+	want(1, "already online")
+	if len(st.events) != 1 || len(st.rejects) != 0 {
+		t.Fatalf("events %d, rejects %d: the event-only batch must be stored", len(st.events), len(st.rejects))
+	}
+	if len(st.notices) != 0 {
+		t.Fatalf("notices %v: the bus has no position, nothing for the live map", st.notices)
+	}
+
+	// Disconnect; a batch received before it but handled after it doesn't turn it back on; one after it does.
+	clk.Advance(time.Minute)
+	off := clk.Now()
+	if err := p.Offline(ctx, busUnit, off); err != nil {
+		t.Fatal(err)
+	}
+	if err := p.Handle(ctx, tele(busUnit, evs(2, off), off.Add(-time.Second))); err != nil {
+		t.Fatal(err)
+	}
+	want(1, "message from before the disconnect")
+	clk.Advance(time.Minute)
+	if err := p.Handle(ctx, tele(busUnit, evs(3, clk.Now()), clk.Now())); err != nil {
+		t.Fatal(err)
+	}
+	want(2, "telemetry with events only after the disconnect")
+
+	// The sweep found it not connected: a replayed batch says nothing; the next live message turns it on.
+	st.sweepUnits = []int64{busUnit.ID}
+	clk.Advance(time.Minute)
+	if err := p.SweepOffline(ctx, nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := p.batch(ctx, tele(busUnit, evs(4, clk.Now()), clk.Now().Add(time.Second)), true); err != nil {
+		t.Fatal(err)
+	}
+	want(2, "replayed batch")
+	clk.Advance(time.Minute)
+	st.failOnline = true
+	if err := ack(); err != nil {
+		t.Fatalf("a failed online write failed the message: %v", err)
+	}
+	st.failOnline = false
+	if err := ack(); err != nil {
+		t.Fatal(err)
+	}
+	want(3, "after the sweep (the failed write retried)")
+}
+
+// A bus that has a position (Rev B, later the vendor feed) follows too: any message after a disconnect sends the
+// online notice with the last position.
+func TestAnyMessageTurnsTheBusBackOn(t *testing.T) {
+	p, st, clk := newPipe(t)
+	ctx := context.Background()
+	if err := p.Handle(ctx, tele(busUnit, telemetryJSON(busUnit.UID, []rec{{s: 1, at: t0, la: 23.1}}, ""), t0)); err != nil {
+		t.Fatal(err)
+	}
+	clk.Advance(time.Minute)
+	if err := p.Offline(ctx, busUnit, clk.Now()); err != nil {
+		t.Fatal(err)
+	}
+	clk.Advance(time.Minute)
+	if err := p.Handle(ctx, Message{Unit: busUnit, Channel: ChanAck, Received: clk.Now(),
+		Payload: []byte(`{"v":1,"id":"c404","ok":true,"t":1764900000}`)}); err != nil {
+		t.Fatal(err)
+	}
+	if n := st.notices[len(st.notices)-1]; !n.Online || n.Lat != 23.1 {
+		t.Fatalf("notice after the ack = %+v", n)
+	}
+	if got, _ := p.live.get(vehicleKey{101, 7}); !got.Online {
+		t.Fatal("live map still offline")
 	}
 }

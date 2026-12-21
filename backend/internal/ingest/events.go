@@ -68,12 +68,12 @@ func tapLockKey(studentID int64) int32 { return locks.StudentBoardings(studentID
 func (p *Pipeline) photo(ctx context.Context, m Message) error {
 	if !p.photos.Allow(m.Unit.UID) { // a runaway unit must not fill the disk: no PUBACK, the journal keeps them
 		p.stats.photosCapped.Add(1)
-		p.heard(m.Unit, m.Received)
+		p.heard(ctx, m.Unit, m.Received)
 		return errRejectCapped
 	}
 	if len(m.Payload) == 0 || len(m.Payload) > maxPhotoBytes || !bytes.HasPrefix(m.Payload, []byte{0xFF, 0xD8, 0xFF}) {
 		p.stats.badPhoto.Add(1)
-		p.heard(m.Unit, m.Received)
+		p.heard(ctx, m.Unit, m.Received)
 		return nil
 	}
 	st := p.unit(m.Unit.ID)
@@ -86,7 +86,7 @@ func (p *Pipeline) photo(ctx context.Context, m Message) error {
 	if res.Moved {
 		p.stats.unitMoved.Add(1)
 	}
-	p.heardLocked(st, m.Unit, m.Received)
+	p.heardLocked(ctx, st, m.Unit, m.Received)
 	return nil
 }
 

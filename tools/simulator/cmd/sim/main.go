@@ -177,7 +177,15 @@ func live(ctx context.Context, o opts, sc *scenario.Scenario, plan *motion.Plan,
 	var wg sync.WaitGroup
 	for i := range schools {
 		wg.Go(func() {
-			results[i], errs[i] = drive(ctx, o, tlsCfg, sc, plan, schools[i], runStart, stdout)
+			var watch presenceWatch
+			if sc.Expect.Presence {
+				watch = func(ctx context.Context, online bool) error {
+					wctx, cancel := context.WithTimeout(ctx, 20*time.Second)
+					defer cancel()
+					return check.Presence(wctx, pool, schools[i], online)
+				}
+			}
+			results[i], errs[i] = drive(ctx, o, tlsCfg, sc, plan, schools[i], runStart, watch, stdout)
 		})
 	}
 	wg.Wait()
@@ -318,8 +326,11 @@ func (u *unitConn) waitConfig(ctx context.Context, wait time.Duration, cards int
 	}
 }
 
+// presenceWatch waits until the platform shows the unit online (or offline); nil = not checked (expect.presence).
+type presenceWatch func(ctx context.Context, online bool) error
+
 func drive(ctx context.Context, o opts, tlsCfg *tls.Config, sc *scenario.Scenario, plan *motion.Plan, s seed.School,
-	runStart time.Time, stdout io.Writer,
+	runStart time.Time, watch presenceWatch, stdout io.Writer,
 ) (device.Result, error) {
 	u := &unitConn{o: o, tlsCfg: tlsCfg, s: s, tk: "_pool"}
 	if err := u.connect(ctx); err != nil {
@@ -372,10 +383,20 @@ func drive(ctx context.Context, o opts, tlsCfg *tls.Config, sc *scenario.Scenari
 		case device.OpDrop:
 			say(stdout, "school %s: signal lost at %.0f s\n", s.Label, op.AtS)
 			u.c.Drop()
+			if watch != nil { // the Last Will reaches ingest: the bus shows offline with no fix ever sent
+				if err = watch(ctx, false); err == nil {
+					say(stdout, "school %s: unit shown offline\n", s.Label)
+				}
+			}
 		case device.OpReconnect:
 			if err = u.connect(ctx); err == nil {
 				say(stdout, "school %s: reconnected at %.0f s, replaying the journal\n", s.Label, op.AtS)
 				err = publish(op.Channel, op.Payload, op.Retain)
+			}
+			if err == nil && watch != nil {
+				if err = watch(ctx, true); err == nil {
+					say(stdout, "school %s: unit shown online again\n", s.Label)
+				}
 			}
 		}
 		if err != nil {
@@ -448,7 +469,7 @@ func attach(ctx context.Context, o opts, stdout io.Writer) error {
 	}()
 	say(stdout, "school %s (id %d): route %s, %d riders, unit %s, bus %d, trip %d\n", s.Code, s.TenantID, o.route,
 		len(sc.Students), s.Unit.UID, s.Vehicle, s.Trip)
-	res, err := drive(ctx, o, tlsCfg, sc, plan, s, runStart, stdout)
+	res, err := drive(ctx, o, tlsCfg, sc, plan, s, runStart, nil, stdout)
 	if err != nil {
 		return err
 	}

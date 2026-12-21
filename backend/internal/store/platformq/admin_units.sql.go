@@ -177,7 +177,7 @@ func (q *Queries) AdminInstalledOnVehicle(ctx context.Context, tenantID *int64, 
 const adminListUnits = `-- name: AdminListUnits :many
 
 SELECT u.id, u.uid, u.hw_rev, u.imei, u.iccid, u.fw_version, u.fw_channel, u.status, u.last_seen_at, u.tenant_id,
-       t.display_name AS school, u.vehicle_id, v.label AS bus, v.reg_no
+       t.display_name AS school, u.vehicle_id, v.label AS bus, v.reg_no, u.last_status
 FROM bus_units u
 LEFT JOIN tenants t  ON t.id = u.tenant_id
 LEFT JOIN vehicles v ON v.tenant_id = u.tenant_id AND v.id = u.vehicle_id
@@ -213,6 +213,7 @@ type AdminListUnitsRow struct {
 	VehicleID  *int64
 	Bus        *string
 	RegNo      *string
+	LastStatus []byte
 }
 
 // /admin → Units (M6.3; docs/04 "Admin", docs/05 §13, docs/12 §9). Platform pool (BYPASSRLS): every statement that
@@ -220,6 +221,7 @@ type AdminListUnitsRow struct {
 // allowed moves are the WHERE clauses (0 rows → 404 or 409 in Go). Ingest notices a unit's new school, bus or status
 // on its next config pass and drops or refuses its connection (downlink.dropMoved, hook UnitForAuth).
 // Units list: newest id first, paged by id (before; limit+1); filters exact; q matches the uid, IMEI or ICCID start.
+// last_status for the online/health column (M8R.12).
 func (q *Queries) AdminListUnits(ctx context.Context, arg AdminListUnitsParams) ([]AdminListUnitsRow, error) {
 	rows, err := q.db.Query(ctx, adminListUnits,
 		arg.Before,
@@ -250,6 +252,7 @@ func (q *Queries) AdminListUnits(ctx context.Context, arg AdminListUnitsParams) 
 			&i.VehicleID,
 			&i.Bus,
 			&i.RegNo,
+			&i.LastStatus,
 		); err != nil {
 			return nil, err
 		}

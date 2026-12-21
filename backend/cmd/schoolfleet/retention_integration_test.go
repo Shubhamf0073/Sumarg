@@ -142,14 +142,24 @@ func TestRetentionTwoSchools(t *testing.T) {
 		}
 	}
 
-	// Offline sweep: both buses shown online; only B's unit is connected.
+	// Offline sweep: both buses and units shown online; only B's unit is connected.
 	for _, s := range []struct{ tenant, bus, unit int64 }{{a.id, busA, unitA}, {b.id, busB, unitB}} {
 		e.exec(t, `INSERT INTO vehicle_live (tenant_id, vehicle_id, unit_id, at, lat, lon, online)
 			VALUES ($1, $2, $3, now(), 23.0, 72.5, true)`, s.tenant, s.bus, s.unit)
+		e.exec(t, `UPDATE bus_units SET last_status = '{"v":1,"online":true,"rdr":{"ok":true}}' WHERE id = $1`, s.unit)
 	}
-	off, err := ingest.DBPipeline{DB: ingest.InPlatform(e.plat)}.SweepOffline(ctx, []int64{unitB})
+	off, units, err := ingest.DBPipeline{DB: ingest.InPlatform(e.plat)}.SweepOffline(ctx, []int64{unitB})
 	if err != nil {
 		t.Fatal(err)
+	}
+	// M8R.12: the units too (a Rev R bus has no vehicle_live row); the health fields stay.
+	if !slices.Contains(units, unitA) || slices.Contains(units, unitB) {
+		t.Fatalf("swept units %v: want A's (%d) and not B's (%d)", units, unitA, unitB)
+	}
+	if e.count(t, `SELECT count(*) FROM bus_units WHERE id = $1 AND last_status->>'online' = 'false'
+			AND last_status->'rdr'->>'ok' = 'true'`, unitA) != 1 ||
+		e.count(t, `SELECT count(*) FROM bus_units WHERE id = $1 AND last_status->>'online' = 'true'`, unitB) != 1 {
+		t.Fatal("bus_units online flags after the sweep")
 	}
 	var sawA, sawB bool
 	for _, n := range off {
@@ -165,7 +175,7 @@ func TestRetentionTwoSchools(t *testing.T) {
 	}
 	// B's unit moved off its bus: even connected, the bus is no longer shown online through it.
 	e.exec(t, `UPDATE bus_units SET status = 'allocated', vehicle_id = NULL, installed_at = NULL WHERE id = $1`, unitB)
-	if _, err := (ingest.DBPipeline{DB: ingest.InPlatform(e.plat)}).SweepOffline(ctx, []int64{unitB}); err != nil {
+	if _, _, err := (ingest.DBPipeline{DB: ingest.InPlatform(e.plat)}).SweepOffline(ctx, []int64{unitB}); err != nil {
 		t.Fatal(err)
 	}
 	if e.count(t, `SELECT count(*) FROM vehicle_live WHERE tenant_id = $1 AND online`, b.id) != 0 {

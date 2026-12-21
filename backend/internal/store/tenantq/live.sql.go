@@ -11,7 +11,9 @@ import (
 )
 
 const crewLiveTrip = `-- name: CrewLiveTrip :one
-SELECT t.id, t.status, t.started_at, t.vehicle_id, v.label AS vehicle_label, v.reg_no
+SELECT t.id, t.status, t.started_at, t.vehicle_id, v.label AS vehicle_label, v.reg_no,
+       EXISTS (SELECT 1 FROM bus_units u WHERE u.tenant_id = v.tenant_id AND u.vehicle_id = v.id
+                 AND u.status = 'installed' AND u.last_status->>'online' = 'true')::boolean AS online
 FROM trips t
 JOIN vehicles v ON v.tenant_id = t.tenant_id AND v.id = t.vehicle_id
 WHERE t.id = $1::bigint
@@ -27,9 +29,11 @@ type CrewLiveTripRow struct {
 	VehicleID    int64
 	VehicleLabel string
 	RegNo        string
+	Online       bool
 }
 
-// Driver app → Trip live (polled every 10 s): the trip only if the caller is its driver or attendant — no row → 404.
+// Driver app → Trip live (polled every 10 s): the trip only if the caller is its driver or attendant — no row → 404;
+// online as LiveBoard's.
 func (q *Queries) CrewLiveTrip(ctx context.Context, iD int64, userID int64) (CrewLiveTripRow, error) {
 	row := q.db.QueryRow(ctx, crewLiveTrip, iD, userID)
 	var i CrewLiveTripRow
@@ -40,13 +44,16 @@ func (q *Queries) CrewLiveTrip(ctx context.Context, iD int64, userID int64) (Cre
 		&i.VehicleID,
 		&i.VehicleLabel,
 		&i.RegNo,
+		&i.Online,
 	)
 	return i, err
 }
 
 const liveBoard = `-- name: LiveBoard :many
 SELECT v.id, v.label, v.reg_no, v.campus_id, v.status,
-       t.id AS trip_id, t.started_at, r.id AS route_id, r.code AS route_code, r.name AS route_name, r.direction
+       t.id AS trip_id, t.started_at, r.id AS route_id, r.code AS route_code, r.name AS route_name, r.direction,
+       EXISTS (SELECT 1 FROM bus_units u WHERE u.tenant_id = v.tenant_id AND u.vehicle_id = v.id
+                 AND u.status = 'installed' AND u.last_status->>'online' = 'true')::boolean AS online
 FROM vehicles v
 LEFT JOIN trips t ON t.tenant_id = v.tenant_id AND t.id = (
     SELECT tr.id FROM trips tr
@@ -73,10 +80,12 @@ type LiveBoardRow struct {
 	RouteCode *string
 	RouteName *string
 	Direction *string
+	Online    bool
 }
 
 // Portal → Live board (polled every 10 s): every bus in the user's scope that isn't retired, with its running trip
-// and route. At most 500 buses (a school has far fewer).
+// and route, and online = its installed unit is connected (M8R.12: from any unit message, fixes or not). At most 500
+// buses (a school has far fewer).
 func (q *Queries) LiveBoard(ctx context.Context, scope *int64) ([]LiveBoardRow, error) {
 	rows, err := q.db.Query(ctx, liveBoard, scope)
 	if err != nil {
@@ -98,6 +107,7 @@ func (q *Queries) LiveBoard(ctx context.Context, scope *int64) ([]LiveBoardRow, 
 			&i.RouteCode,
 			&i.RouteName,
 			&i.Direction,
+			&i.Online,
 		); err != nil {
 			return nil, err
 		}
@@ -163,7 +173,9 @@ func (q *Queries) LiveRows(ctx context.Context) ([]LiveRowsRow, error) {
 }
 
 const parentLiveRoute = `-- name: ParentLiveRoute :one
-SELECT r.id, t.id AS trip_id, t.started_at, t.vehicle_id, v.label AS vehicle_label, v.reg_no
+SELECT r.id, t.id AS trip_id, t.started_at, t.vehicle_id, v.label AS vehicle_label, v.reg_no,
+       EXISTS (SELECT 1 FROM bus_units u WHERE u.tenant_id = v.tenant_id AND u.vehicle_id = v.id
+                 AND u.status = 'installed' AND u.last_status->>'online' = 'true')::boolean AS online
 FROM routes r
 LEFT JOIN trips t ON t.tenant_id = r.tenant_id AND t.id = (
     SELECT tr.id FROM trips tr
@@ -187,10 +199,12 @@ type ParentLiveRouteRow struct {
 	VehicleID    *int64
 	VehicleLabel *string
 	RegNo        *string
+	Online       bool
 }
 
 // Parent app → Tracking (polled every 10 s): the route only if it carries one of this guardian's active children
-// (current links; invariant 3) — no row → 404 — with the route's running trip and its bus, if any (none → 409).
+// (current links; invariant 3) — no row → 404 — with the route's running trip and its bus, if any (none → 409);
+// online as LiveBoard's.
 func (q *Queries) ParentLiveRoute(ctx context.Context, routeID int64, guardianID int64) (ParentLiveRouteRow, error) {
 	row := q.db.QueryRow(ctx, parentLiveRoute, routeID, guardianID)
 	var i ParentLiveRouteRow
@@ -201,6 +215,7 @@ func (q *Queries) ParentLiveRoute(ctx context.Context, routeID int64, guardianID
 		&i.VehicleID,
 		&i.VehicleLabel,
 		&i.RegNo,
+		&i.Online,
 	)
 	return i, err
 }

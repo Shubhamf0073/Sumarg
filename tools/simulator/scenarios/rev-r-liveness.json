@@ -1,0 +1,111 @@
+{
+  "name": "rev-r-liveness",
+  "description": "Rev R liveness (M8R.12): a tapless unit with no GPS loses the signal for 4 minutes after leaving Ghatlodia (Last Will) and comes back after Sola. It never sends a fix, yet the platform shows it offline while it is away and online again as soon as it reconnects (bus_units.last_status, checked live at the drop and at the reconnect); the door events and scans it journaled while away are replayed in seq order and stored once.",
+  "rev_r": true,
+  "route": {
+    "code": "R-06",
+    "direction": "to_school",
+    "speed_kmh": 25,
+    "dwell_s": 60,
+    "path": [
+      {
+        "at": [
+          23.03,
+          72.5
+        ],
+        "stop": "Ghatlodia"
+      },
+      {
+        "at": [
+          23.033,
+          72.504
+        ]
+      },
+      {
+        "at": [
+          23.036,
+          72.508
+        ],
+        "stop": "Sola"
+      },
+      {
+        "at": [
+          23.0395,
+          72.512
+        ]
+      },
+      {
+        "at": [
+          23.043,
+          72.516
+        ],
+        "stop": "School gate",
+        "radius_m": 80
+      }
+    ]
+  },
+  "report_s": 30,
+  "students": [
+    {
+      "name": "Aarav Shah",
+      "card": "04A1B2C3D4E5F6",
+      "stop": "Ghatlodia",
+      "guardians": 2
+    },
+    {
+      "name": "Diya Patel",
+      "card": "0A1B2C3D",
+      "stop": "Sola"
+    }
+  ],
+  "actions": [
+    {
+      "stop": "Ghatlodia",
+      "offset_s": 10,
+      "door": "Aarav Shah",
+      "dir": "in"
+    },
+    {
+      "stop": "Sola",
+      "offset_s": 10,
+      "door": "Diya Patel",
+      "dir": "in"
+    },
+    {
+      "stop": "School gate",
+      "offset_s": 10,
+      "door": "Aarav Shah",
+      "dir": "out"
+    },
+    {
+      "stop": "School gate",
+      "offset_s": 20,
+      "door": "Diya Patel",
+      "dir": "out"
+    }
+  ],
+  "expect": {
+    "boardings": [],
+    "tap_results": {},
+    "alerts": [],
+    "photos": 0,
+    "live": false,
+    "events": {
+      "DOOR": 4,
+      "SCAN": 4,
+      "STOPPED": 3,
+      "MOVING": 2,
+      "IGN_OFF": 1,
+      "TAP": 0,
+      "TRIP_END": 0
+    },
+    "presence": true
+  },
+  "faults": [
+    {
+      "kind": "offline",
+      "at_s": 100,
+      "dur_s": 240
+    }
+  ]
+}

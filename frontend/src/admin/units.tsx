@@ -4,6 +4,7 @@ import { useAdminMe } from "../api/admin";
 import { useSchools } from "../api/schools";
 import {
   type CommandType,
+  type Unit,
   type UnitDetail,
   type UnitFilter,
   type UnitStatus,
@@ -37,6 +38,35 @@ const COMMANDS: [CommandType, string][] = [
 
 function when(iso: string | null | undefined): string {
   return iso ? `${formatDate(iso)} ${formatTime(iso)}` : "—";
+}
+
+/** Online = the unit is connected (any message counts, M8R.12); only allocated/installed units report. */
+function Online({ unit: u }: { unit: Unit }) {
+  if (u.status !== "allocated" && u.status !== "installed") return <span className="mut">—</span>;
+  return u.health.online ? (
+    <span className="bd bd-green">Online</span>
+  ) : (
+    <span className="bd bd-gray">Offline</span>
+  );
+}
+
+/** The parts the last status says are not ok (docs/13 §4), or "OK" once it has reported reader health. */
+function Problems({ unit: u }: { unit: Unit }) {
+  const p = u.health.problems ?? [];
+  if (p.length > 0) return <span className="bd bd-orange">{p.join(", ")}</span>;
+  return u.health.reader_ok === null ? <span className="mut">—</span> : <span>OK</span>;
+}
+
+function okText(v: boolean | null): string {
+  if (v === null) return "—";
+  return v ? "OK" : "Not OK";
+}
+
+/** Rev R antennas D, C1, C2, C3 from status.rdr.ant ("1101" → "D ✓  C1 ✓  C2 ✗  C3 ✓"). */
+function antennas(ant: string | null): string {
+  if (!ant) return "—";
+  const names = ["D", "C1", "C2", "C3"];
+  return [...ant].map((c, i) => `${names[i] ?? i + 1} ${c === "1" ? "✓" : "✗"}`).join("  ");
 }
 
 /** Who may do what (docs/04 "Admin" units); a UI hint, the API enforces. */
@@ -101,13 +131,15 @@ export function UnitsList() {
               <th>School</th>
               <th>Bus</th>
               <th>Firmware</th>
+              <th>Online</th>
+              <th>Health</th>
               <th>Last seen</th>
             </tr>
           </thead>
           <tbody>
             {list.data && rows.length === 0 && (
               <tr>
-                <td colSpan={6} className="mut">
+                <td colSpan={8} className="mut">
                   No units here.
                 </td>
               </tr>
@@ -127,6 +159,12 @@ export function UnitsList() {
                 <td>{u.bus?.label ?? "—"}</td>
                 <td>
                   {u.fw_version ?? "—"} <span className="mut fs12">{u.fw_channel}</span>
+                </td>
+                <td>
+                  <Online unit={u} />
+                </td>
+                <td>
+                  <Problems unit={u} />
                 </td>
                 <td className="nowrap">{when(u.last_seen_at)}</td>
               </tr>
@@ -249,6 +287,7 @@ export function UnitPage() {
           <div className="row mb12" style={{ gap: 12, alignItems: "center", flexWrap: "wrap" }}>
             <h1 className="fs20 b">{u.uid}</h1>
             <span className={STATUS[u.status][1]}>{STATUS[u.status][0]}</span>
+            <Online unit={u} />
           </div>
           <section className="card mb12">
             <div
@@ -269,6 +308,40 @@ export function UnitPage() {
               <Info label="SIM ICCID">{u.iccid ?? "—"}</Info>
               <Info label="Last seen">{when(u.last_seen_at)}</Info>
               <Info label="Installed">{when(u.installed_at)}</Info>
+            </div>
+          </section>
+          <section className="card mb12">
+            <div className="card-h">
+              <span className="card-t">Health as of the last status</span>
+              <span className="mut fs12">
+                kept while offline · last seen {when(u.last_seen_at)}
+              </span>
+            </div>
+            <div
+              className="card-b"
+              style={{
+                display: "grid",
+                gridTemplateColumns: "repeat(auto-fill, minmax(200px, 1fr))",
+                gap: 12,
+              }}
+            >
+              <Info label="Problems">
+                <Problems unit={u} />
+              </Info>
+              <Info label="Reader">{okText(u.health.reader_ok)}</Info>
+              <Info label="Antennas">{antennas(u.health.antennas)}</Info>
+              <Info label="4G modem">
+                {okText(u.health.modem_ok)}
+                {u.health.modem_resets !== null && (
+                  <span className="mut fs12"> · {u.health.modem_resets} resets since boot</span>
+                )}
+              </Info>
+              <Info label="Signal">
+                {u.health.csq === null ? "—" : `CSQ ${u.health.csq}`} {u.health.rat ?? ""}
+              </Info>
+              {u.health.camera_ok !== null && (
+                <Info label="Camera">{okText(u.health.camera_ok)}</Info>
+              )}
             </div>
           </section>
           <Actions unit={u} />

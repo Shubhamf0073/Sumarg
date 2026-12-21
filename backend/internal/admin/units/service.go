@@ -141,7 +141,8 @@ func listUnits(ctx context.Context, in *listIn) ([]Unit, *int64, error) {
 		for _, r := range rows {
 			items = append(items, Unit{ID: r.ID, UID: r.Uid, HwRev: r.HwRev, IMEI: r.Imei, ICCID: r.Iccid,
 				FwVersion: r.FwVersion, FwChannel: r.FwChannel, Status: r.Status, LastSeenAt: r.LastSeenAt,
-				School: ref(r.TenantID, r.School), Bus: ref(r.VehicleID, busLabel(r.Bus, r.RegNo))})
+				School: ref(r.TenantID, r.School), Bus: ref(r.VehicleID, busLabel(r.Bus, r.RegNo)),
+				Health: health(r.LastStatus)})
 		}
 		return nil
 	})
@@ -174,7 +175,8 @@ func getUnit(ctx context.Context, id int64) (*UnitDetail, error) {
 		}
 		d = UnitDetail{Unit: Unit{ID: r.ID, UID: r.Uid, HwRev: r.HwRev, IMEI: r.Imei, ICCID: r.Iccid,
 			FwVersion: r.FwVersion, FwChannel: r.FwChannel, Status: r.Status, LastSeenAt: r.LastSeenAt,
-			School: ref(r.TenantID, r.School), Bus: ref(r.VehicleID, busLabel(r.Bus, r.RegNo))},
+			School: ref(r.TenantID, r.School), Bus: ref(r.VehicleID, busLabel(r.Bus, r.RegNo)),
+			Health: health(r.LastStatus)},
 			AllocatedAt: r.AllocatedAt, InstalledAt: r.InstalledAt, CreatedAt: r.CreatedAt}
 		if d.LastStatus, err = rawJSON(r.LastStatus); err != nil {
 			return err
@@ -506,4 +508,59 @@ func sendCommand(ctx context.Context, p *adminauth.Principal, ip *netip.Addr, id
 			map[string]any{"type": in.Type, "command_id": cmdID})
 	})
 	return cmdID, err
+}
+
+// antennaNames are the Rev R antennas in status.rdr.ant's order (docs/13 §4).
+var antennaNames = [...]string{"D", "C1", "C2", "C3"}
+
+// health reads the unit's last status document (bus_units.last_status). Unreadable or absent → offline, nothing
+// known: ingest validated it against the schema, so that is a unit that never sent one.
+func health(raw []byte) Health {
+	h := Health{Problems: []string{}}
+	var st struct {
+		Online bool    `json:"online"`
+		CSQ    *int    `json:"csq"`
+		RAT    *string `json:"rat"`
+		Rdr    *struct {
+			OK  *bool   `json:"ok"`
+			Ant *string `json:"ant"`
+		} `json:"rdr"`
+		Mdm *struct {
+			OK  *bool `json:"ok"`
+			Rst *int  `json:"rst"`
+		} `json:"mdm"`
+		Cam *struct {
+			OK *bool `json:"ok"`
+		} `json:"cam"`
+	}
+	if len(raw) == 0 || json.Unmarshal(raw, &st) != nil {
+		return h
+	}
+	h.Online, h.CSQ, h.RAT = st.Online, st.CSQ, st.RAT
+	if st.Rdr != nil {
+		h.ReaderOK, h.Antennas = st.Rdr.OK, st.Rdr.Ant
+		if h.ReaderOK != nil && !*h.ReaderOK {
+			h.Problems = append(h.Problems, "reader")
+		}
+		if h.Antennas != nil {
+			for i, c := range *h.Antennas {
+				if c == '0' && i < len(antennaNames) {
+					h.Problems = append(h.Problems, "antenna "+antennaNames[i])
+				}
+			}
+		}
+	}
+	if st.Mdm != nil {
+		h.ModemOK, h.ModemResets = st.Mdm.OK, st.Mdm.Rst
+		if h.ModemOK != nil && !*h.ModemOK {
+			h.Problems = append(h.Problems, "modem")
+		}
+	}
+	if st.Cam != nil {
+		h.CameraOK = st.Cam.OK
+		if h.CameraOK != nil && !*h.CameraOK {
+			h.Problems = append(h.Problems, "camera")
+		}
+	}
+	return h
 }

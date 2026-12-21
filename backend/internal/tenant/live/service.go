@@ -92,15 +92,14 @@ func warm(ctx context.Context, q *tenantq.Queries, m *live.Map, tenant int64) er
 }
 
 // position is the bus's latest fix, if any at or after since (a trip's start: nothing from before it is shown).
-func position(m *live.Map, tenant, vehicle int64, since *time.Time) (online bool, pos *Position) {
+// Online is not taken from here: a bus's online state is its installed unit's (the queries' online, M8R.12), and a
+// Rev R unit sends no fixes.
+func position(m *live.Map, tenant, vehicle int64, since *time.Time) *Position {
 	n, ok := m.Get(tenant, vehicle)
-	if !ok {
-		return false, nil
+	if !ok || (since != nil && n.At < since.Unix()) {
+		return nil
 	}
-	if since != nil && n.At < since.Unix() {
-		return n.Online, nil
-	}
-	return n.Online, &Position{At: time.Unix(n.At, 0).UTC(), Lat: n.Lat, Lon: n.Lon, SpeedKmh: n.SpeedKmh,
+	return &Position{At: time.Unix(n.At, 0).UTC(), Lat: n.Lat, Lon: n.Lon, SpeedKmh: n.SpeedKmh,
 		Heading: n.Heading}
 }
 
@@ -121,7 +120,7 @@ func GetBoard(ctx context.Context) (*Board, error) {
 			b.Trip = &BoardTrip{ID: *r.TripID, StartedAt: r.StartedAt, Route: BoardRoute{ID: *r.RouteID,
 				Code: deref(r.RouteCode), Name: deref(r.RouteName), Direction: deref(r.Direction)}}
 		}
-		b.Online, b.Position = position(m, p.TenantID, r.ID, nil)
+		b.Online, b.Position = r.Online, position(m, p.TenantID, r.ID, nil)
 		out.Items = append(out.Items, b)
 	}
 	return out, nil
@@ -155,7 +154,7 @@ func ForParent(ctx context.Context, routeID int64) (*ParentLive, error) {
 	}
 	out := &ParentLive{TripLive: TripLive{TripID: *r.TripID,
 		Bus: Bus{ID: *r.VehicleID, Label: deref(r.VehicleLabel), RegNo: deref(r.RegNo)}}}
-	out.Online, out.Position = position(m, p.TenantID, *r.VehicleID, r.StartedAt)
+	out.Online, out.Position = r.Online, position(m, p.TenantID, *r.VehicleID, r.StartedAt)
 	out.NextStop, out.EtaMyStop, err = progress(ctx, q, *r.TripID, r.StartedAt, &p.GuardianID)
 	if err != nil {
 		return nil, err
@@ -180,7 +179,7 @@ func ForCrew(ctx context.Context, tripID int64) (*TripLive, error) {
 		return nil, errNoTrip
 	}
 	out := &TripLive{TripID: r.ID, Bus: Bus{ID: r.VehicleID, Label: r.VehicleLabel, RegNo: r.RegNo}}
-	out.Online, out.Position = position(m, p.TenantID, r.VehicleID, r.StartedAt)
+	out.Online, out.Position = r.Online, position(m, p.TenantID, r.VehicleID, r.StartedAt)
 	out.NextStop, _, err = progress(ctx, q, r.ID, r.StartedAt, nil)
 	if err != nil {
 		return nil, err

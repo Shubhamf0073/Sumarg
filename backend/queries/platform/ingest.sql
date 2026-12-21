@@ -60,6 +60,24 @@ UPDATE bus_units
 SET last_status = COALESCE(last_status, '{"v":1}'::jsonb) || '{"online":false}'::jsonb
 WHERE id = @unit_id::bigint AND tenant_id = @tenant_id::bigint AND status IN ('allocated', 'installed');
 
+-- name: MarkUnitOnline :execrows
+-- Ingest → the first message of a unit not known to be online here (after a disconnect, a sweep or a restart): any
+-- message counts — status, telemetry with or without fixes, ack (M8R.12; a Rev R unit sends no fixes). Keeps the
+-- last health fields, flips online.
+UPDATE bus_units
+SET last_status = COALESCE(last_status, '{"v":1}'::jsonb) || '{"online":true}'::jsonb,
+    last_seen_at = GREATEST(last_seen_at, @at::timestamptz)
+WHERE id = @unit_id::bigint AND tenant_id = @tenant_id::bigint AND status IN ('allocated', 'installed');
+
+-- name: SweepOfflineUnits :many
+-- Ingest → every minute, with SweepOfflineVehicles: units shown online that have no open connection here go
+-- offline (M8R.12: a bus's online state is its installed unit's). Cross-tenant by design; the rows name their school.
+UPDATE bus_units
+SET last_status = last_status || '{"online":false}'::jsonb
+WHERE status IN ('allocated', 'installed') AND last_status->>'online' = 'true'
+  AND id <> ALL(coalesce(@connected::bigint[], '{}'::bigint[]))
+RETURNING id;
+
 -- name: TouchUnitsSeen :execrows
 -- Ingest → every 30 s: last_seen_at for the units heard from since the last round (never moves backwards).
 UPDATE bus_units u

@@ -118,6 +118,8 @@ type PipelineStore interface {
 	// SaveStatus stores the unit's status document; false = the unit is no longer allocated/installed there.
 	SaveStatus(ctx context.Context, u Unit, at time.Time, status []byte, fw *string, notice *live.Notice) (bool, error)
 	MarkOffline(ctx context.Context, u Unit, notice *live.Notice) (bool, error)
+	// MarkOnline flips the unit's last_status online (any message counts, M8R.12) and moves last_seen_at to at.
+	MarkOnline(ctx context.Context, u Unit, at time.Time, notice *live.Notice) (bool, error)
 	// SaveReject keeps a refused message raw: it may hold TAP or SOS events (invariant 5).
 	SaveReject(ctx context.Context, r Reject) error
 	// StoreEvents stores the batch's events once each (a resent one is a no-op) under the unit's school and bus as
@@ -133,9 +135,10 @@ type PipelineStore interface {
 	AckCommand(ctx context.Context, u Unit, id int64, ok bool, result []byte, at time.Time) (bool, error)
 	Flush(ctx context.Context, rows []live.Notice, seen []UnitSeen) error
 	EnsurePartitions(ctx context.Context) error
-	// SweepOffline sets vehicle_live.online false for every bus shown online whose installed unit is not in
-	// connected, sends NOTIFY sf_live for each, and returns them.
-	SweepOffline(ctx context.Context, connected []int64) ([]live.Notice, error)
+	// SweepOffline marks offline every allocated/installed unit shown online that is not in connected (returned as
+	// units), sets vehicle_live.online false for every bus shown online whose installed unit is not in connected,
+	// sends NOTIFY sf_live for each bus, and returns them.
+	SweepOffline(ctx context.Context, connected []int64) (buses []live.Notice, units []int64, err error)
 }
 
 // Pipeline is the broker's Sink (M3.2): it validates what units publish against protocol v1, stores positions in
@@ -170,7 +173,19 @@ type Pipeline struct {
 type unitState struct {
 	mu    sync.Mutex
 	heard time.Time
+	// online: what bus_units.last_status says as far as this process knows (unknown after a start). A message
+	// received after offAt from a unit not known online marks it online (M8R.12).
+	online presence
+	offAt  time.Time
 }
+
+type presence int8
+
+const (
+	presenceUnknown presence = iota
+	presenceOnline
+	presenceOffline
+)
 
 type vehicleKey struct{ tenant, vehicle int64 }
 
@@ -230,7 +245,7 @@ func (p *Pipeline) Handle(ctx context.Context, m Message) error {
 	case ChanAck:
 		return p.ack(ctx, m)
 	default:
-		p.heard(m.Unit, m.Received)
+		p.heard(ctx, m.Unit, m.Received)
 		return nil
 	}
 }
@@ -254,7 +269,7 @@ func (p *Pipeline) ack(ctx context.Context, m Message) error {
 	if err := json.Unmarshal(m.Payload, &a); err != nil {
 		return p.refuse(ctx, m, rejectInvalid, &p.stats.invalid, "")
 	}
-	p.heard(m.Unit, m.Received)
+	p.heard(ctx, m.Unit, m.Received)
 	id, err := commandID(a.ID)
 	if err != nil {
 		p.stats.ackUnknown.Add(1)
@@ -375,7 +390,11 @@ func (p *Pipeline) storeBatch(ctx context.Context, m Message, fixes []Fix, evs [
 		}
 		keepRaw = res.KeepRaw
 	}
-	p.heardLocked(st, m.Unit, m.Received)
+	if replay { // received long ago: says nothing about the unit now
+		p.noteHeardLocked(st, m.Unit, m.Received)
+	} else {
+		p.heardLocked(ctx, st, m.Unit, m.Received)
+	}
 	return keepRaw, nil
 }
 
@@ -661,7 +680,10 @@ func (p *Pipeline) status(ctx context.Context, m Message) error {
 	if notice != nil {
 		p.live.set(*notice)
 	}
-	p.heardLocked(st, m.Unit, m.Received)
+	if m.Received.After(st.offAt) { // a status from before the disconnect, handled late: the next message decides
+		st.online = presenceOnline // the document says online:true
+	}
+	p.noteHeardLocked(st, m.Unit, m.Received)
 	return nil
 }
 
@@ -682,6 +704,7 @@ func (p *Pipeline) Offline(ctx context.Context, u Unit, at time.Time) error {
 	if err != nil {
 		return err
 	}
+	st.online, st.offAt = presenceOffline, at
 	if !ok {
 		p.stats.unitMoved.Add(1)
 		return nil
@@ -698,9 +721,21 @@ func (p *Pipeline) Offline(ctx context.Context, u Unit, at time.Time) error {
 // OnDisconnect is never reported. A unit that connects during the sweep may be turned off too; its next fix or
 // status turns it back on.
 func (p *Pipeline) SweepOffline(ctx context.Context, connected []int64) error {
-	off, err := p.store.SweepOffline(ctx, connected)
+	off, units, err := p.store.SweepOffline(ctx, connected)
 	if err != nil {
 		return err
+	}
+	now := p.clock.Now()
+	for _, id := range units { // the next message received from now on turns the unit back on
+		st := p.unit(id)
+		st.mu.Lock()
+		if !st.heard.After(now) {
+			st.online, st.offAt = presenceOffline, now
+		}
+		st.mu.Unlock()
+	}
+	if len(units) > 0 {
+		p.log.Info("ingest: units marked offline (not connected)", slog.Int("units", len(units)))
 	}
 	for _, n := range off {
 		p.live.wentOffline(n)
@@ -722,15 +757,37 @@ func (p *Pipeline) unit(id int64) *unitState {
 	return st
 }
 
-func (p *Pipeline) heard(u Unit, at time.Time) {
+func (p *Pipeline) heard(ctx context.Context, u Unit, at time.Time) {
 	st := p.unit(u.ID)
 	st.mu.Lock()
-	p.heardLocked(st, u, at)
+	p.heardLocked(ctx, st, u, at)
 	st.mu.Unlock()
 }
 
-// heardLocked notes a message from u (st.mu held) for presence and the next last_seen_at flush.
-func (p *Pipeline) heardLocked(st *unitState, u Unit, at time.Time) {
+// heardLocked notes a live message from u received at `at` (st.mu held): presence, the next last_seen_at flush, and
+// online at once if the unit isn't known to be (any message counts, M8R.12).
+func (p *Pipeline) heardLocked(ctx context.Context, st *unitState, u Unit, at time.Time) {
+	p.noteHeardLocked(st, u, at)
+	if st.online == presenceOnline || !at.After(st.offAt) { // a message from before the disconnect doesn't count
+		return
+	}
+	var notice *live.Notice
+	if u.VehicleID != nil {
+		notice = p.live.online(vehicleKey{u.TenantID, *u.VehicleID}, u.ID, true)
+	}
+	ok, err := p.store.MarkOnline(ctx, u, at, notice)
+	if err != nil { // not fatal for the message: the next one tries again
+		p.log.WarnContext(ctx, "ingest: mark unit online", slog.String("unit", u.UID), slog.Any("error", err))
+		return
+	}
+	if ok && notice != nil { // !ok: moved since it connected (the message's own path counts it)
+		p.live.set(*notice)
+	}
+	st.online = presenceOnline
+}
+
+// noteHeardLocked notes a message from u (st.mu held) for presence and the next last_seen_at flush.
+func (p *Pipeline) noteHeardLocked(st *unitState, u Unit, at time.Time) {
 	if at.After(st.heard) {
 		st.heard = at
 	}
@@ -744,7 +801,7 @@ func (p *Pipeline) heardLocked(st *unitState, u Unit, at time.Time) {
 // refuse keeps m in unit_rejects and acknowledges it; over the per-unit cap or on a database error it is not
 // acknowledged, so it stays in the unit's journal.
 func (p *Pipeline) refuse(ctx context.Context, m Message, reason string, c *atomic.Int64, where string) error {
-	p.heard(m.Unit, m.Received) // the unit is talking, even if it talks nonsense
+	p.heard(ctx, m.Unit, m.Received) // the unit is talking, even if it talks nonsense
 	if !p.rejects.Allow(m.Unit.UID) {
 		p.stats.capped.Add(1)
 		return errRejectCapped

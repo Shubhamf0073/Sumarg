@@ -224,6 +224,22 @@ func (s DBPipeline) MarkOffline(ctx context.Context, u Unit, notice *live.Notice
 	return ok, nil
 }
 
+func (s DBPipeline) MarkOnline(ctx context.Context, u Unit, at time.Time, notice *live.Notice) (bool, error) {
+	var ok bool
+	err := s.DB(ctx, func(tx pgx.Tx) error {
+		n, err := platformq.New(tx).MarkUnitOnline(ctx, at, u.ID, u.TenantID)
+		if err != nil || n == 0 {
+			return err
+		}
+		ok = true
+		return notify(ctx, tx, notice)
+	})
+	if err != nil {
+		return false, fmt.Errorf("mark unit online: %w", err)
+	}
+	return ok, nil
+}
+
 func (s DBPipeline) SaveReject(ctx context.Context, r Reject) error {
 	var loc *string
 	if r.Location != "" {
@@ -292,11 +308,17 @@ func (s DBPipeline) EnsurePartitions(ctx context.Context) error {
 	return s.DB(ctx, func(tx pgx.Tx) error { return platformq.New(tx).EnsurePositionPartitions(ctx) })
 }
 
-func (s DBPipeline) SweepOffline(ctx context.Context, connected []int64) ([]live.Notice, error) {
+func (s DBPipeline) SweepOffline(ctx context.Context, connected []int64) ([]live.Notice, []int64, error) {
 	var out []live.Notice
+	var units []int64
 	err := s.DB(ctx, func(tx pgx.Tx) error {
 		out = out[:0]
-		rows, err := platformq.New(tx).SweepOfflineVehicles(ctx, connected)
+		q := platformq.New(tx)
+		var err error
+		if units, err = q.SweepOfflineUnits(ctx, connected); err != nil {
+			return err
+		}
+		rows, err := q.SweepOfflineVehicles(ctx, connected)
 		if err != nil {
 			return err
 		}
@@ -322,7 +344,7 @@ func (s DBPipeline) SweepOffline(ctx context.Context, connected []int64) ([]live
 		return nil
 	})
 	if err != nil {
-		return nil, fmt.Errorf("sweep offline: %w", err)
+		return nil, nil, fmt.Errorf("sweep offline: %w", err)
 	}
-	return out, nil
+	return out, units, nil
 }

@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"os"
 	"regexp"
+	"slices"
 	"strings"
 )
 
@@ -122,6 +123,9 @@ type Expect struct {
 	SOS *SOSExpect `json:"sos,omitempty"`
 	// Events counts the unit's unit_events rows per kind (e.g. DOOR, SCAN), for the kinds given.
 	Events map[string]int `json:"events,omitempty"`
+	// Presence (M8R.12): at each offline fault the run waits until bus_units shows the unit offline, and after the
+	// reconnect until it shows it online again — no fix needed. Needs an offline fault.
+	Presence bool `json:"presence,omitempty"`
 }
 
 // SOSExpect is what each SOS alert must show: its staff pushes queued at once (urgent 'sos' rows, never to
@@ -325,6 +329,9 @@ func (sc *Scenario) validate() error {
 		if f.AtS < 1 || f.DurS < 1 {
 			bad("faults[%d]: at_s and dur_s must be positive", i)
 		}
+	}
+	if sc.Expect.Presence && !slices.ContainsFunc(sc.Faults, func(f Fault) bool { return f.Kind == FaultOffline }) {
+		bad("expect.presence needs an offline fault")
 	}
 	if sc.RevR && (sc.UnitStart != nil || sc.Expect.Live || sc.Expect.Photos != 0) {
 		bad("rev_r: no unit_start (no trip button), no live position, no photos")

@@ -90,13 +90,17 @@ func TestPortalInbox(t *testing.T) {
 	post := func(p portal, path string, body any) resp { return e.do(t, schoolCall(p, http.MethodPost, path, body)) }
 
 	// ── Dashboard ──
+	// Online = the bus's installed unit is connected (M8R.12; no fix needed): A's bus 2 unit is, B's has never
+	// reported.
+	e.exec(t, `UPDATE bus_units SET last_status = '{"v":1,"online":true}' WHERE id = $1`, ia.unit2)
 	d := get(oa, dashboard.Path)
 	for _, c := range []struct {
 		path []string
 		want float64
 	}{
 		{[]string{"alerts", "open"}, 4}, {[]string{"alerts", "critical"}, 2}, {[]string{"alerts", "high"}, 1},
-		{[]string{"trips", "started"}, 2}, {[]string{"buses", "active"}, 2}, {[]string{"incidents_open"}, 2},
+		{[]string{"trips", "started"}, 2}, {[]string{"buses", "active"}, 2}, {[]string{"buses", "online"}, 1},
+		{[]string{"incidents_open"}, 2},
 		{[]string{"requests_open"}, 2}, {[]string{"absences_today"}, 1},
 	} {
 		if got := num(d, c.path...); got != c.want {
@@ -105,8 +109,15 @@ func TestPortalInbox(t *testing.T) {
 	}
 	d = get(tmEast, dashboard.Path)
 	if num(d, "alerts", "open") != 1 || num(d, "incidents_open") != 1 || num(d, "requests_open") != 0 ||
-		num(d, "absences_today") != 0 || num(d, "trips", "started") != 0 || num(d, "buses", "active") != 1 {
+		num(d, "absences_today") != 0 || num(d, "trips", "started") != 0 || num(d, "buses", "active") != 1 ||
+		num(d, "buses", "online") != 1 {
 		t.Errorf("east dashboard: %s", d.raw)
+	}
+	if d = get(tmMain, dashboard.Path); num(d, "buses", "online") != 0 {
+		t.Errorf("main campus dashboard online: %s", d.raw)
+	}
+	if d = get(ob, dashboard.Path); num(d, "buses", "active") != 2 || num(d, "buses", "online") != 0 {
+		t.Errorf("owner B dashboard buses: %s", d.raw)
 	}
 
 	// ── Alerts: lists by scope, newest first ──

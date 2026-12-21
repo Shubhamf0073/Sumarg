@@ -5,8 +5,9 @@
 
 -- name: AdminListUnits :many
 -- Units list: newest id first, paged by id (before; limit+1); filters exact; q matches the uid, IMEI or ICCID start.
+-- last_status for the online/health column (M8R.12).
 SELECT u.id, u.uid, u.hw_rev, u.imei, u.iccid, u.fw_version, u.fw_channel, u.status, u.last_seen_at, u.tenant_id,
-       t.display_name AS school, u.vehicle_id, v.label AS bus, v.reg_no
+       t.display_name AS school, u.vehicle_id, v.label AS bus, v.reg_no, u.last_status
 FROM bus_units u
 LEFT JOIN tenants t  ON t.id = u.tenant_id
 LEFT JOIN vehicles v ON v.tenant_id = u.tenant_id AND v.id = u.vehicle_id

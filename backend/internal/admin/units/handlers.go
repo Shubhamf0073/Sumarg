@@ -100,6 +100,21 @@ type Unit struct {
 	LastSeenAt *time.Time `json:"last_seen_at"`
 	School     *Ref       `json:"school" doc:"label = the school's display name"`
 	Bus        *Ref       `json:"bus" doc:"label = the bus label and registration"`
+	Health     Health     `json:"health" doc:"from the unit's last status message (docs/13 §4, M8R.12)"`
+}
+
+// Health is what the unit's last status says (docs/13 §4). Absent fields are null (never reported, or a unit
+// without the part: Rev R has no camera or GNSS).
+type Health struct {
+	Online      bool     `json:"online" doc:"the unit is connected now (any message counts, fixes or not)"`
+	ReaderOK    *bool    `json:"reader_ok"`
+	Antennas    *string  `json:"antennas" doc:"Rev R: one digit per antenna D, C1, C2, C3; 1 = answered its last check"`
+	ModemOK     *bool    `json:"modem_ok"`
+	ModemResets *int     `json:"modem_resets" doc:"modem resets since the unit booted"`
+	CameraOK    *bool    `json:"camera_ok"`
+	CSQ         *int     `json:"csq" doc:"signal quality 0–31"`
+	RAT         *string  `json:"rat"`
+	Problems    []string `json:"problems" doc:"reader, antenna D/C1/C2/C3, modem, camera: each part the status says is not ok"`
 }
 
 // Ref is a named row.
