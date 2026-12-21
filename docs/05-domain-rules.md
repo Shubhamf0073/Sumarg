@@ -33,7 +33,9 @@
     trip or ends a started one (any day's) with the page's version, `started_by` / `ended_by admin`, under the
     driver's rules below (one running trip per bus — the user confirms ending it —, the trip pushes, the unit's
     commands). No inspection yet doesn't stop it (on Rev R the driver may not use the app); a **failed** one not
-    yet allowed does: the user allows it first (the override above, with its reason).
+    yet allowed does: the user allows it first (the override above, with its reason). A campus-scoped user whose
+    bus is running another campus's trip gets 409 `trip_running_elsewhere` (the route isn't named; no confirm ends
+    it): an all-campus user or that trip's driver ends it (M8R.16a).
   - A bus runs **one trip at a time** (`trips_one_running`). An app start while another trip runs on the bus asks
     the driver first (409 `trip_running`); once confirmed, the running trip is completed (`ended_by auto`). A unit
     `TRIP_START` ends the running trip at the event's time (auto) if that trip started before it; else it is ignored.

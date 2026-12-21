@@ -302,7 +302,7 @@ func (q *Queries) ResolveInspectionAlert(ctx context.Context, userID int64, reso
 }
 
 const runningTripOnBus = `-- name: RunningTripOnBus :one
-SELECT t.id, r.code AS route_code, t.started_at
+SELECT t.id, r.code AS route_code, t.started_at, r.campus_id
 FROM trips t
 JOIN routes r ON r.tenant_id = t.tenant_id AND r.id = t.route_id
 WHERE t.vehicle_id = $1::bigint AND t.status = 'started' AND t.id <> $2::bigint
@@ -312,13 +312,20 @@ type RunningTripOnBusRow struct {
 	ID        int64
 	RouteCode string
 	StartedAt *time.Time
+	CampusID  int64
 }
 
 // Start: another trip already running on the bus (no row = free). A start ends it only when the driver confirmed.
+// Its route's campus: a campus-scoped portal user may not end another campus's trip (M8R.16a).
 func (q *Queries) RunningTripOnBus(ctx context.Context, vehicleID int64, iD int64) (RunningTripOnBusRow, error) {
 	row := q.db.QueryRow(ctx, runningTripOnBus, vehicleID, iD)
 	var i RunningTripOnBusRow
-	err := row.Scan(&i.ID, &i.RouteCode, &i.StartedAt)
+	err := row.Scan(
+		&i.ID,
+		&i.RouteCode,
+		&i.StartedAt,
+		&i.CampusID,
+	)
 	return i, err
 }
 

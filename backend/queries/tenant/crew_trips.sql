@@ -21,7 +21,8 @@ SELECT pg_advisory_xact_lock(2, @lock_key::int);
 
 -- name: RunningTripOnBus :one
 -- Start: another trip already running on the bus (no row = free). A start ends it only when the driver confirmed.
-SELECT t.id, r.code AS route_code, t.started_at
+-- Its route's campus: a campus-scoped portal user may not end another campus's trip (M8R.16a).
+SELECT t.id, r.code AS route_code, t.started_at, r.campus_id
 FROM trips t
 JOIN routes r ON r.tenant_id = t.tenant_id AND r.id = t.route_id
 WHERE t.vehicle_id = @vehicle_id::bigint AND t.status = 'started' AND t.id <> @id::bigint;

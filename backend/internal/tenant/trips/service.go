@@ -11,12 +11,11 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 
-	"github.com/Shubhamf0073/previa-school-fleet/backend/internal/shared/locks"
 	"github.com/Shubhamf0073/previa-school-fleet/backend/internal/store/tenantq"
 	"github.com/Shubhamf0073/previa-school-fleet/backend/internal/tenant/audit"
 	"github.com/Shubhamf0073/previa-school-fleet/backend/internal/tenant/auth"
 	"github.com/Shubhamf0073/previa-school-fleet/backend/internal/tenant/perms"
-	"github.com/Shubhamf0073/previa-school-fleet/backend/platform/clock"
+	"github.com/Shubhamf0073/previa-school-fleet/backend/internal/tenant/tripbus"
 	"github.com/Shubhamf0073/previa-school-fleet/backend/platform/db"
 	"github.com/Shubhamf0073/previa-school-fleet/backend/platform/httpx"
 )
@@ -348,20 +347,9 @@ func startTrip(ctx context.Context, id int64, in TripStart) (*Trip, error) {
 	case t.Version != in.Version:
 		return nil, errChanged
 	}
-	if err := q.LockBusTrips(ctx, locks.BusTrips(t.VehicleID)); err != nil {
-		return nil, fmt.Errorf("trips: lock bus: %w", err)
-	}
-	run, err := q.RunningTripOnBus(ctx, t.VehicleID, id)
-	switch {
-	case errors.Is(err, pgx.ErrNoRows):
-	case err != nil:
-		return nil, fmt.Errorf("trips: running: %w", err)
-	case !in.EndRunning:
-		return nil, runningErr(run)
-	default:
-		if err := endRunning(ctx, q, p, run, id); err != nil {
-			return nil, err
-		}
+	if err := tripbus.Free(ctx, q, p, t.VehicleID, id, p.Scope(), in.EndRunning,
+		"another trip was started on the bus from the portal"); err != nil {
+		return nil, err
 	}
 	if _, err := q.StartTripByAdmin(ctx, id, in.Version); errors.Is(err, pgx.ErrNoRows) {
 		return nil, errChanged // locked and checked above: can't happen
@@ -386,34 +374,6 @@ func startTrip(ctx context.Context, id int64, in TripStart) (*Trip, error) {
 		return nil, err
 	}
 	return &out, nil
-}
-
-// endRunning completes the bus's other running trip before an admin start (ended_by auto), as the driver's start.
-func endRunning(ctx context.Context, q *tenantq.Queries, p *auth.Principal, run tenantq.RunningTripOnBusRow,
-	forTrip int64) error {
-	_, err := q.AutoEndTrip(ctx, run.ID)
-	switch {
-	case errors.Is(err, pgx.ErrNoRows):
-		return nil // ended meanwhile: the bus is free
-	case err != nil:
-		return fmt.Errorf("trips: end running: %w", err)
-	}
-	if _, err := q.QueueArrivedSchool(ctx, run.ID); err != nil {
-		return fmt.Errorf("trips: arrived push: %w", err)
-	}
-	return audit.Record(ctx, q, p, audit.Entry{Action: "trip.ended", Entity: "trip", EntityID: run.ID,
-		Summary: fmt.Sprintf("Ended trip %s: another trip was started on the bus from the portal", run.RouteCode),
-		Changes: map[string]any{"ended_by": "auto", "for_trip": forTrip}})
-}
-
-// runningErr is the 409 that asks the user to confirm ending the bus's running trip.
-func runningErr(r tenantq.RunningTripOnBusRow) *httpx.Error {
-	since := ""
-	if r.StartedAt != nil {
-		since = " (started " + r.StartedAt.In(clock.IST).Format("3:04 PM") + ")"
-	}
-	return httpx.NewError(http.StatusConflict, "trip_running",
-		fmt.Sprintf("This bus is still running %s%s. Start anyway to end it.", r.RouteCode, since))
 }
 
 // endTrip completes a running trip now for the school (ended_by admin; M8R.16), any day's (one left running too):
