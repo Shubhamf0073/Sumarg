@@ -153,7 +153,7 @@ As built (M8R.13; human decisions 2026-12-22): an **empty-bus scan** (`why` empt
 student's or not — raises `left_on_bus` (high) on the bus, with the trip running at the scan or the bus's latest
 trip ended in the 2 h before it (none → no trip), `student_id` when the cards are one child's, and in its details
 `cards`, `student_ids`, `unknown_cards`, `scans`, `last_scan_at`. Pushed in the scan's transaction to the desk as
-any high alert (§4) and to the trip's attendant, or its driver when it has none (no trip → the desk only). A later
+any high alert (§4) and to the trip's attendant, or its driver when it has none (no trip → the desk only; kept until automatic trip start, M8R.26 — human decision 2026-12-23). A later
 empty-bus scan of the bus while that alert is open and under 1 h old (the 10-min scan) updates its details — no
 second alert, no second push. **Campus lists** are kept with the trip (`trip_scan_lists`, for the trip's whole
 retention, not the 30 days of unit events): on a to-school trip each moving scan becomes its "arrived with" list,
