@@ -152,15 +152,19 @@ the drop and staff check. Boardings from one scan use `source_key` `<uid>:<seq>:
 As built (M8R.13; human decisions 2026-12-22): an **empty-bus scan** (`why` empty) that finds any card — a
 student's or not — raises `left_on_bus` (high) on the bus, with the trip running at the scan or the bus's latest
 trip ended in the 2 h before it (none → no trip), `student_id` when the cards are one child's, and in its details
-`cards`, `student_ids`, `unknown_cards`, `scans`, `last_scan_at`. Pushed in the scan's transaction to the desk as
-any high alert (§4) and to the trip's attendant, or its driver when it has none (no trip → the desk only; kept until automatic trip start, M8R.26 — human decision 2026-12-23). A later
-empty-bus scan of the bus while that alert is open and under 1 h old (the 10-min scan) updates its details — no
-second alert, no second push. **Campus lists** are kept with the trip (`trip_scan_lists`, for the trip's whole
+`cards`, `student_ids`, `unknown_cards`, `scans`, `last_scan_at`, `ign_off_at`, `last_ign_off_at`. Pushed in the scan's transaction to the desk as
+any high alert (§4) and to the trip's attendant, or its driver when it has none (no trip → the desk only; kept until automatic trip start, M8R.26 — human decision 2026-12-23). The alert is
+keyed on the ignition-off the scan follows (the bus's `IGN_OFF` in the hour before it; none on record → the scan's
+own time): a later empty-bus scan of the bus while that alert is open — the same ignition-off's 10-min scan, or a
+second ignition-off within an hour of the alert's — updates its details: no second alert, no second push (M8R.13a).
+After it is resolved, the next scan that finds a card raises a new one. One bus's raise-or-update runs under its
+advisory lock (key space 3), so concurrent scans make one alert. **Campus lists** are kept with the trip (`trip_scan_lists`, for the trip's whole
 retention, not the 30 days of unit events): on a to-school trip each moving scan becomes its "arrived with" list,
 replaced by a later one (so it ends as the last before the trip ended; a partial scan never replaces a full one); on a from-school trip each campus scan
 (`camp` at boarding and once most riders are read, `dep` moving off) is a row of its departure list. Campus scans
 read before the trip started (no trip yet) join it when it starts — the trip follow-up, within the trip's window as
-for `no_trip` taps (30 min before the route's planned start) — as list rows only, boarding no one. Students are the
+for `no_trip` taps (30 min before the route's planned start) — as list rows only, boarding no one; the scan event then carries the trip (M8R.13a), but scans from before the
+trip's start are never its "previous scan" or a sighting for the absence rules (human decision 2026-12-23). Students are the
 cards' holders at the scan's time; a scan whose full set isn't known keeps only its new cards (`known` false). The
 portal's trip detail shows each list with the route's students not read (`GET /school/trips/{id}/scans`).
 

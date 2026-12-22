@@ -50,11 +50,14 @@ WHERE e.tenant_id = @tenant_id::bigint AND e.vehicle_id = @vehicle_id::bigint AN
 ORDER BY e.at, e.id;
 
 -- name: PrevTripScan :one
--- Ingest → SCAN: the trip's previous cabin scan (empty-bus scans aside) before this one.
-SELECT id, at, scan_cards, (scan_cards IS NOT NULL)::boolean AS known FROM unit_events
-WHERE tenant_id = @tenant_id::bigint AND trip_id = @trip_id::bigint AND kind = 'SCAN' AND result = 'scan'
-  AND d->>'why' <> 'empty' AND (at, id) < (@at::timestamptz, @id::bigint)
-ORDER BY at DESC, id DESC
+-- Ingest → SCAN: the trip's previous cabin scan (empty-bus scans aside) before this one. Scans from before the trip
+-- started (campus scans the follow-up attached, M8R.13a) don't count: reconciliation is as if they had no trip
+-- (human decision 2026-12-23).
+SELECT e.id, e.at, e.scan_cards, (e.scan_cards IS NOT NULL)::boolean AS known FROM unit_events e
+JOIN trips t ON t.tenant_id = e.tenant_id AND t.id = e.trip_id
+WHERE e.tenant_id = @tenant_id::bigint AND e.trip_id = @trip_id::bigint AND e.kind = 'SCAN' AND e.result = 'scan'
+  AND e.d->>'why' <> 'empty' AND e.at >= t.started_at AND (e.at, e.id) < (@at::timestamptz, @id::bigint)
+ORDER BY e.at DESC, e.id DESC
 LIMIT 1;
 
 -- name: LastStopBefore :one
@@ -75,8 +78,11 @@ LIMIT 1;
 
 -- name: LastSeenOnTrip :one
 -- Ingest → SCAN: the latest of the trip's scans that found a card issued to the student at that scan (epoch = none).
+-- Scans from before the trip started don't count (as PrevTripScan; M8R.13a).
 SELECT coalesce(max(e.at), 'epoch'::timestamptz)::timestamptz AS seen FROM unit_events e
+JOIN trips t ON t.tenant_id = e.tenant_id AND t.id = e.trip_id
 WHERE e.tenant_id = @tenant_id::bigint AND e.trip_id = @trip_id::bigint AND e.kind = 'SCAN' AND e.result = 'scan'
+  AND e.at >= t.started_at
   AND e.scan_cards && ARRAY(SELECT c.uid FROM rfid_cards c
                             WHERE c.tenant_id = @tenant_id::bigint AND c.student_id = @student_id::bigint
                               AND c.issued_at <= e.at AND (c.revoked_at IS NULL OR c.revoked_at > e.at));
@@ -146,13 +152,29 @@ WHERE t.tenant_id = @tenant_id::bigint AND t.vehicle_id = @vehicle_id::bigint
 ORDER BY t.started_at DESC, t.id DESC
 LIMIT 1;
 
+-- name: LockBusLeftOnBus :exec
+-- Ingest → empty-bus SCAN that found cards (M8R.13a): serialises one bus's left_on_bus raise-or-update, so two
+-- concurrent scans with no open alert can't both raise. Key space 3, key = vehicle id mod 2^31−1 (Go: locks.BusLeftOnBus).
+SELECT pg_advisory_xact_lock(3, @lock_key::int);
+
+-- name: LastIgnOff :one
+-- Ingest → empty-bus SCAN that found cards (M8R.13a): the ignition-off the scan follows — the bus's latest IGN_OFF
+-- at or before it, since @since (the longest emptyM, 60 min). No row = not on record (the scan's time stands in).
+SELECT at FROM unit_events
+WHERE tenant_id = @tenant_id::bigint AND vehicle_id = @vehicle_id::bigint AND kind = 'IGN_OFF'
+  AND at <= @at::timestamptz AND at >= @since::timestamptz
+ORDER BY at DESC, id DESC
+LIMIT 1;
+
 -- name: OpenLeftOnBus :one
--- Ingest → empty-bus SCAN that found cards: the bus's left_on_bus alert of the same ignition-off still open (not
--- resolved, raised since @since) — the 10-min scan updates it instead of raising a second one (human decision
--- 2026-12-22). Locked so concurrent updates don't lose a scan; raising relies on one bus's scans being minutes apart.
+-- Ingest → empty-bus SCAN that found cards: the bus's left_on_bus alert still open (not resolved) whose ignition-off
+-- (details ign_off_at; raised before M8R.13a: its time) lies within @ign_from–@ign_to, an hour either side of the scan's
+-- ignition-off — the same ignition-off's 10-min scan, or a second ignition-off within the hour, updates it instead
+-- of raising another (human decision 2026-12-22, M8R.13a). Read under LockBusLeftOnBus.
 SELECT id, details FROM alerts
 WHERE tenant_id = @tenant_id::bigint AND vehicle_id = @vehicle_id::bigint AND kind = 'left_on_bus'
-  AND status <> 'resolved' AND at > @since::timestamptz AND at <= @at::timestamptz
+  AND status <> 'resolved'
+  AND coalesce((details->>'ign_off_at')::timestamptz, at) BETWEEN @ign_from::timestamptz AND @ign_to::timestamptz
 ORDER BY at DESC, id DESC
 LIMIT 1
 FOR UPDATE;

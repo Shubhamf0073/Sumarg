@@ -13,6 +13,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 
+	"github.com/Shubhamf0073/previa-school-fleet/backend/internal/shared/locks"
 	"github.com/Shubhamf0073/previa-school-fleet/backend/internal/store/platformq"
 	"github.com/Shubhamf0073/previa-school-fleet/backend/platform/protocol"
 )
@@ -462,18 +463,34 @@ func stopAfterSighting(ctx context.Context, q *platformq.Queries, ev storedEvent
 const (
 	// leftOnBusTripWithin: an empty-bus scan's cards belong to the bus's trip running at it or ended this recently.
 	leftOnBusTripWithin = 2 * time.Hour
-	// leftOnBusSameFor: a left_on_bus alert of the bus still open and raised this recently is the same ignition-off's
-	// (the 2- and 10-min scans): a later scan updates it, no second alert or push.
+	// leftOnBusSameFor: a left_on_bus alert of the bus still open whose ignition-off is this close to the scan's
+	// (the same ignition-off's 2- and 10-min scans, or a second ignition-off within the hour) is updated by the scan:
+	// no second alert or push (M8R.13a).
 	leftOnBusSameFor = time.Hour
+	// ignOffWithin: an empty-bus scan follows the bus's latest IGN_OFF this recent (the longest emptyM, docs/13).
+	ignOffWithin = time.Hour
 )
 
 // leftOnBus raises the "child or card left on the bus" alert for an empty-bus scan that found cards (any card, a
 // student's or not): high, pushed to the transport desk (owners, admins, transport managers of the campus) and the
-// trip's attendant, or its driver when it has none. A later scan of the same ignition-off updates the open alert.
+// trip's attendant, or its driver when it has none. The alert is keyed on the ignition-off the scan follows (the
+// bus's IGN_OFF, else the scan's own time): a later scan of it, or of a second ignition-off within the hour, updates
+// the open alert (M8R.13a). The bus's lock makes the look-then-raise one step against a concurrent scan.
 func leftOnBus(ctx context.Context, q *platformq.Queries, ev storedEvent, d scanIn, cards []string,
 	owners []platformq.CardsStudentsAtRow, res *EventResult) error {
 	students, unknown := leftOnBusStudents(cards, owners)
-	open, err := q.OpenLeftOnBus(ctx, ev.tenant, ev.bus, ev.At.Add(-leftOnBusSameFor), ev.At)
+	if err := q.LockBusLeftOnBus(ctx, locks.BusLeftOnBus(ev.bus)); err != nil {
+		return err
+	}
+	ignOff, err := q.LastIgnOff(ctx, ev.tenant, ev.bus, ev.At, ev.At.Add(-ignOffWithin))
+	switch {
+	case errors.Is(err, pgx.ErrNoRows):
+		ignOff = ev.At
+	case err != nil:
+		return err
+	}
+	open, err := q.OpenLeftOnBus(ctx, ev.tenant, ev.bus, ignOff.Add(-leftOnBusSameFor),
+		ignOff.Add(leftOnBusSameFor))
 	switch {
 	case errors.Is(err, pgx.ErrNoRows):
 	case err != nil:
@@ -484,7 +501,7 @@ func leftOnBus(ctx context.Context, q *platformq.Queries, ev storedEvent, d scan
 		}
 		_ = json.Unmarshal(open.Details, &was) // written here; a bad row counts from 1
 		patch, err := json.Marshal(map[string]any{"scans": max(was.Scans, 1) + 1, "last_scan_at": ev.At,
-			"cards": len(cards), "student_ids": students, "unknown_cards": unknown})
+			"last_ign_off_at": ignOff, "cards": len(cards), "student_ids": students, "unknown_cards": unknown})
 		if err != nil {
 			return err
 		}
@@ -509,7 +526,8 @@ func leftOnBus(ctx context.Context, q *platformq.Queries, ev storedEvent, d scan
 		student = &students[0]
 	}
 	details, err := json.Marshal(map[string]any{"scan_id": int64(d.ID), "scans": 1, "last_scan_at": ev.At,
-		"cards": len(cards), "student_ids": students, "unknown_cards": unknown})
+		"ign_off_at": ignOff, "last_ign_off_at": ignOff, "cards": len(cards), "student_ids": students,
+		"unknown_cards": unknown})
 	if err != nil {
 		return err
 	}

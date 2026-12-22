@@ -15,6 +15,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/Shubhamf0073/previa-school-fleet/backend/internal/ingest"
+	"github.com/Shubhamf0073/previa-school-fleet/backend/internal/shared/locks"
 	"github.com/Shubhamf0073/previa-school-fleet/backend/platform/clock"
 	baseconfig "github.com/Shubhamf0073/previa-school-fleet/backend/platform/config"
 	"github.com/Shubhamf0073/previa-school-fleet/backend/platform/db"
@@ -26,7 +27,9 @@ import (
 // card raises one left_on_bus alert (high) pushed to the desk and the attendant, and the 10-min scan updates it
 // without a second alert or push. School B's from-school trip (driver only): a campus scan before the start joins
 // its departure list once the follow-up runs, the scans while it runs are added as they come, and an empty-bus scan
-// pushes its driver. The portal shows each school only its own trip's lists.
+// pushes its driver. M8R.13a: a second ignition-off within the hour folds into A's open alert, a scan after it is
+// resolved raises a new one, B's two concurrent empty-bus scans make one alert, and the attached campus scans carry
+// the trip so the follow-up reads them once. The portal shows each school only its own trip's lists.
 func TestRevRListsTwoSchools(t *testing.T) {
 	platURL := os.Getenv("TEST_PLATFORM_URL")
 	e, a, b := newAuthEnv(t)
@@ -85,7 +88,7 @@ func TestRevRListsTwoSchools(t *testing.T) {
 	A := setup(a, "GJ01RL0012", "to_school", "attendant")
 	B := setup(b, "GJ01RL0034", "from_school", "driver")
 
-	plat, err := platformdb.Open(ctx, baseconfig.Secret(platURL), db.Options{Name: "test-revr-lists", MaxConns: 3})
+	plat, err := platformdb.Open(ctx, baseconfig.Secret(platURL), db.Options{Name: "test-revr-lists", MaxConns: 4})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -166,14 +169,29 @@ func TestRevRListsTwoSchools(t *testing.T) {
 		t.Fatalf("school A pushes after the 10-min scan: %d/%d, want %d/%d", c, n, crewA, totalA)
 	}
 
-	// School B: a campus scan before the trip started (stored with no trip), then the start, the second campus scan
-	// and moving off while it runs.
-	handle(B.unit, ev(1, 60, "SCAN", fmt.Sprintf(`{"id":1,"why":"camp","in":%s,"n":1}`, list(cards[0]))))
-	handle(B.unit,
-		ev(2, 360, "SCAN", fmt.Sprintf(`{"id":2,"why":"camp","pv":1,"in":%s,"n":2}`, list(cards[1]))),
-		ev(3, 400, "MOVING", `{}`),
-		ev(4, 420, "SCAN", fmt.Sprintf(`{"id":3,"why":"dep","pv":2,"in":%s,"n":3}`, list(cards[2]))),
-	)
+	// M8R.13a: a second ignition-off within the hour of the first, while its alert is open, is folded into it.
+	handle(A.unit, ev(12, 900, "IGN_OFF", `{}`),
+		ev(13, 960, "SCAN", fmt.Sprintf(`{"id":5,"why":"empty","in":%s,"n":1}`, list(cards[1]))))
+	wantA = "left_on_bus high trip=true student=" + fmt.Sprint(A.students[1]) + " scans=3 unknown=0"
+	if got := alerts(A); got != wantA {
+		t.Fatalf("school A after a second ignition-off:\n got %s\nwant %s", got, wantA)
+	}
+	if c, n := pushes(A); c != crewA || n != totalA {
+		t.Fatalf("school A pushes after a second ignition-off: %d/%d, want %d/%d", c, n, crewA, totalA)
+	}
+	// Once staff resolve it, a later empty-bus scan that still finds the card raises a new alert and pushes again.
+	e.exec(t, `UPDATE alerts SET status = 'resolved' WHERE tenant_id = $1 AND kind = 'left_on_bus'`, a.id)
+	handle(A.unit, ev(14, 1080, "SCAN", fmt.Sprintf(`{"id":6,"why":"empty","in":%s,"n":1}`, list(cards[1]))))
+	wantA += fmt.Sprintf("; left_on_bus high trip=true student=%d scans=1 unknown=0", A.students[1])
+	if got := alerts(A); got != wantA {
+		t.Fatalf("school A after resolving and a later scan:\n got %s\nwant %s", got, wantA)
+	}
+	if c, n := pushes(A); c != 2*crewA || n != 2*totalA {
+		t.Fatalf("school A pushes after the new alert: %d/%d, want %d/%d", c, n, 2*crewA, 2*totalA)
+	}
+
+	// School B: a campus scan before the trip started (stored with no trip) while Student-3 is already marked on
+	// board; the follow-up attaches it to the trip once started; then the second campus scan and moving off.
 	lists := func(x side) string {
 		t.Helper()
 		var out string
@@ -181,23 +199,87 @@ func TestRevRListsTwoSchools(t *testing.T) {
 				ORDER BY at, id), '') FROM trip_scan_lists WHERE tenant_id = $1 AND trip_id = $2`, &out, x.s.id, x.trip)
 		return out
 	}
-	if got := lists(B); got != "camp:2:0 dep:3:0" {
+	handle(B.unit, ev(1, 60, "SCAN", fmt.Sprintf(`{"id":1,"why":"camp","in":%s,"n":1}`, list(cards[0]))))
+	e.exec(t, `INSERT INTO boardings (tenant_id, trip_id, student_id, kind, method, at, source_key, by_user_id)
+		VALUES ($1, $2, $3, 'board', 'manual', $4, 'app:test:pre-start', $5)`, b.id, B.trip, B.students[2],
+		t0.Add(30*time.Second), B.crewUser)
+	if got := lists(B); got != "" {
 		t.Fatalf("school B lists before the follow-up: %s", got)
 	}
 	f := ingest.NewTripFollowUp(ingest.InPlatform(e.plat), clock.System{}, slog.New(slog.DiscardHandler), nil)
 	if r, err := f.Round(ctx); err != nil || r.Campus < 1 {
 		t.Fatalf("follow-up: %+v, %v", r, err)
 	}
-	if _, err := f.Round(ctx); err != nil {
-		t.Fatal(err)
+	if r, err := f.Round(ctx); err != nil || r.Campus != 0 {
+		t.Fatalf("second follow-up re-read the attached campus scan: %+v, %v", r, err) // M8R.13a
 	}
-	if got := lists(B); got != "camp:1:0 camp:2:0 dep:3:0" {
+	if got := lists(B); got != "camp:1:0" {
 		t.Fatalf("school B lists after the follow-up: %s", got)
+	}
+	// The second campus scan misses Student-3: the attached pre-start scan isn't the trip's previous scan (human
+	// decision 2026-12-23), so this is a first absence — no drop.
+	handle(B.unit,
+		ev(2, 360, "SCAN", fmt.Sprintf(`{"id":2,"why":"camp","pv":1,"in":%s,"n":2}`, list(cards[1]))),
+		ev(3, 400, "MOVING", `{}`),
+		ev(4, 420, "SCAN", fmt.Sprintf(`{"id":3,"why":"dep","pv":2,"in":%s,"n":3}`, list(cards[2]))),
+	)
+	if got := lists(B); got != "camp:1:0 camp:2:0 dep:3:0" {
+		t.Fatalf("school B lists: %s", got)
+	}
+	if n := e.count(t, `SELECT count(*) FROM boardings WHERE tenant_id = $1 AND student_id = $2 AND voided_at IS NULL`,
+		b.id, B.students[2]); n != 1 {
+		t.Fatalf("school B: Student-3 has %d boardings, want only the pre-start mark (no drop from the campus scan)", n)
+	}
+	if n := e.count(t, `SELECT count(*) FROM unit_events WHERE tenant_id = $1 AND kind = 'SCAN'
+		AND d->>'why' IN ('camp', 'dep') AND trip_id IS DISTINCT FROM $2`, b.id, B.trip); n != 0 {
+		t.Fatalf("school B: %d campus scans without the trip", n)
 	}
 	if got := lists(A); got != "arrived:1:0" {
 		t.Fatalf("school A lists: %s", got)
 	}
-	handle(B.unit, ev(5, 900, "SCAN", fmt.Sprintf(`{"id":4,"why":"empty","in":%s,"n":1}`, list(cards[2]))))
+	// Two empty-bus scans (no IGN_OFF on record, a stray card: no student lock) reaching two ingest processes at
+	// once: the test holds the bus's left_on_bus lock until both wait on it, then lets them go — one alert of two
+	// scans (M8R.13a).
+	hold, err := plat.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = hold.Rollback(context.Background()) }) // before plat.Close, if the test stops early
+	if _, err := hold.Exec(ctx, `SELECT pg_advisory_xact_lock($1, $2)`, locks.SpaceBusLeftOnBus,
+		locks.BusLeftOnBus(B.bus)); err != nil {
+		t.Fatal(err)
+	}
+	p2 := ingest.NewPipeline(store, clock.System{}, slog.New(slog.DiscardHandler))
+	errs := make(chan error, 2)
+	for i, pp := range []*ingest.Pipeline{p, p2} {
+		go func() {
+			body := fmt.Sprintf(`{"v":1,"did":%q,"fw":"0.2.0","recs":[],"evs":[%s]}`, B.unit.UID,
+				ev(int64(5+i), 900+5*i, "SCAN", fmt.Sprintf(`{"id":%d,"why":"empty","in":%s,"n":1}`, 4+i, list(stray))))
+			errs <- pp.Handle(ctx, ingest.Message{Unit: B.unit, Channel: ingest.ChanTelemetry, Payload: []byte(body),
+				Received: now})
+		}()
+	}
+	waitCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	for e.count(t, `SELECT count(*) FROM pg_locks WHERE locktype = 'advisory' AND NOT granted
+		AND classid = $1 AND objid = $2`, locks.SpaceBusLeftOnBus, locks.BusLeftOnBus(B.bus)) < 2 {
+		if waitCtx.Err() != nil {
+			t.Fatal("school B: the two scans never both waited on the bus's left_on_bus lock")
+		}
+	}
+	cancel()
+	if err := hold.Rollback(ctx); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		if err := <-errs; err != nil {
+			t.Fatal(err)
+		}
+	}
+	if n := e.count(t, `SELECT count(*) FROM alerts WHERE tenant_id = $1 AND kind = 'left_on_bus'
+		AND details->>'scans' = '2'`, b.id); n != 1 || e.count(t, `SELECT count(*) FROM alerts
+		WHERE tenant_id = $1 AND kind = 'left_on_bus'`, b.id) != 1 {
+		t.Fatal("school B: two concurrent empty-bus scans didn't make one alert of two scans")
+	}
 	if c, _ := pushes(B); c != 1 {
 		t.Fatalf("school B: driver pushed %d times, want 1 (no attendant)", c)
 	}

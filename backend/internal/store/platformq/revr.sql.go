@@ -181,15 +181,40 @@ func (q *Queries) InsertUnitBoarding(ctx context.Context, arg InsertUnitBoarding
 	return id, err
 }
 
+const lastIgnOff = `-- name: LastIgnOff :one
+SELECT at FROM unit_events
+WHERE tenant_id = $1::bigint AND vehicle_id = $2::bigint AND kind = 'IGN_OFF'
+  AND at <= $3::timestamptz AND at >= $4::timestamptz
+ORDER BY at DESC, id DESC
+LIMIT 1
+`
+
+// Ingest → empty-bus SCAN that found cards (M8R.13a): the ignition-off the scan follows — the bus's latest IGN_OFF
+// at or before it, since @since (the longest emptyM, 60 min). No row = not on record (the scan's time stands in).
+func (q *Queries) LastIgnOff(ctx context.Context, tenantID int64, vehicleID int64, at time.Time, since time.Time) (time.Time, error) {
+	row := q.db.QueryRow(ctx, lastIgnOff,
+		tenantID,
+		vehicleID,
+		at,
+		since,
+	)
+	var at_2 time.Time
+	err := row.Scan(&at_2)
+	return at_2, err
+}
+
 const lastSeenOnTrip = `-- name: LastSeenOnTrip :one
 SELECT coalesce(max(e.at), 'epoch'::timestamptz)::timestamptz AS seen FROM unit_events e
+JOIN trips t ON t.tenant_id = e.tenant_id AND t.id = e.trip_id
 WHERE e.tenant_id = $1::bigint AND e.trip_id = $2::bigint AND e.kind = 'SCAN' AND e.result = 'scan'
+  AND e.at >= t.started_at
   AND e.scan_cards && ARRAY(SELECT c.uid FROM rfid_cards c
                             WHERE c.tenant_id = $1::bigint AND c.student_id = $3::bigint
                               AND c.issued_at <= e.at AND (c.revoked_at IS NULL OR c.revoked_at > e.at))
 `
 
 // Ingest → SCAN: the latest of the trip's scans that found a card issued to the student at that scan (epoch = none).
+// Scans from before the trip started don't count (as PrevTripScan; M8R.13a).
 func (q *Queries) LastSeenOnTrip(ctx context.Context, tenantID int64, tripID int64, studentID int64) (time.Time, error) {
 	row := q.db.QueryRow(ctx, lastSeenOnTrip, tenantID, tripID, studentID)
 	var seen time.Time
@@ -259,10 +284,22 @@ func (q *Queries) LeftOnBusTrip(ctx context.Context, arg LeftOnBusTripParams) (L
 	return i, err
 }
 
+const lockBusLeftOnBus = `-- name: LockBusLeftOnBus :exec
+SELECT pg_advisory_xact_lock(3, $1::int)
+`
+
+// Ingest → empty-bus SCAN that found cards (M8R.13a): serialises one bus's left_on_bus raise-or-update, so two
+// concurrent scans with no open alert can't both raise. Key space 3, key = vehicle id mod 2^31−1 (Go: locks.BusLeftOnBus).
+func (q *Queries) LockBusLeftOnBus(ctx context.Context, lockKey int32) error {
+	_, err := q.db.Exec(ctx, lockBusLeftOnBus, lockKey)
+	return err
+}
+
 const openLeftOnBus = `-- name: OpenLeftOnBus :one
 SELECT id, details FROM alerts
 WHERE tenant_id = $1::bigint AND vehicle_id = $2::bigint AND kind = 'left_on_bus'
-  AND status <> 'resolved' AND at > $3::timestamptz AND at <= $4::timestamptz
+  AND status <> 'resolved'
+  AND coalesce((details->>'ign_off_at')::timestamptz, at) BETWEEN $3::timestamptz AND $4::timestamptz
 ORDER BY at DESC, id DESC
 LIMIT 1
 FOR UPDATE
@@ -273,15 +310,16 @@ type OpenLeftOnBusRow struct {
 	Details []byte
 }
 
-// Ingest → empty-bus SCAN that found cards: the bus's left_on_bus alert of the same ignition-off still open (not
-// resolved, raised since @since) — the 10-min scan updates it instead of raising a second one (human decision
-// 2026-12-22). Locked so concurrent updates don't lose a scan; raising relies on one bus's scans being minutes apart.
-func (q *Queries) OpenLeftOnBus(ctx context.Context, tenantID int64, vehicleID int64, since time.Time, at time.Time) (OpenLeftOnBusRow, error) {
+// Ingest → empty-bus SCAN that found cards: the bus's left_on_bus alert still open (not resolved) whose ignition-off
+// (details ign_off_at; raised before M8R.13a: its time) lies within @ign_from–@ign_to, an hour either side of the scan's
+// ignition-off — the same ignition-off's 10-min scan, or a second ignition-off within the hour, updates it instead
+// of raising another (human decision 2026-12-22, M8R.13a). Read under LockBusLeftOnBus.
+func (q *Queries) OpenLeftOnBus(ctx context.Context, tenantID int64, vehicleID int64, ignFrom time.Time, ignTo time.Time) (OpenLeftOnBusRow, error) {
 	row := q.db.QueryRow(ctx, openLeftOnBus,
 		tenantID,
 		vehicleID,
-		since,
-		at,
+		ignFrom,
+		ignTo,
 	)
 	var i OpenLeftOnBusRow
 	err := row.Scan(&i.ID, &i.Details)
@@ -362,10 +400,11 @@ func (q *Queries) PendingDoors(ctx context.Context, tenantID int64, vehicleID in
 }
 
 const prevTripScan = `-- name: PrevTripScan :one
-SELECT id, at, scan_cards, (scan_cards IS NOT NULL)::boolean AS known FROM unit_events
-WHERE tenant_id = $1::bigint AND trip_id = $2::bigint AND kind = 'SCAN' AND result = 'scan'
-  AND d->>'why' <> 'empty' AND (at, id) < ($3::timestamptz, $4::bigint)
-ORDER BY at DESC, id DESC
+SELECT e.id, e.at, e.scan_cards, (e.scan_cards IS NOT NULL)::boolean AS known FROM unit_events e
+JOIN trips t ON t.tenant_id = e.tenant_id AND t.id = e.trip_id
+WHERE e.tenant_id = $1::bigint AND e.trip_id = $2::bigint AND e.kind = 'SCAN' AND e.result = 'scan'
+  AND e.d->>'why' <> 'empty' AND e.at >= t.started_at AND (e.at, e.id) < ($3::timestamptz, $4::bigint)
+ORDER BY e.at DESC, e.id DESC
 LIMIT 1
 `
 
@@ -376,7 +415,9 @@ type PrevTripScanRow struct {
 	Known     bool
 }
 
-// Ingest → SCAN: the trip's previous cabin scan (empty-bus scans aside) before this one.
+// Ingest → SCAN: the trip's previous cabin scan (empty-bus scans aside) before this one. Scans from before the trip
+// started (campus scans the follow-up attached, M8R.13a) don't count: reconciliation is as if they had no trip
+// (human decision 2026-12-23).
 func (q *Queries) PrevTripScan(ctx context.Context, tenantID int64, tripID int64, at time.Time, iD int64) (PrevTripScanRow, error) {
 	row := q.db.QueryRow(ctx, prevTripScan,
 		tenantID,
