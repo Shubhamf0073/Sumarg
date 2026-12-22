@@ -5,11 +5,13 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strconv"
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgtype"
 
 	"github.com/Shubhamf0073/previa-school-fleet/backend/internal/store/platformq"
 	"github.com/Shubhamf0073/previa-school-fleet/backend/platform/protocol"
@@ -334,8 +336,16 @@ func scan(ctx context.Context, q *platformq.Queries, ev storedEvent, res *EventR
 			return err
 		}
 	}
+	if empty && len(cards) > 0 {
+		if err := leftOnBus(ctx, q, ev, d, cards, owners, res); err != nil {
+			return err
+		}
+	}
 	if trip == nil {
 		return nil
+	}
+	if err := tripList(ctx, q, ev, trip, d.Why, cards, known); err != nil {
+		return err
 	}
 
 	// Rows 2, 4, 5 on the scan's trip, read again now that the students are locked.
@@ -446,4 +456,121 @@ func stopAfterSighting(ctx context.Context, q *platformq.Queries, ev storedEvent
 		return ev.At, nil
 	}
 	return at, err
+}
+
+// Empty-bus scans (M8R.13, docs/05 §3; human decisions 2026-12-22).
+const (
+	// leftOnBusTripWithin: an empty-bus scan's cards belong to the bus's trip running at it or ended this recently.
+	leftOnBusTripWithin = 2 * time.Hour
+	// leftOnBusSameFor: a left_on_bus alert of the bus still open and raised this recently is the same ignition-off's
+	// (the 2- and 10-min scans): a later scan updates it, no second alert or push.
+	leftOnBusSameFor = time.Hour
+)
+
+// leftOnBus raises the "child or card left on the bus" alert for an empty-bus scan that found cards (any card, a
+// student's or not): high, pushed to the transport desk (owners, admins, transport managers of the campus) and the
+// trip's attendant, or its driver when it has none. A later scan of the same ignition-off updates the open alert.
+func leftOnBus(ctx context.Context, q *platformq.Queries, ev storedEvent, d scanIn, cards []string,
+	owners []platformq.CardsStudentsAtRow, res *EventResult) error {
+	students, unknown := leftOnBusStudents(cards, owners)
+	open, err := q.OpenLeftOnBus(ctx, ev.tenant, ev.bus, ev.At.Add(-leftOnBusSameFor), ev.At)
+	switch {
+	case errors.Is(err, pgx.ErrNoRows):
+	case err != nil:
+		return err
+	default:
+		var was struct {
+			Scans int `json:"scans"`
+		}
+		_ = json.Unmarshal(open.Details, &was) // written here; a bad row counts from 1
+		patch, err := json.Marshal(map[string]any{"scans": max(was.Scans, 1) + 1, "last_scan_at": ev.At,
+			"cards": len(cards), "student_ids": students, "unknown_cards": unknown})
+		if err != nil {
+			return err
+		}
+		_, err = q.PatchLeftOnBus(ctx, patch, ev.tenant, open.ID)
+		return err
+	}
+
+	day := serviceDate(ev.At)
+	var tripID *int64
+	t, err := q.LeftOnBusTrip(ctx, platformq.LeftOnBusTripParams{TenantID: ev.tenant, VehicleID: ev.bus,
+		DayBefore: pgtype.Date{Time: day.AddDate(0, 0, -1), Valid: true}, Day: pgtype.Date{Time: day, Valid: true},
+		At: ev.At, EndedSince: ev.At.Add(-leftOnBusTripWithin)})
+	switch {
+	case errors.Is(err, pgx.ErrNoRows):
+	case err != nil:
+		return err
+	default:
+		tripID = &t.ID
+	}
+	var student *int64
+	if len(students) == 1 && unknown == 0 {
+		student = &students[0]
+	}
+	details, err := json.Marshal(map[string]any{"scan_id": int64(d.ID), "scans": 1, "last_scan_at": ev.At,
+		"cards": len(cards), "student_ids": students, "unknown_cards": unknown})
+	if err != nil {
+		return err
+	}
+	id, err := q.InsertLeftOnBusAlert(ctx, platformq.InsertLeftOnBusAlertParams{TenantID: ev.tenant,
+		VehicleID: ev.bus, TripID: tripID, StudentID: student, At: ev.At, Details: details, SourceKey: ev.key})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil // can't happen: the event was new
+	}
+	if err != nil {
+		return err
+	}
+	if _, err := q.QueueAlertStaffPush(ctx, ev.tenant, id); err != nil {
+		return err
+	}
+	if tripID != nil {
+		if _, err := q.QueueAlertCrewPush(ctx, ev.tenant, id); err != nil {
+			return err
+		}
+	}
+	res.Alerts++
+	return nil
+}
+
+// leftOnBusStudents is who an empty-bus scan's cards belong to (sorted, once each) and how many cards are no
+// student's. Pure: host-tested.
+func leftOnBusStudents(cards []string, owners []platformq.CardsStudentsAtRow) ([]int64, int) {
+	of := map[string]int64{}
+	for _, o := range owners {
+		of[o.Uid] = o.StudentID
+	}
+	set := map[int64]bool{}
+	unknown := 0
+	for _, c := range uniq(cards) {
+		s, ok := of[c]
+		if !ok {
+			unknown++
+			continue
+		}
+		set[s] = true
+	}
+	ids := slices.Sorted(maps.Keys(set))
+	if ids == nil {
+		ids = []int64{}
+	}
+	return ids, unknown
+}
+
+// tripList keeps a trip's cabin-scan lists (M8R.13, docs/05 §3): on a to-school trip every moving scan becomes its
+// "arrived with" list until a later one replaces it (so it ends as the last before the trip ended); on a
+// from-school trip the campus scans (camp, dep) are its departure list. cards = the scan's full set (known) or only
+// its new cards.
+func tripList(ctx context.Context, q *platformq.Queries, ev storedEvent, trip *platformq.TripAtTapRow, why string,
+	cards []string, known bool) error {
+	campus := why == protocol.ScanCampus || why == protocol.ScanDepart
+	switch {
+	case trip.Direction == "to_school" && !campus && why != protocol.ScanEmpty: // moving scans only
+		return q.UpsertTripArrived(ctx, platformq.UpsertTripArrivedParams{TenantID: ev.tenant, TripID: trip.ID,
+			EventID: ev.id, At: ev.At, Known: known, Cards: cards})
+	case trip.Direction == "from_school" && campus:
+		return q.InsertTripDeparture(ctx, platformq.InsertTripDepartureParams{TenantID: ev.tenant, TripID: trip.ID,
+			Kind: why, EventID: ev.id, At: ev.At, Known: known, Cards: cards})
+	}
+	return nil
 }

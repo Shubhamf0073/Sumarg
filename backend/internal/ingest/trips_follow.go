@@ -88,6 +88,7 @@ type FollowResult struct {
 	Rechecked  int         // no_trip taps decided again
 	Skipped    int         // trip_stops marked skipped
 	NotDropped int         // not_dropped alerts raised (M4.3b)
+	Campus     int         // campus scans read before their from-school trip started, attached to it (M8R.13)
 	Taps       EventResult // what they became
 }
 
@@ -103,9 +104,26 @@ func (f *TripFollowUp) Round(ctx context.Context) (FollowResult, error) {
 		f.sent()
 	}
 	out.Rechecked, out.Taps, err = f.recheck(ctx)
-	var serr error
+	var serr, cerr error
 	out.Skipped, out.NotDropped, serr = f.completed(ctx)
-	return out, errors.Join(err, serr)
+	out.Campus, cerr = f.campusScans(ctx)
+	return out, errors.Join(err, serr, cerr)
+}
+
+// campusScans attaches to a started from-school trip the campus scans (camp, dep) its bus read before the start,
+// within the trip's window, as no_trip taps are re-checked (M8R.13; human decision 2026-12-22): they join its
+// departure list only — no boarding. One statement for every school; each row names its own tenant; idempotent.
+func (f *TripFollowUp) campusScans(ctx context.Context) (int, error) {
+	var n int64
+	err := f.db(ctx, func(tx pgx.Tx) error {
+		var err error
+		n, err = platformq.New(tx).AttachCampusScans(ctx, f.clock.Now().Add(-recheckSince))
+		return err
+	})
+	if err != nil {
+		return 0, fmt.Errorf("campus scans: %w", err)
+	}
+	return int(n), nil
 }
 
 // completed follows the trips completed recently (one statement each for every school; each row names its trip's

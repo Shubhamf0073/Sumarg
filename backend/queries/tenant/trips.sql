@@ -129,3 +129,20 @@ RETURNING id;
 UPDATE trips SET status = 'completed', ended_at = now(), ended_by = 'admin', version = version + 1
 WHERE id = @id::bigint AND status = 'started' AND version = @version::int
 RETURNING id;
+
+-- name: TripScanLists :many
+-- Trip detail → cabin scans (M8R.13, docs/05 §3): a to-school trip's "arrived with" list and a from-school trip's
+-- departure scans, oldest first. The caller has loaded the trip in scope first (GetTrip).
+SELECT kind, at, student_ids, unknown_cards, known FROM trip_scan_lists
+WHERE trip_id = @trip_id::bigint
+ORDER BY at, id;
+
+-- name: TripScanStudents :many
+-- Trip detail → cabin scans: the names of the students the scans found, and every active transport student of the
+-- trip's route (on_route) so the portal can show who wasn't read.
+SELECT s.id, s.name, (s.status = 'active' AND s.transport
+                      AND (s.to_route_id = @route_id::bigint OR s.from_route_id = @route_id::bigint))::boolean AS on_route
+FROM students s
+WHERE s.id = ANY(@ids::bigint[])
+   OR (s.status = 'active' AND s.transport AND (s.to_route_id = @route_id::bigint OR s.from_route_id = @route_id::bigint))
+ORDER BY s.name, s.id;

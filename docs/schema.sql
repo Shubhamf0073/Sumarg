@@ -708,6 +708,26 @@ CREATE TABLE trip_stops (                          -- arrival/departure per stop
     FOREIGN KEY (tenant_id, stop_id) REFERENCES stops (tenant_id, id)
 );
 
+CREATE TABLE trip_scan_lists (                     -- Rev R cabin scans kept with the trip (docs/05 §3, M8R.13): a
+                                                   -- to-school trip's "arrived with" list (its last moving scan,
+                                                   -- one row, replaced by a later scan) and a from-school trip's
+                                                   -- departure scans (campus boarding, moving off); written by ingest
+    id             bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    tenant_id      bigint  NOT NULL REFERENCES tenants(id),
+    trip_id        bigint  NOT NULL,
+    kind           text    NOT NULL CHECK (kind IN ('arrived','camp','dep')),
+    event_id       bigint  NOT NULL,                -- the SCAN in unit_events (no FK: unit events expire, docs/05 §9)
+    at             timestamptz NOT NULL,            -- the scan's time
+    student_ids    bigint[] NOT NULL,               -- students whose cards it found (cards issued at the scan's time)
+    unknown_cards  integer NOT NULL DEFAULT 0 CHECK (unknown_cards >= 0),  -- found cards of no student
+    known          boolean NOT NULL,                -- false: the scan's full set wasn't known, only its new cards
+    created_at     timestamptz NOT NULL DEFAULT now(),
+    UNIQUE (tenant_id, id),
+    UNIQUE (tenant_id, trip_id, event_id),
+    FOREIGN KEY (tenant_id, trip_id) REFERENCES trips (tenant_id, id)
+);
+CREATE UNIQUE INDEX trip_scan_lists_arrived ON trip_scan_lists (tenant_id, trip_id) WHERE kind = 'arrived';
+
 CREATE TABLE inspections (                         -- driver pre-trip checklist (demo: Inspection)
     id             bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     tenant_id      bigint  NOT NULL REFERENCES tenants(id),
@@ -826,6 +846,8 @@ CREATE TABLE unit_events (
 CREATE INDEX unit_events_vehicle_at ON unit_events (tenant_id, vehicle_id, at);
 CREATE INDEX unit_events_at ON unit_events (at);                     -- retention purge
 CREATE INDEX unit_events_no_trip ON unit_events (at) WHERE result = 'no_trip' AND kind = 'TAP';  -- re-check (M4.2)
+CREATE INDEX unit_events_campus_no_trip ON unit_events (at)           -- campus scans before the trip (M8R.13)
+    WHERE kind = 'SCAN' AND trip_id IS NULL AND d->>'why' IN ('camp', 'dep');
 CREATE INDEX unit_events_door_pending ON unit_events (tenant_id, vehicle_id, at)
     WHERE kind = 'DOOR' AND result = 'pending';                        -- Rev R scan settles these (M8R.4a)
 
@@ -852,7 +874,8 @@ CREATE TABLE alerts (
     id               bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     tenant_id        bigint  NOT NULL REFERENCES tenants(id),
     kind             text    NOT NULL CHECK (kind IN ('sos','overspeed','route_deviation','late_start','delay',
-                             'unit_offline','power_cut','tamper','not_dropped','unknown_card','inspection_failed')),
+                             'unit_offline','power_cut','tamper','not_dropped','unknown_card','inspection_failed',
+                             'left_on_bus')),                -- left_on_bus: Rev R empty-bus scan found cards (M8R.13)
     severity         text    NOT NULL CHECK (severity IN ('critical','high','normal')),
     vehicle_id       bigint,
     trip_id          bigint,
@@ -1077,7 +1100,7 @@ GRANT SELECT, INSERT, UPDATE ON
     vehicle_rosters, holidays, guardians, student_guardians, sessions, otp_challenges, push_tokens, files, trips, trip_stops,
     inspections, boardings, absences, alerts, incidents, notifications, announcements, requests
     TO sf_app;
-GRANT SELECT ON tenants, subscriptions, platform_invoices, positions, vehicle_live, unit_events TO sf_app;
+GRANT SELECT ON tenants, subscriptions, platform_invoices, positions, vehicle_live, unit_events, trip_scan_lists TO sf_app;
 -- bus_units: column grant, never secret_hash (the MQTT secret's argon2id hash is read by ingest only).
 GRANT SELECT (id, uid, hw_rev, imei, iccid, fw_version, fw_channel, tenant_id, vehicle_id, status,
               installed_at, last_seen_at, last_status, created_at) ON bus_units TO sf_app;

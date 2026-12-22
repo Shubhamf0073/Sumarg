@@ -27,6 +27,12 @@ func Register(api huma.API) {
 		Summary: "One trip",
 		Errors:  []int{http.StatusUnauthorized, http.StatusForbidden, http.StatusNotFound},
 	}, get)
+	huma.Register(api, huma.Operation{
+		OperationID: "trips-scans", Method: http.MethodGet, Path: Path + "/{id}/scans", Tags: []string{"school"},
+		Summary: "A Rev R trip's cabin scans: a to-school trip's \"arrived with\" list, a from-school trip's " +
+			"departure scans, and the route's students",
+		Errors: []int{http.StatusUnauthorized, http.StatusForbidden, http.StatusNotFound},
+	}, scans)
 	writeErrs := []int{http.StatusUnauthorized, http.StatusForbidden, http.StatusNotFound, http.StatusConflict,
 		http.StatusUnprocessableEntity, http.StatusLocked}
 	huma.Register(api, huma.Operation{
@@ -129,6 +135,37 @@ type idIn struct {
 
 type tripOut struct{ Body Trip }
 
+// ScanStudent is a student a cabin scan found.
+type ScanStudent struct {
+	ID      int64  `json:"id"`
+	Name    string `json:"name"`
+	OnRoute bool   `json:"on_route" doc:"an active transport student of the trip's route"`
+}
+
+// RouteStudent is one of the route's active transport students.
+type RouteStudent struct {
+	ID   int64  `json:"id"`
+	Name string `json:"name"`
+}
+
+// ScanList is one cabin scan kept with the trip (docs/05 §3, M8R.13).
+type ScanList struct {
+	Why          string        `json:"why" enum:"arrived,camp,dep" doc:"arrived = the to-school trip's last moving scan; camp = campus boarding; dep = moving off the campus"`
+	At           time.Time     `json:"at"`
+	Known        bool          `json:"known" doc:"false: only the scan's new cards were known, so it may miss some"`
+	Students     []ScanStudent `json:"students"`
+	UnknownCards int32         `json:"unknown_cards" doc:"cards found that are no student's"`
+}
+
+// TripScans is a trip's cabin-scan lists.
+type TripScans struct {
+	Arrived       *ScanList      `json:"arrived" doc:"to-school trips; null = no scan yet"`
+	Departure     []ScanList     `json:"departure" doc:"from-school trips, oldest first"`
+	RouteStudents []RouteStudent `json:"route_students"`
+}
+
+type scansOut struct{ Body TripScans }
+
 // TripAdd is a trip added by hand.
 type TripAdd struct {
 	RouteID     int64  `json:"route_id" minimum:"1"`
@@ -230,6 +267,14 @@ func get(ctx context.Context, in *idIn) (*tripOut, error) {
 		return nil, err
 	}
 	return &tripOut{Body: *t}, nil
+}
+
+func scans(ctx context.Context, in *idIn) (*scansOut, error) {
+	t, err := tripScans(ctx, in.ID)
+	if err != nil {
+		return nil, err
+	}
+	return &scansOut{Body: *t}, nil
 }
 
 func create(ctx context.Context, in *createIn) (*createOut, error) {

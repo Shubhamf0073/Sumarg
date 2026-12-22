@@ -37,6 +37,6 @@ description: Run or write device-simulator scenarios (virtual buses over MQTT th
   `flagged` for a got-off judged from two absent scans. `expect.event_results` counts results per kind, e.g.
   `{"DOOR":{"board":2,"alight":1,"withdrawn":1},"SCAN":{"scan":5}}`. Door reads must be ≥ 90 s (`minRideS`)
   after the child's last boarding, or they count as duplicates. Scenarios: `rev-r-protocol`, `rev-r-35-board`,
-  `rev-r-missed`, `rev-r-absent2`, `rev-r-withdrawn`, `rev-r-liveness`. No `trip_stops` until positions come
+  `rev-r-missed`, `rev-r-absent2`, `rev-r-withdrawn`, `rev-r-liveness`, `rev-r-left-on` (empty-bus scans → one `left_on_bus` alert, M8R.13). No `trip_stops` until positions come
   from the tracker.
 - Every change on the tap/door/scan/live/alert path adds or updates a scenario.

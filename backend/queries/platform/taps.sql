@@ -26,9 +26,10 @@ WHERE tenant_id = @tenant_id::bigint AND id = @id::bigint;
 -- Ingest → TAP/SOS: the trip running on the bus at `at` (started by then, not ended before), on the event's IST day
 -- or the one before. The unit's trip id only breaks a tie between such trips: a stale, scheduled or other bus's id
 -- is ignored (the server decides). None → no boarding (the tap stays an event, result no_trip; M4.2 re-checks).
-SELECT t.id, t.route_id, v.label AS bus, t.started_at
+SELECT t.id, t.route_id, v.label AS bus, t.started_at, r.direction
 FROM trips t
 JOIN vehicles v ON v.tenant_id = t.tenant_id AND v.id = t.vehicle_id
+JOIN routes r   ON r.tenant_id = t.tenant_id AND r.id = t.route_id
 WHERE t.tenant_id = @tenant_id::bigint AND t.vehicle_id = @vehicle_id::bigint
   AND t.service_date BETWEEN @day_before::date AND @day::date
   AND t.status IN ('started', 'completed') AND t.started_at <= @at::timestamptz

@@ -15,6 +15,7 @@ export const ALERT_KIND: Record<string, string> = {
   not_dropped: "Not dropped",
   unknown_card: "Unknown card",
   inspection_failed: "Inspection failed",
+  left_on_bus: "Left on bus",
 };
 
 export const SEVERITY_BADGE: Record<Severity, string> = {

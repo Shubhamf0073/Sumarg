@@ -279,5 +279,6 @@
   "alert.kind.not_dropped": "Child not dropped",
   "alert.kind.unknown_card": "Unknown card",
   "alert.kind.inspection_failed": "Safety check failed",
+  "alert.kind.left_on_bus": "Child or card left on bus",
   "alert.kind.other": "Bus alert"
 }

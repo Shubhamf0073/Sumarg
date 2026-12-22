@@ -3,6 +3,8 @@ package ingest
 import (
 	"slices"
 	"testing"
+
+	"github.com/Shubhamf0073/previa-school-fleet/backend/internal/store/platformq"
 )
 
 // The docs/05 §3 Rev R table, rows 2–6 (row 1 is the door event itself), plus the decided edges.
@@ -82,5 +84,30 @@ func TestTripHint(t *testing.T) {
 	f := 123.0
 	if h := tripHint(&f); h == nil || *h != 123 {
 		t.Fatalf("tripHint(123) = %v", h)
+	}
+}
+
+// An empty-bus scan's cards → the left_on_bus alert's students and count of cards that are no student's (M8R.13).
+func TestLeftOnBusStudents(t *testing.T) {
+	owners := []platformq.CardsStudentsAtRow{{Uid: "A", StudentID: 7}, {Uid: "B", StudentID: 3},
+		{Uid: "C", StudentID: 7}}
+	tests := []struct {
+		name    string
+		cards   []string
+		want    []int64
+		unknown int
+	}{
+		{"one child's card", []string{"A"}, []int64{7}, 0},
+		{"two cards of one child, sorted and once", []string{"C", "B", "A", "A"}, []int64{3, 7}, 0},
+		{"a card of no student counts as unknown", []string{"X", "B"}, []int64{3}, 1},
+		{"only unknown cards", []string{"X", "Y"}, []int64{}, 2},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, unknown := leftOnBusStudents(tt.cards, owners)
+			if !slices.Equal(got, tt.want) || unknown != tt.unknown || got == nil {
+				t.Fatalf("leftOnBusStudents(%v) = %v, %d; want %v, %d", tt.cards, got, unknown, tt.want, tt.unknown)
+			}
+		})
 	}
 }

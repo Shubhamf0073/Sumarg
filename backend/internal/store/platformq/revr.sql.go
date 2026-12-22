@@ -8,6 +8,8 @@ package platformq
 import (
 	"context"
 	"time"
+
+	"github.com/jackc/pgx/v5/pgtype"
 )
 
 const cardsStudentsAt = `-- name: CardsStudentsAt :many
@@ -62,6 +64,82 @@ func (q *Queries) FirstStopAfter(ctx context.Context, tenantID int64, vehicleID 
 	var at time.Time
 	err := row.Scan(&at)
 	return at, err
+}
+
+const insertLeftOnBusAlert = `-- name: InsertLeftOnBusAlert :one
+INSERT INTO alerts (tenant_id, kind, severity, vehicle_id, trip_id, student_id, at, details, source, source_key)
+VALUES ($1::bigint, 'left_on_bus', 'high', $2::bigint, $3::bigint,
+        $4::bigint, $5::timestamptz, $6::jsonb, 'unit', $7::text)
+ON CONFLICT (tenant_id, source_key) DO NOTHING
+RETURNING id
+`
+
+type InsertLeftOnBusAlertParams struct {
+	TenantID  int64
+	VehicleID int64
+	TripID    *int64
+	StudentID *int64
+	At        time.Time
+	Details   []byte
+	SourceKey string
+}
+
+// Ingest → empty-bus SCAN that found cards: a left_on_bus alert (high; docs/05 §3, §4), one per scan event; the
+// student when the cards are one child's.
+func (q *Queries) InsertLeftOnBusAlert(ctx context.Context, arg InsertLeftOnBusAlertParams) (int64, error) {
+	row := q.db.QueryRow(ctx, insertLeftOnBusAlert,
+		arg.TenantID,
+		arg.VehicleID,
+		arg.TripID,
+		arg.StudentID,
+		arg.At,
+		arg.Details,
+		arg.SourceKey,
+	)
+	var id int64
+	err := row.Scan(&id)
+	return id, err
+}
+
+const insertTripDeparture = `-- name: InsertTripDeparture :exec
+WITH c AS (
+    SELECT (SELECT rc.student_id FROM rfid_cards rc
+            WHERE rc.tenant_id = $1::bigint AND rc.uid = u.uid AND rc.issued_at <= $5::timestamptz
+              AND (rc.revoked_at IS NULL OR rc.revoked_at > $5::timestamptz)
+            ORDER BY rc.issued_at DESC LIMIT 1) AS student_id
+    FROM unnest($7::text[]) AS u(uid)
+)
+INSERT INTO trip_scan_lists (tenant_id, trip_id, kind, event_id, at, student_ids, unknown_cards, known)
+SELECT $1::bigint, $2::bigint, $3::text, $4::bigint, $5::timestamptz,
+       coalesce((SELECT array_agg(DISTINCT student_id ORDER BY student_id) FROM c WHERE student_id IS NOT NULL),
+                '{}')::bigint[],
+       (SELECT count(*) FROM c WHERE student_id IS NULL)::int, $6::boolean
+ON CONFLICT (tenant_id, trip_id, event_id) DO NOTHING
+`
+
+type InsertTripDepartureParams struct {
+	TenantID int64
+	TripID   int64
+	Kind     string
+	EventID  int64
+	At       time.Time
+	Known    bool
+	Cards    []string
+}
+
+// Ingest → SCAN on a from-school trip at the campus (why camp — at boarding, once most riders are read — or dep,
+// moving off; docs/05 §3, M8R.13): one row per scan in the trip's departure list. Students as UpsertTripArrived.
+func (q *Queries) InsertTripDeparture(ctx context.Context, arg InsertTripDepartureParams) error {
+	_, err := q.db.Exec(ctx, insertTripDeparture,
+		arg.TenantID,
+		arg.TripID,
+		arg.Kind,
+		arg.EventID,
+		arg.At,
+		arg.Known,
+		arg.Cards,
+	)
+	return err
 }
 
 const insertUnitBoarding = `-- name: InsertUnitBoarding :one
@@ -138,6 +216,90 @@ func (q *Queries) LastStopBefore(ctx context.Context, tenantID int64, vehicleID 
 	var at time.Time
 	err := row.Scan(&at)
 	return at, err
+}
+
+const leftOnBusTrip = `-- name: LeftOnBusTrip :one
+SELECT t.id, t.attendant_crew_id, t.driver_crew_id FROM trips t
+WHERE t.tenant_id = $1::bigint AND t.vehicle_id = $2::bigint
+  AND t.service_date BETWEEN $3::date AND $4::date
+  AND t.status IN ('started', 'completed') AND t.started_at <= $5::timestamptz
+  AND (t.ended_at IS NULL OR t.ended_at >= $6::timestamptz)
+ORDER BY t.started_at DESC, t.id DESC
+LIMIT 1
+`
+
+type LeftOnBusTripParams struct {
+	TenantID   int64
+	VehicleID  int64
+	DayBefore  pgtype.Date
+	Day        pgtype.Date
+	At         time.Time
+	EndedSince time.Time
+}
+
+type LeftOnBusTripRow struct {
+	ID              int64
+	AttendantCrewID *int64
+	DriverCrewID    *int64
+}
+
+// Ingest → empty-bus SCAN that found cards (M8R.13): the bus's trip the children were on — running at the scan, or
+// the latest one ended since @ended_since (2 h before it) — with its attendant and driver (crew ids). No row = no such trip.
+func (q *Queries) LeftOnBusTrip(ctx context.Context, arg LeftOnBusTripParams) (LeftOnBusTripRow, error) {
+	row := q.db.QueryRow(ctx, leftOnBusTrip,
+		arg.TenantID,
+		arg.VehicleID,
+		arg.DayBefore,
+		arg.Day,
+		arg.At,
+		arg.EndedSince,
+	)
+	var i LeftOnBusTripRow
+	err := row.Scan(&i.ID, &i.AttendantCrewID, &i.DriverCrewID)
+	return i, err
+}
+
+const openLeftOnBus = `-- name: OpenLeftOnBus :one
+SELECT id, details FROM alerts
+WHERE tenant_id = $1::bigint AND vehicle_id = $2::bigint AND kind = 'left_on_bus'
+  AND status <> 'resolved' AND at > $3::timestamptz AND at <= $4::timestamptz
+ORDER BY at DESC, id DESC
+LIMIT 1
+FOR UPDATE
+`
+
+type OpenLeftOnBusRow struct {
+	ID      int64
+	Details []byte
+}
+
+// Ingest → empty-bus SCAN that found cards: the bus's left_on_bus alert of the same ignition-off still open (not
+// resolved, raised since @since) — the 10-min scan updates it instead of raising a second one (human decision
+// 2026-12-22). Locked so concurrent updates don't lose a scan; raising relies on one bus's scans being minutes apart.
+func (q *Queries) OpenLeftOnBus(ctx context.Context, tenantID int64, vehicleID int64, since time.Time, at time.Time) (OpenLeftOnBusRow, error) {
+	row := q.db.QueryRow(ctx, openLeftOnBus,
+		tenantID,
+		vehicleID,
+		since,
+		at,
+	)
+	var i OpenLeftOnBusRow
+	err := row.Scan(&i.ID, &i.Details)
+	return i, err
+}
+
+const patchLeftOnBus = `-- name: PatchLeftOnBus :execrows
+UPDATE alerts SET details = details || $1::jsonb
+WHERE tenant_id = $2::bigint AND id = $3::bigint AND kind = 'left_on_bus' AND status <> 'resolved'
+`
+
+// Ingest → a later empty-bus scan of the same ignition-off that still finds cards: its findings into the open alert.
+func (q *Queries) PatchLeftOnBus(ctx context.Context, patch []byte, tenantID int64, iD int64) (int64, error) {
+	result, err := q.db.Exec(ctx, patchLeftOnBus, patch, tenantID, iD)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const pendingDoors = `-- name: PendingDoors :many
@@ -230,6 +392,33 @@ func (q *Queries) PrevTripScan(ctx context.Context, tenantID int64, tripID int64
 		&i.Known,
 	)
 	return i, err
+}
+
+const queueAlertCrewPush = `-- name: QueueAlertCrewPush :execrows
+INSERT INTO notifications (tenant_id, user_id, event, channel, title, body, data, dedupe_key)
+SELECT a.tenant_id, u.id, 'alert', 'push', 'Child or card left on bus',
+       v.label || ': check the bus — a card was read after ignition off at '
+         || to_char(a.at AT TIME ZONE 'Asia/Kolkata', 'HH24:MI'),
+       jsonb_build_object('screen', 'alert', 'alert_id', a.id, 'kind', a.kind, 'severity', a.severity,
+                          'bus', v.label, 'trip_id', a.trip_id),
+       'alert:' || a.id || ':' || u.id
+FROM alerts a
+JOIN trips t    ON t.tenant_id = a.tenant_id AND t.id = a.trip_id
+JOIN vehicles v ON v.tenant_id = a.tenant_id AND v.id = a.vehicle_id
+JOIN crew c     ON c.tenant_id = t.tenant_id AND c.id = coalesce(t.attendant_crew_id, t.driver_crew_id)
+JOIN users u    ON u.tenant_id = c.tenant_id AND u.id = c.user_id AND u.is_active
+WHERE a.tenant_id = $1::bigint AND a.id = $2::bigint
+ON CONFLICT (tenant_id, dedupe_key) DO NOTHING
+`
+
+// Ingest → left_on_bus (M8R.13, docs/09 V25), same transaction: one 'alert' push to the trip's attendant, or its
+// driver when it has none, if active — besides the staff pushes (QueueAlertStaffPush). Once per alert and user.
+func (q *Queries) QueueAlertCrewPush(ctx context.Context, tenantID int64, alertID int64) (int64, error) {
+	result, err := q.db.Exec(ctx, queueAlertCrewPush, tenantID, alertID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const scanCardsOf = `-- name: ScanCardsOf :one
@@ -339,4 +528,48 @@ func (q *Queries) TripRiders(ctx context.Context, tenantID int64, tripID int64, 
 		return nil, err
 	}
 	return items, nil
+}
+
+const upsertTripArrived = `-- name: UpsertTripArrived :exec
+WITH c AS (
+    SELECT (SELECT rc.student_id FROM rfid_cards rc
+            WHERE rc.tenant_id = $1::bigint AND rc.uid = u.uid AND rc.issued_at <= $4::timestamptz
+              AND (rc.revoked_at IS NULL OR rc.revoked_at > $4::timestamptz)
+            ORDER BY rc.issued_at DESC LIMIT 1) AS student_id
+    FROM unnest($6::text[]) AS u(uid)
+)
+INSERT INTO trip_scan_lists (tenant_id, trip_id, kind, event_id, at, student_ids, unknown_cards, known)
+SELECT $1::bigint, $2::bigint, 'arrived', $3::bigint, $4::timestamptz,
+       coalesce((SELECT array_agg(DISTINCT student_id ORDER BY student_id) FROM c WHERE student_id IS NOT NULL),
+                '{}')::bigint[],
+       (SELECT count(*) FROM c WHERE student_id IS NULL)::int, $5::boolean
+ON CONFLICT (tenant_id, trip_id) WHERE kind = 'arrived' DO UPDATE
+SET event_id = excluded.event_id, at = excluded.at, student_ids = excluded.student_ids,
+    unknown_cards = excluded.unknown_cards, known = excluded.known
+WHERE trip_scan_lists.at < excluded.at AND (excluded.known OR NOT trip_scan_lists.known)
+`
+
+type UpsertTripArrivedParams struct {
+	TenantID int64
+	TripID   int64
+	EventID  int64
+	At       time.Time
+	Known    bool
+	Cards    []string
+}
+
+// Ingest → SCAN on a to-school trip (docs/05 §3, M8R.13): the trip's "arrived with" list is its last moving scan —
+// a later scan replaces it (a late journal batch's older scan doesn't, nor does a partial scan — set unknown — replace
+// a full one). Students = the cards' holders at the scan's
+// time; found cards of no student are counted.
+func (q *Queries) UpsertTripArrived(ctx context.Context, arg UpsertTripArrivedParams) error {
+	_, err := q.db.Exec(ctx, upsertTripArrived,
+		arg.TenantID,
+		arg.TripID,
+		arg.EventID,
+		arg.At,
+		arg.Known,
+		arg.Cards,
+	)
+	return err
 }

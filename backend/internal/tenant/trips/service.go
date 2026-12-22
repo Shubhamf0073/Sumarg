@@ -150,6 +150,56 @@ func getTrip(ctx context.Context, id int64) (*Trip, error) {
 	return &t, nil
 }
 
+// tripScans is the trip's cabin-scan lists (M8R.13, docs/05 §3) with the students' names, and the route's students
+// so the portal can show who a scan didn't read. Two queries after the trip's scope check.
+func tripScans(ctx context.Context, id int64) (*TripScans, error) {
+	p, q, err := reader(ctx)
+	if err != nil {
+		return nil, err
+	}
+	r, err := load(ctx, q, p, id)
+	if err != nil {
+		return nil, err
+	}
+	lists, err := q.TripScanLists(ctx, id)
+	if err != nil {
+		return nil, fmt.Errorf("trips: scan lists: %w", err)
+	}
+	var ids []int64
+	for _, l := range lists {
+		ids = append(ids, l.StudentIds...)
+	}
+	if ids == nil {
+		ids = []int64{}
+	}
+	studs, err := q.TripScanStudents(ctx, r.RouteID, ids)
+	if err != nil {
+		return nil, fmt.Errorf("trips: scan students: %w", err)
+	}
+	byID := make(map[int64]tenantq.TripScanStudentsRow, len(studs))
+	out := &TripScans{Departure: []ScanList{}, RouteStudents: []RouteStudent{}}
+	for _, s := range studs {
+		byID[s.ID] = s
+		if s.OnRoute {
+			out.RouteStudents = append(out.RouteStudents, RouteStudent{ID: s.ID, Name: s.Name})
+		}
+	}
+	for _, l := range lists {
+		sl := ScanList{Why: l.Kind, At: l.At, Known: l.Known, UnknownCards: l.UnknownCards, Students: []ScanStudent{}}
+		for _, sid := range l.StudentIds {
+			if s, ok := byID[sid]; ok {
+				sl.Students = append(sl.Students, ScanStudent{ID: s.ID, Name: s.Name, OnRoute: s.OnRoute})
+			}
+		}
+		if l.Kind == "arrived" {
+			out.Arrived = &sl
+		} else {
+			out.Departure = append(out.Departure, sl)
+		}
+	}
+	return out, nil
+}
+
 // addTrip makes a scheduled trip for the route and day, or brings back that day's cancelled one (docs/05 §1). Locks
 // campus → route, the order a campus edit takes (it updates the campus, then its routes).
 func addTrip(ctx context.Context, in TripAdd) (*Trip, bool, error) {

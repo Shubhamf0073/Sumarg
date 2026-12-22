@@ -5383,6 +5383,23 @@
         ],
         "type": "object"
       },
+      "RouteStudent": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name"
+        ],
+        "type": "object"
+      },
       "RouteUpdate": {
         "additionalProperties": false,
         "properties": {
@@ -5603,6 +5620,72 @@
         },
         "required": [
           "items"
+        ],
+        "type": "object"
+      },
+      "ScanList": {
+        "additionalProperties": false,
+        "properties": {
+          "at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "known": {
+            "description": "false: only the scan's new cards were known, so it may miss some",
+            "type": "boolean"
+          },
+          "students": {
+            "items": {
+              "$ref": "#/components/schemas/ScanStudent"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "unknown_cards": {
+            "description": "cards found that are no student's",
+            "format": "int32",
+            "type": "integer"
+          },
+          "why": {
+            "description": "arrived = the to-school trip's last moving scan; camp = campus boarding; dep = moving off the campus",
+            "enum": [
+              "arrived",
+              "camp",
+              "dep"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "why",
+          "at",
+          "known",
+          "students",
+          "unknown_cards"
+        ],
+        "type": "object"
+      },
+      "ScanStudent": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "name": {
+            "type": "string"
+          },
+          "on_route": {
+            "description": "an active transport student of the trip's route",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "on_route"
         ],
         "type": "object"
       },
@@ -7194,6 +7277,40 @@
           "direction",
           "shift",
           "planned_start"
+        ],
+        "type": "object"
+      },
+      "TripScans": {
+        "additionalProperties": false,
+        "properties": {
+          "arrived": {
+            "$ref": "#/components/schemas/ScanList",
+            "description": "to-school trips; null = no scan yet"
+          },
+          "departure": {
+            "description": "from-school trips, oldest first",
+            "items": {
+              "$ref": "#/components/schemas/ScanList"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "route_students": {
+            "items": {
+              "$ref": "#/components/schemas/RouteStudent"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "arrived",
+          "departure",
+          "route_students"
         ],
         "type": "object"
       },
@@ -13243,7 +13360,8 @@
                 "tamper",
                 "not_dropped",
                 "unknown_card",
-                "inspection_failed"
+                "inspection_failed",
+                "left_on_bus"
               ],
               "type": "string"
             }
@@ -18355,6 +18473,89 @@
           }
         },
         "summary": "Let a trip whose inspection failed start (transport), with a reason; conditional on version. Resolves the trip's inspection_failed alert",
+        "tags": [
+          "school"
+        ]
+      }
+    },
+    "/api/school/trips/{id}/scans": {
+      "get": {
+        "operationId": "trips-scans",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TripScans"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "A Rev R trip's cabin scans: a to-school trip's \"arrived with\" list, a from-school trip's departure scans, and the route's students",
         "tags": [
           "school"
         ]

@@ -2,12 +2,14 @@ import { useState } from "react";
 import { useMe } from "../api/auth";
 import { useRoutes } from "../api/routes";
 import {
+  type ScanList,
   type Trip,
   TripRunning,
   useAddTrip,
   useCancelTrip,
   useEndTrip,
   useStartTrip,
+  useTripScans,
   useTrips,
 } from "../api/trips";
 import { formatTime, todayIST } from "../lib/dates";
@@ -167,6 +169,7 @@ function TripDetail({ trip: t, canEdit }: { trip: Trip; canEdit: boolean }) {
         </div>
       )}
       {t.inspection_ok != null && <div>Inspection: {t.inspection_ok ? "passed" : "failed"}</div>}
+      {t.unit_uid && t.started_at && <CabinScans trip={t} />}
       {canEdit && <StartEnd trip={t} />}
       {canEdit && t.status === "scheduled" && (
         <form
@@ -214,6 +217,50 @@ function TripDetail({ trip: t, canEdit }: { trip: Trip; canEdit: boolean }) {
       {canEdit && t.status === "cancelled" && (
         <p className="mut fs12">Add this route below for the same day to bring the trip back.</p>
       )}
+    </div>
+  );
+}
+
+const SCAN_WHY: Record<ScanList["why"], string> = {
+  arrived: "Arrived with",
+  camp: "Campus boarding",
+  dep: "Leaving campus",
+};
+
+/**
+ * A Rev R trip's cabin scans (docs/05 §3): who each scan read and which of the route's students it didn't. A scan
+ * whose full set wasn't known lists only the cards new on it, so "not read" isn't shown for it.
+ */
+function CabinScans({ trip: t }: { trip: Trip }) {
+  const q = useTripScans(t.id, true);
+  if (q.isPending) return <div className="mut fs12">Loading cabin scans…</div>;
+  if (q.error) return <p role="alert">{q.error.message}</p>;
+  const scans = [...(q.data.departure ?? []), ...(q.data.arrived ? [q.data.arrived] : [])];
+  const route = q.data.route_students ?? [];
+  if (scans.length === 0) return <div className="mut fs12">No cabin scans kept for this trip.</div>;
+  return (
+    <div style={{ display: "grid", gap: 4 }}>
+      {scans.map((s) => {
+        const found = s.students ?? [];
+        const read = new Set(found.map((x) => x.id));
+        const missing = route.filter((x) => !read.has(x.id));
+        return (
+          <div key={`${s.why}-${s.at}`}>
+            <span className="b">{SCAN_WHY[s.why]}</span>{" "}
+            <span className="mut">
+              {formatTime(s.at)} · {found.length} read
+              {s.unknown_cards > 0 && ` · ${s.unknown_cards} unknown card(s)`}
+              {!s.known && " · partial scan"}
+            </span>
+            <div className="fs12">
+              {found.map((x) => x.name + (x.on_route ? "" : " (other route)")).join(", ") || "—"}
+            </div>
+            {s.known && missing.length > 0 && (
+              <div className="fs12 mut">Not read: {missing.map((x) => x.name).join(", ")}</div>
+            )}
+          </div>
+        );
+      })}
     </div>
   );
 }

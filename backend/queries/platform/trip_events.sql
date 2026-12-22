@@ -144,6 +144,46 @@ WHERE e.kind = 'TAP' AND e.result = 'no_trip' AND e.at >= @since::timestamptz AN
 ORDER BY e.at, e.id
 LIMIT 200;
 
+-- name: AttachCampusScans :execrows
+-- Ingest → trip follow-up (M8R.13; human decision 2026-12-22): campus scans (why camp / dep) read before the
+-- from-school trip started, stored with no trip, join that trip's departure list once it starts — the bus's
+-- from-school trip whose window holds the scan (as NoTripTapsToRecheck: from 30 min before the route's planned start,
+-- or the start if earlier, to the trip's end; no earlier trip of the bus ended after it). Only the list: no boarding.
+-- Idempotent (one row per trip and scan).
+INSERT INTO trip_scan_lists (tenant_id, trip_id, kind, event_id, at, student_ids, unknown_cards, known)
+SELECT e.tenant_id, tr.id, e.d->>'why', e.id, e.at, s.ids, s.unknown, e.scan_cards IS NOT NULL
+FROM unit_events e
+JOIN LATERAL (
+    SELECT t.id
+    FROM trips t
+    JOIN routes r ON r.tenant_id = t.tenant_id AND r.id = t.route_id AND r.direction = 'from_school'
+    WHERE t.tenant_id = e.tenant_id AND t.vehicle_id = e.vehicle_id AND t.status IN ('started', 'completed')
+      AND t.service_date BETWEEN (e.at AT TIME ZONE 'Asia/Kolkata')::date - 1 AND (e.at AT TIME ZONE 'Asia/Kolkata')::date
+      AND e.at >= LEAST(t.started_at,
+                        ((t.service_date + r.planned_start) AT TIME ZONE 'Asia/Kolkata') - interval '30 minutes')
+      AND (t.ended_at IS NULL OR e.at <= t.ended_at)
+      AND NOT EXISTS (SELECT 1 FROM trips p
+                      WHERE p.tenant_id = t.tenant_id AND p.vehicle_id = t.vehicle_id AND p.id <> t.id
+                        AND p.started_at < t.started_at AND p.ended_at >= e.at)
+    ORDER BY t.started_at DESC, t.id DESC
+    LIMIT 1
+) tr ON true
+CROSS JOIN LATERAL (
+    SELECT coalesce(array_agg(DISTINCT x.student_id ORDER BY x.student_id)
+                    FILTER (WHERE x.student_id IS NOT NULL), '{}')::bigint[] AS ids,
+           (count(*) FILTER (WHERE x.student_id IS NULL))::int AS unknown
+    FROM (SELECT (SELECT rc.student_id FROM rfid_cards rc
+                  WHERE rc.tenant_id = e.tenant_id AND rc.uid = u.uid AND rc.issued_at <= e.at
+                    AND (rc.revoked_at IS NULL OR rc.revoked_at > e.at)
+                  ORDER BY rc.issued_at DESC LIMIT 1) AS student_id
+          FROM unnest(coalesce(e.scan_cards,
+                               ARRAY(SELECT jsonb_array_elements_text(coalesce(e.d->'in', '[]'::jsonb))))) AS u(uid)
+         ) x
+) s
+WHERE e.kind = 'SCAN' AND e.result = 'scan' AND e.trip_id IS NULL AND e.d->>'why' IN ('camp', 'dep')
+  AND e.at >= @since::timestamptz AND e.vehicle_id IS NOT NULL
+ON CONFLICT (tenant_id, trip_id, event_id) DO NOTHING;
+
 -- name: LockNoTripTap :one
 -- Ingest → re-check, one tx per tap: the tap is still no_trip (a second ingest or tick did nothing to it yet).
 SELECT id FROM unit_events

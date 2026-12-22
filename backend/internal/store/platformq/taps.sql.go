@@ -488,9 +488,10 @@ func (q *Queries) TapIsSchools(ctx context.Context, tenantID int64, sourceKey st
 }
 
 const tripAtTap = `-- name: TripAtTap :one
-SELECT t.id, t.route_id, v.label AS bus, t.started_at
+SELECT t.id, t.route_id, v.label AS bus, t.started_at, r.direction
 FROM trips t
 JOIN vehicles v ON v.tenant_id = t.tenant_id AND v.id = t.vehicle_id
+JOIN routes r   ON r.tenant_id = t.tenant_id AND r.id = t.route_id
 WHERE t.tenant_id = $1::bigint AND t.vehicle_id = $2::bigint
   AND t.service_date BETWEEN $3::date AND $4::date
   AND t.status IN ('started', 'completed') AND t.started_at <= $5::timestamptz
@@ -513,6 +514,7 @@ type TripAtTapRow struct {
 	RouteID   int64
 	Bus       string
 	StartedAt *time.Time
+	Direction string
 }
 
 // Ingest → TAP/SOS: the trip running on the bus at `at` (started by then, not ended before), on the event's IST day
@@ -533,6 +535,7 @@ func (q *Queries) TripAtTap(ctx context.Context, arg TripAtTapParams) (TripAtTap
 		&i.RouteID,
 		&i.Bus,
 		&i.StartedAt,
+		&i.Direction,
 	)
 	return i, err
 }

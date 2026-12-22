@@ -13,6 +13,7 @@ const KINDS = [
   "not_dropped",
   "unknown_card",
   "inspection_failed",
+  "left_on_bus",
 ] as const;
 
 /** The alert kind's name in the app's language; a kind this build doesn't know yet reads "Bus alert". */

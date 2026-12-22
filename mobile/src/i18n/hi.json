@@ -279,5 +279,6 @@
   "alert.kind.not_dropped": "बच्चा उतारा नहीं गया",
   "alert.kind.unknown_card": "अनजान कार्ड",
   "alert.kind.inspection_failed": "सुरक्षा जाँच विफल",
+  "alert.kind.left_on_bus": "बस में बच्चा या कार्ड छूटा",
   "alert.kind.other": "बस अलर्ट"
 }

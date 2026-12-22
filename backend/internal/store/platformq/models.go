@@ -603,6 +603,19 @@ type Trip struct {
 	InspectionOverrideReason *string
 }
 
+type TripScanList struct {
+	ID           int64
+	TenantID     int64
+	TripID       int64
+	Kind         string
+	EventID      int64
+	At           time.Time
+	StudentIds   []int64
+	UnknownCards int32
+	Known        bool
+	CreatedAt    time.Time
+}
+
 type TripStop struct {
 	TenantID   int64
 	TripID     int64

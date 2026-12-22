@@ -95,3 +95,96 @@ RETURNING id;
 -- or 'duplicate' (an earlier door read of the same child at the stop). Only while still pending.
 UPDATE unit_events SET result = @outcome::text
 WHERE tenant_id = @tenant_id::bigint AND id = @id::bigint AND result = 'pending';
+
+-- name: UpsertTripArrived :exec
+-- Ingest → SCAN on a to-school trip (docs/05 §3, M8R.13): the trip's "arrived with" list is its last moving scan —
+-- a later scan replaces it (a late journal batch's older scan doesn't, nor does a partial scan — set unknown — replace
+-- a full one). Students = the cards' holders at the scan's
+-- time; found cards of no student are counted.
+WITH c AS (
+    SELECT (SELECT rc.student_id FROM rfid_cards rc
+            WHERE rc.tenant_id = @tenant_id::bigint AND rc.uid = u.uid AND rc.issued_at <= @at::timestamptz
+              AND (rc.revoked_at IS NULL OR rc.revoked_at > @at::timestamptz)
+            ORDER BY rc.issued_at DESC LIMIT 1) AS student_id
+    FROM unnest(@cards::text[]) AS u(uid)
+)
+INSERT INTO trip_scan_lists (tenant_id, trip_id, kind, event_id, at, student_ids, unknown_cards, known)
+SELECT @tenant_id::bigint, @trip_id::bigint, 'arrived', @event_id::bigint, @at::timestamptz,
+       coalesce((SELECT array_agg(DISTINCT student_id ORDER BY student_id) FROM c WHERE student_id IS NOT NULL),
+                '{}')::bigint[],
+       (SELECT count(*) FROM c WHERE student_id IS NULL)::int, @known::boolean
+ON CONFLICT (tenant_id, trip_id) WHERE kind = 'arrived' DO UPDATE
+SET event_id = excluded.event_id, at = excluded.at, student_ids = excluded.student_ids,
+    unknown_cards = excluded.unknown_cards, known = excluded.known
+WHERE trip_scan_lists.at < excluded.at AND (excluded.known OR NOT trip_scan_lists.known);
+
+-- name: InsertTripDeparture :exec
+-- Ingest → SCAN on a from-school trip at the campus (why camp — at boarding, once most riders are read — or dep,
+-- moving off; docs/05 §3, M8R.13): one row per scan in the trip's departure list. Students as UpsertTripArrived.
+WITH c AS (
+    SELECT (SELECT rc.student_id FROM rfid_cards rc
+            WHERE rc.tenant_id = @tenant_id::bigint AND rc.uid = u.uid AND rc.issued_at <= @at::timestamptz
+              AND (rc.revoked_at IS NULL OR rc.revoked_at > @at::timestamptz)
+            ORDER BY rc.issued_at DESC LIMIT 1) AS student_id
+    FROM unnest(@cards::text[]) AS u(uid)
+)
+INSERT INTO trip_scan_lists (tenant_id, trip_id, kind, event_id, at, student_ids, unknown_cards, known)
+SELECT @tenant_id::bigint, @trip_id::bigint, @kind::text, @event_id::bigint, @at::timestamptz,
+       coalesce((SELECT array_agg(DISTINCT student_id ORDER BY student_id) FROM c WHERE student_id IS NOT NULL),
+                '{}')::bigint[],
+       (SELECT count(*) FROM c WHERE student_id IS NULL)::int, @known::boolean
+ON CONFLICT (tenant_id, trip_id, event_id) DO NOTHING;
+
+-- name: LeftOnBusTrip :one
+-- Ingest → empty-bus SCAN that found cards (M8R.13): the bus's trip the children were on — running at the scan, or
+-- the latest one ended since @ended_since (2 h before it) — with its attendant and driver (crew ids). No row = no such trip.
+SELECT t.id, t.attendant_crew_id, t.driver_crew_id FROM trips t
+WHERE t.tenant_id = @tenant_id::bigint AND t.vehicle_id = @vehicle_id::bigint
+  AND t.service_date BETWEEN @day_before::date AND @day::date
+  AND t.status IN ('started', 'completed') AND t.started_at <= @at::timestamptz
+  AND (t.ended_at IS NULL OR t.ended_at >= @ended_since::timestamptz)
+ORDER BY t.started_at DESC, t.id DESC
+LIMIT 1;
+
+-- name: OpenLeftOnBus :one
+-- Ingest → empty-bus SCAN that found cards: the bus's left_on_bus alert of the same ignition-off still open (not
+-- resolved, raised since @since) — the 10-min scan updates it instead of raising a second one (human decision
+-- 2026-12-22). Locked so concurrent updates don't lose a scan; raising relies on one bus's scans being minutes apart.
+SELECT id, details FROM alerts
+WHERE tenant_id = @tenant_id::bigint AND vehicle_id = @vehicle_id::bigint AND kind = 'left_on_bus'
+  AND status <> 'resolved' AND at > @since::timestamptz AND at <= @at::timestamptz
+ORDER BY at DESC, id DESC
+LIMIT 1
+FOR UPDATE;
+
+-- name: InsertLeftOnBusAlert :one
+-- Ingest → empty-bus SCAN that found cards: a left_on_bus alert (high; docs/05 §3, §4), one per scan event; the
+-- student when the cards are one child's.
+INSERT INTO alerts (tenant_id, kind, severity, vehicle_id, trip_id, student_id, at, details, source, source_key)
+VALUES (@tenant_id::bigint, 'left_on_bus', 'high', @vehicle_id::bigint, sqlc.narg(trip_id)::bigint,
+        sqlc.narg(student_id)::bigint, @at::timestamptz, @details::jsonb, 'unit', @source_key::text)
+ON CONFLICT (tenant_id, source_key) DO NOTHING
+RETURNING id;
+
+-- name: PatchLeftOnBus :execrows
+-- Ingest → a later empty-bus scan of the same ignition-off that still finds cards: its findings into the open alert.
+UPDATE alerts SET details = details || @patch::jsonb
+WHERE tenant_id = @tenant_id::bigint AND id = @id::bigint AND kind = 'left_on_bus' AND status <> 'resolved';
+
+-- name: QueueAlertCrewPush :execrows
+-- Ingest → left_on_bus (M8R.13, docs/09 V25), same transaction: one 'alert' push to the trip's attendant, or its
+-- driver when it has none, if active — besides the staff pushes (QueueAlertStaffPush). Once per alert and user.
+INSERT INTO notifications (tenant_id, user_id, event, channel, title, body, data, dedupe_key)
+SELECT a.tenant_id, u.id, 'alert', 'push', 'Child or card left on bus',
+       v.label || ': check the bus — a card was read after ignition off at '
+         || to_char(a.at AT TIME ZONE 'Asia/Kolkata', 'HH24:MI'),
+       jsonb_build_object('screen', 'alert', 'alert_id', a.id, 'kind', a.kind, 'severity', a.severity,
+                          'bus', v.label, 'trip_id', a.trip_id),
+       'alert:' || a.id || ':' || u.id
+FROM alerts a
+JOIN trips t    ON t.tenant_id = a.tenant_id AND t.id = a.trip_id
+JOIN vehicles v ON v.tenant_id = a.tenant_id AND v.id = a.vehicle_id
+JOIN crew c     ON c.tenant_id = t.tenant_id AND c.id = coalesce(t.attendant_crew_id, t.driver_crew_id)
+JOIN users u    ON u.tenant_id = c.tenant_id AND u.id = c.user_id AND u.is_active
+WHERE a.tenant_id = @tenant_id::bigint AND a.id = @alert_id::bigint
+ON CONFLICT (tenant_id, dedupe_key) DO NOTHING;

@@ -109,7 +109,7 @@ staff, guardians and Previa support are seen by all-campus users only). A studen
 request, docs/07 §3) needs `reports` and is itself audited (`student.exported`).
 
 ## 3. Attendance (boardings)
-**Rev R (human decision 2026-12-18, docs/02 A33; rows 1–6 built in M8R.4, row 7 and the empty-bus alert in M8R.13/M8R.14):**
+**Rev R (human decision 2026-12-18, docs/02 A33; rows 1–6 built in M8R.4, the empty-bus alert and campus lists in M8R.13, row 7 in M8R.14):**
 no taps. The unit watches the door at stops (antennas D + C1, low power) and scans the cabin 20 s after the bus moves
 off (all four antennas, 12 s). It keeps one state per card per trip (OUT / AT_DOOR / IN; a door count needs 2 reads
 in 3 s or one strong read; 60 s hold-off between changes) and sends only changes plus each scan's list. The server
@@ -149,6 +149,21 @@ to-school trip's drops at the campus are decided ~2 min after ignition off) but 
 A from-school trip ended before its last door reads are settled still raises `not_dropped`; the later scan records
 the drop and staff check. Boardings from one scan use `source_key` `<uid>:<seq>:<student id>`.
 
+As built (M8R.13; human decisions 2026-12-22): an **empty-bus scan** (`why` empty) that finds any card — a
+student's or not — raises `left_on_bus` (high) on the bus, with the trip running at the scan or the bus's latest
+trip ended in the 2 h before it (none → no trip), `student_id` when the cards are one child's, and in its details
+`cards`, `student_ids`, `unknown_cards`, `scans`, `last_scan_at`. Pushed in the scan's transaction to the desk as
+any high alert (§4) and to the trip's attendant, or its driver when it has none (no trip → the desk only). A later
+empty-bus scan of the bus while that alert is open and under 1 h old (the 10-min scan) updates its details — no
+second alert, no second push. **Campus lists** are kept with the trip (`trip_scan_lists`, for the trip's whole
+retention, not the 30 days of unit events): on a to-school trip each moving scan becomes its "arrived with" list,
+replaced by a later one (so it ends as the last before the trip ended; a partial scan never replaces a full one); on a from-school trip each campus scan
+(`camp` at boarding and once most riders are read, `dep` moving off) is a row of its departure list. Campus scans
+read before the trip started (no trip yet) join it when it starts — the trip follow-up, within the trip's window as
+for `no_trip` taps (30 min before the route's planned start) — as list rows only, boarding no one. Students are the
+cards' holders at the scan's time; a scan whose full set isn't known keeps only its new cards (`known` false). The
+portal's trip detail shows each list with the route's students not read (`GET /school/trips/{id}/scans`).
+
 - RFID tap → server recomputes direction from the student's last boarding on the trip before the tap: none →
   `board`; less than `minRideS` (90 s, `ingest.MinRideS`) after a board **or an alight** → duplicate (stored as an
   event, no boarding — a second tap when getting off must not put the child back on the bus); an open board → `alight`;
@@ -179,8 +194,8 @@ the drop and staff check. Boardings from one scan use `source_key` `<uid>:<seq>:
 - Corrections: admin voids a boarding with a reason (row kept, `voided_at`).
 
 ## 4. Alerts
-Severity: `sos` critical; `not_dropped`, `power_cut`, `tamper`, `route_deviation`, `inspection_failed`, `late_start`,
-and `unit_offline` on a started trip high (`late_start`, `unit_offline`: human decisions 2026-12-16); others normal.
+Severity: `sos` critical; `not_dropped`, `left_on_bus` (M8R.13), `power_cut`, `tamper`, `route_deviation`,
+`inspection_failed`, `late_start`, and `unit_offline` on a started trip high (`late_start`, `unit_offline`: human decisions 2026-12-16); others normal.
 Overspeed: speed > `speed_limit_kmph` for ≥ 20 s (unit pre-filters, server confirms) — one alert per episode.
 Route deviation: > 300 m from the route polyline for ≥ 2 min during a trip. Unit offline: no message for 10 min
 during a trip window. Critical/high alerts push to owner/admin/transport manager; acknowledge + resolve with notes.

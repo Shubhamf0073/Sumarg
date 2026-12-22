@@ -5,6 +5,8 @@ import type { components } from "./schema";
 
 export type Trip = components["schemas"]["Trip"];
 export type TripAdd = components["schemas"]["TripAdd"];
+export type TripScans = components["schemas"]["TripScans"];
+export type ScanList = components["schemas"]["ScanList"];
 
 const TRIPS = ["school", "trips"] as const;
 
@@ -29,6 +31,24 @@ export function useTrips(date: string) {
         if (data.next == null) return all;
         after = data.next;
       }
+    },
+  });
+}
+
+/**
+ * Trip detail: a Rev R trip's cabin scans (M8R.13, docs/05 §3) — a to-school trip's "arrived with" list, a
+ * from-school trip's departure scans — and the route's students. Loaded when the detail opens; no polling.
+ */
+export function useTripScans(id: number, enabled: boolean) {
+  return useQuery({
+    queryKey: [...TRIPS, id, "scans"],
+    enabled,
+    queryFn: async () => {
+      const { data, error, response } = await api.GET("/api/school/trips/{id}/scans", {
+        params: { path: { id } },
+      });
+      if (error || !data) fail(response.status, error?.message, "Could not load the cabin scans.");
+      return data;
     },
   });
 }

@@ -11,11 +11,18 @@ const alert = (id: number, status: InboxAlert["status"] = "open") =>
 
 describe("kindKey", () => {
   it("names every kind the inbox lists, and a new one as a bus alert", () => {
-    for (const k of ["sos", "overspeed", "not_dropped", "inspection_failed", "unit_offline"]) {
+    for (const k of [
+      "sos",
+      "overspeed",
+      "not_dropped",
+      "inspection_failed",
+      "unit_offline",
+      "left_on_bus",
+    ]) {
       expect(kindKey(k)).toBe(`alert.kind.${k}`);
       expect(en[kindKey(k)]).toBeTruthy();
     }
-    expect(kindKey("left_on_bus")).toBe("alert.kind.other");
+    expect(kindKey("bus_on_fire")).toBe("alert.kind.other"); // a kind newer than this build
   });
 });
 

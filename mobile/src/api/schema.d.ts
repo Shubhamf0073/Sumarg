@@ -1620,6 +1620,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/school/trips/{id}/scans": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** A Rev R trip's cabin scans: a to-school trip's "arrived with" list, a from-school trip's departure scans, and the route's students */
+        get: operations["trips-scans"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/school/trips/{id}/start": {
         parameters: {
             query?: never;
@@ -3452,6 +3469,11 @@ export interface components {
             /** Format: int64 */
             vehicle_id?: number;
         };
+        RouteStudent: {
+            /** Format: int64 */
+            id: number;
+            name: string;
+        };
         RouteUpdate: {
             /**
              * Format: int64
@@ -3531,6 +3553,30 @@ export interface components {
         };
         SOSList: {
             items: components["schemas"]["SOS"][] | null;
+        };
+        ScanList: {
+            /** Format: date-time */
+            at: string;
+            /** @description false: only the scan's new cards were known, so it may miss some */
+            known: boolean;
+            students: components["schemas"]["ScanStudent"][] | null;
+            /**
+             * Format: int32
+             * @description cards found that are no student's
+             */
+            unknown_cards: number;
+            /**
+             * @description arrived = the to-school trip's last moving scan; camp = campus boarding; dep = moving off the campus
+             * @enum {string}
+             */
+            why: "arrived" | "camp" | "dep";
+        };
+        ScanStudent: {
+            /** Format: int64 */
+            id: number;
+            name: string;
+            /** @description an active transport student of the trip's route */
+            on_route: boolean;
         };
         SchoolBody: {
             code: string;
@@ -4059,6 +4105,13 @@ export interface components {
             planned_start: string;
             /** @enum {string} */
             shift: "regular" | "half_day" | "activity";
+        };
+        TripScans: {
+            /** @description to-school trips; null = no scan yet */
+            arrived: components["schemas"]["ScanList"];
+            /** @description from-school trips, oldest first */
+            departure: components["schemas"]["ScanList"][] | null;
+            route_students: components["schemas"]["RouteStudent"][] | null;
         };
         TripStart: {
             /** @description the user confirmed: complete the bus's running trip first */
@@ -8339,7 +8392,7 @@ export interface operations {
         parameters: {
             query?: {
                 status?: "active" | "open" | "acknowledged" | "resolved";
-                kind?: "sos" | "overspeed" | "route_deviation" | "late_start" | "delay" | "unit_offline" | "power_cut" | "tamper" | "not_dropped" | "unknown_card" | "inspection_failed";
+                kind?: "sos" | "overspeed" | "route_deviation" | "late_start" | "delay" | "unit_offline" | "power_cut" | "tamper" | "not_dropped" | "unknown_card" | "inspection_failed" | "left_on_bus";
                 /** @description cursor from the previous page's next */
                 before?: number;
                 limit?: number;
@@ -12254,6 +12307,73 @@ export interface operations {
             };
             /** @description Locked */
             423: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+        };
+    };
+    "trips-scans": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TripScans"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
                 headers: {
                     [name: string]: unknown;
                 };

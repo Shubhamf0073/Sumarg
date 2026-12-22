@@ -50,7 +50,7 @@ SELECT a.tenant_id, u.id, 'alert', 'push',
        CASE a.kind WHEN 'route_deviation' THEN 'Bus off route' WHEN 'power_cut' THEN 'Bus unit lost power'
                    WHEN 'tamper' THEN 'Bus unit tampered' WHEN 'sos' THEN 'SOS'
                    WHEN 'late_start' THEN 'Bus not started' WHEN 'not_dropped' THEN 'Child not dropped'
-                   WHEN 'unit_offline' THEN 'Bus unit offline'
+                   WHEN 'unit_offline' THEN 'Bus unit offline' WHEN 'left_on_bus' THEN 'Child or card left on bus'
                    ELSE 'Bus alert' END,
        v.label || CASE WHEN r.code IS NOT NULL THEN ' (' || r.code || ')' ELSE '' END || ' at '
          || to_char(a.at AT TIME ZONE 'Asia/Kolkata', 'HH24:MI'),

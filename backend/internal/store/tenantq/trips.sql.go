@@ -406,3 +406,82 @@ func (q *Queries) TripRouteCampus(ctx context.Context, iD int64, scope *int64) (
 	err := row.Scan(&campus_id)
 	return campus_id, err
 }
+
+const tripScanLists = `-- name: TripScanLists :many
+SELECT kind, at, student_ids, unknown_cards, known FROM trip_scan_lists
+WHERE trip_id = $1::bigint
+ORDER BY at, id
+`
+
+type TripScanListsRow struct {
+	Kind         string
+	At           time.Time
+	StudentIds   []int64
+	UnknownCards int32
+	Known        bool
+}
+
+// Trip detail → cabin scans (M8R.13, docs/05 §3): a to-school trip's "arrived with" list and a from-school trip's
+// departure scans, oldest first. The caller has loaded the trip in scope first (GetTrip).
+func (q *Queries) TripScanLists(ctx context.Context, tripID int64) ([]TripScanListsRow, error) {
+	rows, err := q.db.Query(ctx, tripScanLists, tripID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []TripScanListsRow{}
+	for rows.Next() {
+		var i TripScanListsRow
+		if err := rows.Scan(
+			&i.Kind,
+			&i.At,
+			&i.StudentIds,
+			&i.UnknownCards,
+			&i.Known,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const tripScanStudents = `-- name: TripScanStudents :many
+SELECT s.id, s.name, (s.status = 'active' AND s.transport
+                      AND (s.to_route_id = $1::bigint OR s.from_route_id = $1::bigint))::boolean AS on_route
+FROM students s
+WHERE s.id = ANY($2::bigint[])
+   OR (s.status = 'active' AND s.transport AND (s.to_route_id = $1::bigint OR s.from_route_id = $1::bigint))
+ORDER BY s.name, s.id
+`
+
+type TripScanStudentsRow struct {
+	ID      int64
+	Name    string
+	OnRoute bool
+}
+
+// Trip detail → cabin scans: the names of the students the scans found, and every active transport student of the
+// trip's route (on_route) so the portal can show who wasn't read.
+func (q *Queries) TripScanStudents(ctx context.Context, routeID int64, ids []int64) ([]TripScanStudentsRow, error) {
+	rows, err := q.db.Query(ctx, tripScanStudents, routeID, ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []TripScanStudentsRow{}
+	for rows.Next() {
+		var i TripScanStudentsRow
+		if err := rows.Scan(&i.ID, &i.Name, &i.OnRoute); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
