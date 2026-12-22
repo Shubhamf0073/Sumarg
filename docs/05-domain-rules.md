@@ -138,7 +138,8 @@ row 1); for a child on the bus it waits as `pending` for the bus's next cabin sc
 got off at the door's time (row 3), card found → `withdrawn` (row 6); a door read within `minRideS` of the child's
 last boarding is a duplicate; a card of no student → `unknown_card` alert, no trip → `no_trip`, as a tap. Each `SCAN`'s
 full set is rebuilt from scan `pv` (`unit_events.scan_cards`; if `pv` isn't on record only its `in` cards count as
-found and no absence is judged). On the scan's trip: found and not on the bus → board `method` scan at the bus's last
+found and no absence is judged; a found card of a child who already got off on this trip boards no one until a scan
+whose set is known — human decision 2026-12-22, M8R.4a). On the scan's trip: found and not on the bus → board `method` scan at the bus's last
 stop since the previous scan (row 2; the push goes when the scan arrives — no extra delay); on the bus, absent, and on
 the previous scan (or boarded since, or no previous scan) → nothing (row 4); absent twice in a row → got off at the
 bus's first stop after the child was last seen (latest scan that found them, or their board), `method` scan,

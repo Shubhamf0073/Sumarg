@@ -46,6 +46,7 @@ const (
 // rider is one student's state at a scan.
 type rider struct {
 	OnBoard  bool // latest boarding on the trip (not voided) is a board
+	GotOff   bool // latest boarding on the trip (not voided) is an alight
 	Pending  bool // a door "got off" waits for this scan
 	Found    bool // one of the student's cards is on this scan
 	Known    bool // the scan's full card set is known (else only Found counts: an absence can't be told)
@@ -65,7 +66,9 @@ func decide(r rider) verdict {
 		return vNone // the absence can't be told: wait for a scan whose set is known
 	case r.Empty:
 		return vNone // empty-bus finds are M8R.13's left-on-bus alert
-	case r.Found && !r.OnBoard && !r.OnPrev:
+	case r.Found && !r.OnBoard && !r.OnPrev && (r.Known || !r.GotOff):
+		// set not known: a card left on the bus after a got-off may flicker back into "in"; wait for a known scan
+		// (human decision 2026-12-22, M8R.4a)
 		return vBoardScan // "not on the last scan": a card left on the bus after a got-off boards no one again
 	case r.Found || !r.OnBoard || !r.Known:
 		return vNone
@@ -365,7 +368,7 @@ func scan(ctx context.Context, q *platformq.Queries, ev storedEvent, res *EventR
 			continue
 		}
 		st, has := state[s]
-		r := rider{OnBoard: has && st.Kind == "board", Found: found[s], Known: known, OnPrev: onPrev[s],
+		r := rider{OnBoard: has && st.Kind == "board", GotOff: has && st.Kind == "alight", Found: found[s], Known: known, OnPrev: onPrev[s],
 			SeenLast: prev == nil || onPrev[s] || (has && st.Kind == "board" && st.At.After(prev.At))}
 		if !prevKnownFor(prev) {
 			r.SeenLast = true // the previous scan's set isn't known: this absence counts as the first

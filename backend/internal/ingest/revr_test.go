@@ -14,6 +14,10 @@ func TestDecide(t *testing.T) {
 	}{
 		{"row 2: found, not on the bus → boarded, found by scan", rider{Found: true, Known: true}, vBoardScan},
 		{"row 2 with a partial set: found still counts", rider{Found: true}, vBoardScan},
+		{"partial set, got off on this trip: a card left on the bus waits for a known scan",
+			rider{Found: true, GotOff: true}, vNone},
+		{"known set, got off on this trip, not on the last scan → boarded again", rider{Found: true, GotOff: true,
+			Known: true}, vBoardScan},
 		{"found, not on the bus, but on the last scan → nothing (a card left on the bus)",
 			rider{Found: true, Known: true, OnPrev: true}, vNone},
 		{"row 1 confirmed: on the bus and found → nothing", rider{OnBoard: true, Found: true, Known: true}, vNone},

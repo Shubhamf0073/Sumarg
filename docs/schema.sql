@@ -826,6 +826,8 @@ CREATE TABLE unit_events (
 CREATE INDEX unit_events_vehicle_at ON unit_events (tenant_id, vehicle_id, at);
 CREATE INDEX unit_events_at ON unit_events (at);                     -- retention purge
 CREATE INDEX unit_events_no_trip ON unit_events (at) WHERE result = 'no_trip' AND kind = 'TAP';  -- re-check (M4.2)
+CREATE INDEX unit_events_door_pending ON unit_events (tenant_id, vehicle_id, at)
+    WHERE kind = 'DOOR' AND result = 'pending';                        -- Rev R scan settles these (M8R.4a)
 
 CREATE TABLE vehicle_live (                        -- latest state per bus (written by ingest at most every 30 s)
     tenant_id      bigint  NOT NULL REFERENCES tenants(id),

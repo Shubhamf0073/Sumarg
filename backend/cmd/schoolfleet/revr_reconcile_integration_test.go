@@ -122,6 +122,9 @@ func TestRevRReconcileTwoSchools(t *testing.T) {
 		ev(14, 360, "STOPPED", `{}`),
 		ev(15, 390, "MOVING", `{}`),
 		ev(16, 420, "SCAN", `{"id":4,"why":"stop","pv":3,"n":1}`), // row 5: absent twice → off at the 240 s stop
+		// pv 99 isn't on record (set unknown): Student-1's and Student-3's cards flicker back into "in" after they
+		// got off — no one boards again until a known scan (M8R.4a)
+		ev(17, 480, "SCAN", fmt.Sprintf(`{"id":5,"why":"stop","pv":99,"in":%s,"n":3}`, list(0, 2))),
 	}
 	handle(A.unit, stop1...)
 	handle(A.unit, rest...)
@@ -164,7 +167,7 @@ func TestRevRReconcileTwoSchools(t *testing.T) {
 		"Student-2 board scan +0; Student-3 board door +127; Student-3 alight scan +240 flagged"; got != want {
 		t.Fatalf("school A boardings:\n got %s\nwant %s", got, want)
 	}
-	if got, want := results(A), "2=board 4=scan 6=alight 7=withdrawn 8=board 10=scan 13=scan 16=scan"; got != want {
+	if got, want := results(A), "2=board 4=scan 6=alight 7=withdrawn 8=board 10=scan 13=scan 16=scan 17=scan"; got != want {
 		t.Fatalf("school A results: %s, want %s", got, want)
 	}
 	if got, want := boardings(B), "Student-1 board door +5; Student-1 alight door +605; "+
