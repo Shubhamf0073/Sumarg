@@ -12,6 +12,54 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const clearOpenNotOnBusOnTrip = `-- name: ClearOpenNotOnBusOnTrip :many
+UPDATE trip_not_boarded nb
+SET cleared_at = $1::timestamptz,
+    cleared_vehicle_id = $2::bigint,
+    cleared_trip_id = $3::bigint
+FROM trips t
+JOIN routes r ON r.tenant_id = t.tenant_id AND r.id = t.route_id
+JOIN trips rt ON rt.id = $3::bigint
+JOIN routes rr ON rr.tenant_id = rt.tenant_id AND rr.id = rt.route_id
+WHERE nb.student_id = $4::bigint
+  AND nb.cleared_at IS NULL
+  AND t.tenant_id = nb.tenant_id AND t.id = nb.trip_id
+  AND t.service_date = rt.service_date AND r.direction = rr.direction
+RETURNING nb.trip_id, nb.student_id
+`
+
+type ClearOpenNotOnBusOnTripRow struct {
+	TripID    int64
+	StudentID int64
+}
+
+// Manual mark → M8R.14: clears open trip_not_boarded rows for the student on trips of the same service_date and
+// direction as the manual mark's trip. Run under LockTenantNotOnBus.
+func (q *Queries) ClearOpenNotOnBusOnTrip(ctx context.Context, readAt time.Time, readVehicleID int64, readTripID int64, studentID int64) ([]ClearOpenNotOnBusOnTripRow, error) {
+	rows, err := q.db.Query(ctx, clearOpenNotOnBusOnTrip,
+		readAt,
+		readVehicleID,
+		readTripID,
+		studentID,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ClearOpenNotOnBusOnTripRow{}
+	for rows.Next() {
+		var i ClearOpenNotOnBusOnTripRow
+		if err := rows.Scan(&i.TripID, &i.StudentID); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const crewLastBoarding = `-- name: CrewLastBoarding :one
 SELECT id, kind, at, method, stop_id, (at > now() - make_interval(secs => $1::int))::boolean AS recent
 FROM boardings
@@ -46,7 +94,7 @@ func (q *Queries) CrewLastBoarding(ctx context.Context, minRideS int32, tripID i
 }
 
 const crewMarkTrip = `-- name: CrewMarkTrip :one
-SELECT t.id, t.status, t.route_id
+SELECT t.id, t.status, t.route_id, t.vehicle_id
 FROM trips t
 WHERE t.id = $1::bigint
   AND EXISTS (SELECT 1 FROM crew c
@@ -55,16 +103,22 @@ WHERE t.id = $1::bigint
 `
 
 type CrewMarkTripRow struct {
-	ID      int64
-	Status  string
-	RouteID int64
+	ID        int64
+	Status    string
+	RouteID   int64
+	VehicleID int64
 }
 
 // Manual mark: the trip, if I am its driver or attendant (no row → 404); status checked in Go.
 func (q *Queries) CrewMarkTrip(ctx context.Context, iD int64, userID int64) (CrewMarkTripRow, error) {
 	row := q.db.QueryRow(ctx, crewMarkTrip, iD, userID)
 	var i CrewMarkTripRow
-	err := row.Scan(&i.ID, &i.Status, &i.RouteID)
+	err := row.Scan(
+		&i.ID,
+		&i.Status,
+		&i.RouteID,
+		&i.VehicleID,
+	)
 	return i, err
 }
 
@@ -443,6 +497,26 @@ func (q *Queries) InsertManualBoarding(ctx context.Context, arg InsertManualBoar
 	return i, err
 }
 
+const lockNotOnBusAlert = `-- name: LockNotOnBusAlert :one
+SELECT id, status, details FROM alerts
+WHERE source_key = 'not_on_bus:' || $1::bigint AND kind = 'not_on_bus'
+FOR UPDATE
+`
+
+type LockNotOnBusAlertRow struct {
+	ID      int64
+	Status  string
+	Details []byte
+}
+
+// Manual mark → M8R.14: locks the trip's not_on_bus alert to update its details/student_id/resolution.
+func (q *Queries) LockNotOnBusAlert(ctx context.Context, tripID int64) (LockNotOnBusAlertRow, error) {
+	row := q.db.QueryRow(ctx, lockNotOnBusAlert, tripID)
+	var i LockNotOnBusAlertRow
+	err := row.Scan(&i.ID, &i.Status, &i.Details)
+	return i, err
+}
+
 const lockStudentBoardings = `-- name: LockStudentBoardings :exec
 SELECT pg_advisory_xact_lock(1, $1::int)
 `
@@ -451,6 +525,19 @@ SELECT pg_advisory_xact_lock(1, $1::int)
 // student id mod 2^31−1 (Go: locks.StudentBoardings; ingest's LockStudentTaps takes the same).
 func (q *Queries) LockStudentBoardings(ctx context.Context, lockKey int32) error {
 	_, err := q.db.Exec(ctx, lockStudentBoardings, lockKey)
+	return err
+}
+
+const lockTenantNotOnBus = `-- name: LockTenantNotOnBus :exec
+
+SELECT pg_advisory_xact_lock(4, $1::int)
+`
+
+// ═══ M8R.14: not_on_bus clearance on manual mark (under RLS, sf_app) ═══
+// Manual mark → M8R.14: serialises the school's not_on_bus clearance with ingest (taken strictly after key space 1).
+// Key space 4, key = tenant id mod 2^31−1 (Go: locks.TenantNotOnBus).
+func (q *Queries) LockTenantNotOnBus(ctx context.Context, lockKey int32) error {
+	_, err := q.db.Exec(ctx, lockTenantNotOnBus, lockKey)
 	return err
 }
 
@@ -551,4 +638,36 @@ func (q *Queries) SchoolCode(ctx context.Context) (string, error) {
 	var code string
 	err := row.Scan(&code)
 	return code, err
+}
+
+const updateNotOnBusAlert = `-- name: UpdateNotOnBusAlert :exec
+UPDATE alerts
+SET details = $1::jsonb,
+    student_id = $2::bigint,
+    status = CASE WHEN $3::boolean AND status <> 'resolved' THEN 'resolved' ELSE status END,
+    resolved_at = CASE WHEN $3::boolean AND status <> 'resolved' THEN GREATEST(at, $4::timestamptz) ELSE resolved_at END,
+    resolution = CASE WHEN $3::boolean AND status <> 'resolved' THEN $5::text ELSE resolution END
+WHERE id = $6::bigint AND kind = 'not_on_bus'
+`
+
+type UpdateNotOnBusAlertParams struct {
+	Details    []byte
+	StudentID  *int64
+	Resolve    bool
+	At         time.Time
+	Resolution string
+	ID         int64
+}
+
+// Manual mark → M8R.14: updates details and student_id, and resolves the alert when @resolve is true.
+func (q *Queries) UpdateNotOnBusAlert(ctx context.Context, arg UpdateNotOnBusAlertParams) error {
+	_, err := q.db.Exec(ctx, updateNotOnBusAlert,
+		arg.Details,
+		arg.StudentID,
+		arg.Resolve,
+		arg.At,
+		arg.Resolution,
+		arg.ID,
+	)
+	return err
 }

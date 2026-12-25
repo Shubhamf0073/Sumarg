@@ -392,6 +392,62 @@ func (q *Queries) StartTripByAdmin(ctx context.Context, iD int64, version int32)
 	return id, err
 }
 
+const tripNotBoarded = `-- name: TripNotBoarded :many
+SELECT nb.student_id, s.name AS student_name, nb.at, nb.cleared_at,
+       v.id AS cleared_vehicle_id, v.label AS cleared_bus_label, ct.id AS cleared_trip_id
+FROM trip_not_boarded nb
+JOIN students s ON s.tenant_id = nb.tenant_id AND s.id = nb.student_id
+LEFT JOIN vehicles v ON v.tenant_id = nb.tenant_id AND v.id = nb.cleared_vehicle_id
+                    AND ($1::bigint IS NULL OR v.campus_id = $1::bigint)
+LEFT JOIN trips ct   ON ct.tenant_id = nb.tenant_id AND ct.id = nb.cleared_trip_id
+                    AND EXISTS (SELECT 1 FROM routes cr
+                                WHERE cr.tenant_id = ct.tenant_id AND cr.id = ct.route_id
+                                  AND ($1::bigint IS NULL OR cr.campus_id = $1::bigint))
+WHERE nb.trip_id = $2::bigint
+ORDER BY (nb.cleared_at IS NOT NULL), s.name, nb.student_id
+`
+
+type TripNotBoardedRow struct {
+	StudentID        int64
+	StudentName      string
+	At               time.Time
+	ClearedAt        *time.Time
+	ClearedVehicleID *int64
+	ClearedBusLabel  *string
+	ClearedTripID    *int64
+}
+
+// Trip detail → not boarded (M8R.14, docs/05 §3): students judged not on any bus for this trip, and whether a
+// later read on another bus cleared them. The caller has loaded the trip in scope first (GetTrip); for a
+// campus-scoped user, clearing bus/trip details from another campus are masked to null (cleared_at stays visible).
+func (q *Queries) TripNotBoarded(ctx context.Context, scope *int64, tripID int64) ([]TripNotBoardedRow, error) {
+	rows, err := q.db.Query(ctx, tripNotBoarded, scope, tripID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []TripNotBoardedRow{}
+	for rows.Next() {
+		var i TripNotBoardedRow
+		if err := rows.Scan(
+			&i.StudentID,
+			&i.StudentName,
+			&i.At,
+			&i.ClearedAt,
+			&i.ClearedVehicleID,
+			&i.ClearedBusLabel,
+			&i.ClearedTripID,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const tripRouteCampus = `-- name: TripRouteCampus :one
 SELECT campus_id FROM routes
 WHERE id = $1::bigint

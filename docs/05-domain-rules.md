@@ -168,6 +168,30 @@ trip's start are never its "previous scan" or a sighting for the absence rules (
 cards' holders at the scan's time; a scan whose full set isn't known keeps only its new cards (`known` false). The
 portal's trip detail shows each list with the route's students not read (`GET /school/trips/{id}/scans`).
 
+As built (M8R.14; human decisions 2026-12-25, docs/09 V22): **not on the bus** (`trip_not_boarded`, distinct from
+parent-declared `absences`) records every active transport student of a trip's route who is not declared absent for
+that day and direction and was not found on **any** of the school's buses for that IST service day and direction
+(across non-voided `boardings`, `trip_scan_lists`, and `no_trip` card reads in `[planned_start − 30 min, judged_at +
+2 h]` on buses not running an opposite-direction trip). **To-school** trips are judged in ingest's trip follow-up when
+completed on their own IST service day (skipping next-day `00:30 IST` stale sweeps) only when the trip has attendance
+evidence (`trip_scan_lists` with `known` or non-empty `student_ids`, a non-voided `boardings` row, or a linked
+empty-bus scan / `left_on_bus` alert), so a dead unit or unknown-baseline empty scan never mass-marks a route absent.
+**From-school** trips are judged both at the end of a `SCAN` batch and in the trip follow-up (after
+`AttachCampusScans`) once the trip has `>= 3` `camp`/`dep` scan lists including at least one `dep` list (so parked
+reboot `camp` scans never fire before departure), or a `dep` list plus a post-`dep` moving cabin scan, or ends
+same-day with a `trip_scan_lists` row (`known` or non-empty `student_ids`) or non-voided `boardings`. Each trip is
+stamped `trips.not_on_bus_judged_at` once judged (even when zero students are missing), so clean trips are evaluated
+at most once. One `high`
+`not_on_bus` alert is raised per trip (`source_key` `not_on_bus:<trip>`, `student_id` set when one student else null,
+`details`: `direction`, `student_ids`, `cleared`), pushing only the campus's transport desk (owners, admins,
+transport managers; count only, no child names, zero parent or crew push). A later qualifying read of a listed student
+(non-`empty` `DOOR`/`TAP`/`SCAN`, including `no_trip` reads within `[planned_start − 30 min, judged_at + 4 h]` on a
+bus not running an opposite-direction trip, or a driver-app manual `board`/`alight` mark) sets `cleared_at`,
+`cleared_vehicle_id`, and `cleared_trip_id` on `trip_not_boarded`, moves the student from `student_ids` to `cleared`
+in the alert's `details`, updates `student_id`, and auto-resolves the alert (`Read on another bus`) once no missing
+students remain. Judgment and clearance serialise per school under advisory lock key space 4 (`locks.TenantNotOnBus`,
+always taken after key spaces 1–3). `GET /school/trips/{id}/scans` returns `not_boarded` alongside the scan lists.
+
 - RFID tap → server recomputes direction from the student's last boarding on the trip before the tap: none →
   `board`; less than `minRideS` (90 s, `ingest.MinRideS`) after a board **or an alight** → duplicate (stored as an
   event, no boarding — a second tap when getting off must not put the child back on the bus); an open board → `alight`;
@@ -198,7 +222,7 @@ portal's trip detail shows each list with the route's students not read (`GET /s
 - Corrections: admin voids a boarding with a reason (row kept, `voided_at`).
 
 ## 4. Alerts
-Severity: `sos` critical; `not_dropped`, `left_on_bus` (M8R.13), `power_cut`, `tamper`, `route_deviation`,
+Severity: `sos` critical; `not_dropped`, `left_on_bus` (M8R.13), `not_on_bus` (M8R.14), `power_cut`, `tamper`, `route_deviation`,
 `inspection_failed`, `late_start`, and `unit_offline` on a started trip high (`late_start`, `unit_offline`: human decisions 2026-12-16); others normal.
 Overspeed: speed > `speed_limit_kmph` for ≥ 20 s (unit pre-filters, server confirms) — one alert per episode.
 Route deviation: > 300 m from the route polyline for ≥ 2 min during a trip. Unit offline: no message for 10 min
@@ -210,7 +234,8 @@ the owner or an admin only (transport managers read them); school-wide only by a
 
 As built (M4.3a; human decisions 2026-12-08):
 - An alert whose condition clears **stays open** until staff resolve it; the clear time goes into its details
-  (`ended_at` for an episode, `restored_at` for a power cut).
+  (`ended_at` for an episode, `restored_at` for a power cut). Exception (M8R.14): a `not_on_bus` alert auto-resolves
+  (`Read on another bus`) once a later read clears every student in its `student_ids`.
 - **Overspeed / route deviation** (ingest, in the positions' transaction, per bus): an *episode* starts at the first
   fix over the school's `speed_limit_kmph` (fixes without a speed are skipped) / more than 300 m from the route's
   stored road path, and is confirmed — one alert, `source_key`

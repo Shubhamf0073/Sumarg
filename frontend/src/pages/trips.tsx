@@ -194,7 +194,7 @@ function TripDetail({ trip: t, canEdit }: { trip: Trip; canEdit: boolean }) {
           </span>
         </div>
       )}
-      {t.unit_uid && t.started_at && <CabinScans trip={t} />}
+      {t.started_at && <CabinScans trip={t} />}
       {canEdit && <StartEnd trip={t} />}
       {canEdit && t.status === "scheduled" && (
         <form
@@ -263,7 +263,10 @@ function CabinScans({ trip: t }: { trip: Trip }) {
   if (q.error) return <ErrorBanner message={q.error.message} />;
   const scans = [...(q.data.departure ?? []), ...(q.data.arrived ? [q.data.arrived] : [])];
   const route = q.data.route_students ?? [];
-  if (scans.length === 0) return <div className="mut fs12">No cabin scans kept for this trip.</div>;
+  const notBoarded = q.data.not_boarded ?? [];
+  if (scans.length === 0 && notBoarded.length === 0) {
+    return t.unit_uid ? <div className="mut fs12">No cabin scans kept for this trip.</div> : null;
+  }
   return (
     <div style={{ display: "grid", gap: 6, paddingTop: 4 }}>
       {scans.map((s) => {
@@ -287,6 +290,26 @@ function CabinScans({ trip: t }: { trip: Trip }) {
           </div>
         );
       })}
+      {notBoarded.length > 0 && (
+        <div style={{ display: "grid", gap: 4 }}>
+          <div className="sb6 fs13">Not on the bus</div>
+          {notBoarded.map((nb) => (
+            <div
+              key={`${nb.student_id}-${nb.at}`}
+              className="row fs12"
+              style={{ gap: 8, flexWrap: "wrap" }}
+            >
+              <span>{nb.student_name}</span>
+              <span className="mut num">{formatTime(nb.at)}</span>
+              {nb.cleared_at && (
+                <span className="bd bd-green">
+                  Found on {nb.cleared_bus_label ?? "another bus"} · {formatTime(nb.cleared_at)}
+                </span>
+              )}
+            </div>
+          ))}
+        </div>
+      )}
     </div>
   );
 }

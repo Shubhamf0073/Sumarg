@@ -474,4 +474,14 @@ func TestRevRMissedAndGhost(t *testing.T) {
 	if len(scans[1].Out) != 0 || scans[1].N != 1 {
 		t.Fatalf("ghost: scan after Sola %+v, the card is still in", scans[1])
 	}
+
+	// Rev R from-school campus departure scans (M8R.14): camp, camp, dep, stop, empty, empty.
+	_, scans = events("rev-r-not-on-bus")
+	var whys []string
+	for _, sc := range scans {
+		whys = append(whys, sc.Why)
+	}
+	if want := []string{"camp", "camp", "dep", "stop", "empty", "empty"}; !slices.Equal(whys, want) {
+		t.Fatalf("rev-r-not-on-bus scan whys = %v, want %v", whys, want)
+	}
 }

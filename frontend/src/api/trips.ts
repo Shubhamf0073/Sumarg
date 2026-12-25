@@ -6,6 +6,7 @@ import type { components } from "./schema";
 export type Trip = components["schemas"]["Trip"];
 export type TripAdd = components["schemas"]["TripAdd"];
 export type TripScans = components["schemas"]["TripScans"];
+export type TripNotBoardedItem = components["schemas"]["TripNotBoardedItem"];
 export type ScanList = components["schemas"]["ScanList"];
 
 const TRIPS = ["school", "trips"] as const;

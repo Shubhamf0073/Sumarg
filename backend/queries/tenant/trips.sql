@@ -146,3 +146,20 @@ FROM students s
 WHERE s.id = ANY(@ids::bigint[])
    OR (s.status = 'active' AND s.transport AND (s.to_route_id = @route_id::bigint OR s.from_route_id = @route_id::bigint))
 ORDER BY s.name, s.id;
+
+-- name: TripNotBoarded :many
+-- Trip detail → not boarded (M8R.14, docs/05 §3): students judged not on any bus for this trip, and whether a
+-- later read on another bus cleared them. The caller has loaded the trip in scope first (GetTrip); for a
+-- campus-scoped user, clearing bus/trip details from another campus are masked to null (cleared_at stays visible).
+SELECT nb.student_id, s.name AS student_name, nb.at, nb.cleared_at,
+       v.id AS cleared_vehicle_id, v.label AS cleared_bus_label, ct.id AS cleared_trip_id
+FROM trip_not_boarded nb
+JOIN students s ON s.tenant_id = nb.tenant_id AND s.id = nb.student_id
+LEFT JOIN vehicles v ON v.tenant_id = nb.tenant_id AND v.id = nb.cleared_vehicle_id
+                    AND (sqlc.narg(scope)::bigint IS NULL OR v.campus_id = sqlc.narg(scope)::bigint)
+LEFT JOIN trips ct   ON ct.tenant_id = nb.tenant_id AND ct.id = nb.cleared_trip_id
+                    AND EXISTS (SELECT 1 FROM routes cr
+                                WHERE cr.tenant_id = ct.tenant_id AND cr.id = ct.route_id
+                                  AND (sqlc.narg(scope)::bigint IS NULL OR cr.campus_id = sqlc.narg(scope)::bigint))
+WHERE nb.trip_id = @trip_id::bigint
+ORDER BY (nb.cleared_at IS NOT NULL), s.name, nb.student_id;

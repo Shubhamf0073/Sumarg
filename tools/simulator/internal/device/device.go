@@ -133,11 +133,12 @@ const EmptyScansS = emptyScan2
 
 // item is one thing on the timeline.
 type item struct {
-	atS   float64
-	order int // ties: events, fix, reconnect, trip end
-	fix   bool
-	kind  string // event kind, or "drop" / "reconnect"
-	act   scenario.Action
+	atS     float64
+	order   int // ties: events, fix, reconnect, trip end
+	fix     bool
+	kind    string // event kind, or "drop" / "reconnect"
+	scanWhy string // SCAN d.why override (camp, dep, stop, empty)
+	act     scenario.Action
 }
 
 type unit struct {
@@ -227,18 +228,34 @@ func timeline(sc *scenario.Scenario, plan *motion.Plan, cfg Config) []item {
 	}
 	if sc.RevR { // stopped/moving, a cabin scan after each stop, empty-bus scans after the route
 		names := sc.StopNames()
+		fromSchool := sc.Route.Direction == "from_school"
 		for i, n := range names {
 			w, _ := plan.Stop(n)
 			items = append(items, item{atS: w.ArriveS, order: 0, kind: protocol.KindStopped})
+			if fromSchool && i == 0 {
+				// Two campus scans while loading at the campus before moving off (M8R.13/M8R.14, docs/05 §3).
+				for _, dt := range []float64{scanDelayS, 2 * scanDelayS} {
+					if w.ArriveS+dt < w.DepartS {
+						items = append(items, item{atS: w.ArriveS + dt, order: 1, kind: protocol.KindScan,
+							scanWhy: protocol.ScanCampus, act: scenario.Action{Stop: n}})
+					}
+				}
+			}
 			if i < len(names)-1 || w.DepartS < total {
+				why := protocol.ScanStop
+				if fromSchool && i == 0 {
+					why = protocol.ScanDepart
+				}
 				items = append(items, item{atS: w.DepartS, order: 1, kind: protocol.KindMoving},
 					item{atS: math.Min(w.DepartS+scanDelayS, total), order: 1, kind: protocol.KindScan,
-						act: scenario.Action{Stop: n}})
+						scanWhy: why, act: scenario.Action{Stop: n}})
 			}
 		}
 		items = append(items, item{atS: total, order: 5, kind: "IGN_OFF"},
-			item{atS: total + emptyScan1, order: 1, kind: protocol.KindScan, act: scenario.Action{Stop: "empty"}},
-			item{atS: total + emptyScan2, order: 1, kind: protocol.KindScan, act: scenario.Action{Stop: "empty"}})
+			item{atS: total + emptyScan1, order: 1, kind: protocol.KindScan, scanWhy: protocol.ScanEmpty,
+				act: scenario.Action{Stop: "empty"}},
+			item{atS: total + emptyScan2, order: 1, kind: protocol.KindScan, scanWhy: protocol.ScanEmpty,
+				act: scenario.Action{Stop: "empty"}})
 	}
 	if us := sc.UnitStart; us != nil && cfg.StartTrip != 0 { // before a tap at the same moment
 		w, _ := plan.Stop(us.Stop)
@@ -423,13 +440,18 @@ func (u *unit) scan(it item) error {
 		}
 	}
 	u.scanID++
-	d := protocol.ScanDetail{ID: u.scanID, Why: protocol.ScanStop, N: len(found), Emp: ptr(0)} // empty lists left out
+	why := it.scanWhy
+	if why == "" {
+		why = protocol.ScanStop
+		if it.act.Stop == "empty" {
+			why = protocol.ScanEmpty
+		}
+	}
+	d := protocol.ScanDetail{ID: u.scanID, Why: why, N: len(found), Emp: ptr(0)} // empty lists left out
 	if len(found) == 0 {
 		d.Emp = ptr(1)
 	}
-	if it.act.Stop == "empty" {
-		d.Why = protocol.ScanEmpty
-	} else if u.lastScan != nil {
+	if d.Why != protocol.ScanEmpty && u.lastScan != nil {
 		d.Pv = ptr(u.scanID - 1)
 		for c := range u.lastScan {
 			if !found[c] {

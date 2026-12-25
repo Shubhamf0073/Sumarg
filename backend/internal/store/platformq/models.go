@@ -601,6 +601,19 @@ type Trip struct {
 	InspectionOverrideBy     *int64
 	InspectionOverrideAt     *time.Time
 	InspectionOverrideReason *string
+	NotOnBusJudgedAt         *time.Time
+}
+
+type TripNotBoarded struct {
+	ID               int64
+	TenantID         int64
+	TripID           int64
+	StudentID        int64
+	At               time.Time
+	ClearedAt        *time.Time
+	ClearedVehicleID *int64
+	ClearedTripID    *int64
+	CreatedAt        time.Time
 }
 
 type TripScanList struct {

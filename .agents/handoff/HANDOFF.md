@@ -4,21 +4,22 @@
 
 ## Current Snapshot
 - **Milestone**: `M8R` (Rev R tapless UHF boarding unit, vendor GPS, no SOS)
-- **Base Commit**: `f61382b` (`UI-REDESIGN-01: redesign portal and mobile with Hallway and Midnight modes`)
-- **Next Candidate Task**: `M8R.14` — *Not on the bus* (`[carbon] [review]`, `docs/09 V22`)
+- **Last Completed Task**: `M8R.14` — *Not on the bus* (`00039_not_on_bus.sql`, `trip_not_boarded`, `not_on_bus` high alert + `InboxAlert.students`, cross-bus clearance, portal/mobile `en`/`gu`/`hi`, `rev-r-not-on-bus` simulator; all 5 Carbon gates passed)
+- **Next Candidate Task**: `M8R.26` — *Automatic trip start* (`[carbon] [review]`, `docs/09 V37`)
 - **Hold Mode**: `false` (Active Antigravity multi-agent workflow enabled)
 - **Active Writer Lock**: `none`
 
-## Carbon Adversarial, Verification & Customer Gates
-- **Resilience & Traffic Challenger (`chaos-breaker` on Carbon)**: `PENDING` (run `/chaos-break` on `f61382b` or after `M8R.14` build)
-- **Adversarial AppSec Auditor (`security-hacker` on Carbon)**: `PENDING` (run `/security-hack` on `f61382b` or after `M8R.14` build)
-- **Code & Integration (`qa-verifier` on Carbon)**: `PENDING` (for `M8R.14`)
-- **Security, RLS & Protocol (`sec-auditor` on Carbon)**: `PENDING` (for `M8R.14`)
-- **Indian Customer Council (`customer-india` on Carbon)**: Ready for post-redesign UAT on `f61382b` or next customer-facing delta
+## Carbon Adversarial, Verification & Customer Gates (for `M8R.26`)
+- **Resilience & Traffic Challenger (`chaos-breaker` on Carbon)**: `PENDING`
+- **Adversarial AppSec Auditor (`security-hacker` on Carbon)**: `PENDING`
+- **Code & Integration (`qa-verifier` on Carbon)**: `PENDING`
+- **Security, RLS & Protocol (`sec-auditor` on Carbon)**: `PENDING`
+- **Indian Customer Council (`customer-india` on Carbon)**: `PENDING` (live IDE `/browser` UAT on Hallway & Midnight + `M8R.14` also available anytime)
 
 ## Active Decisions & Constraints to Preserve
 - **UI/UX Baseline**: Hallway and Midnight modes (`f61382b`) are live across `frontend/` and `mobile/`. Preserve server-driven feature switches (`M8R.11`/`M8R.11a`: `sos`, `live_location`, `boarding_photos` off by default), 3-role app (`(parent)`, `(driver)`, `(staff)`), and `en`/`gu`/`hi` localization.
 - **Rev R Domain Separation (`DR-01..DR-08`)**: Keep parent-declared absence, automatic `not_on_bus` (`M8R.14`), explicit missing-rider reports, and empty-bus `left_on_bus` (`M8R.13`) strictly distinct. A UHF tag read or silence never proves physical child location by itself.
+- **Confirmed `M8R.14` (`V22`) Ruling (2026-12-25)**: Store per-student rows in forced-RLS `trip_not_boarded` (never `absences`), raise one `high` `not_on_bus` alert per trip (`not_on_bus:<trip>`, staff push + portal bell, no parent/crew push), judge `to_school` on same-day trip end with scan/boarding evidence (skipping next-day `00:30` sweeps and silent units) and `from_school` at `>= 3` `camp`/`dep` scans (or `dep` + moving scan / trip end), match same-day + same-direction `boardings` / `trip_scan_lists` / same-window `no_trip` reads across all school buses, and clear `trip_not_boarded` + auto-resolve the alert when all listed students clear under advisory lock space `4` (`locks.TenantNotOnBus`).
 - **Driver Phone Constraint**: Some buses operate without an active driver smartphone/session; trip lifecycle (`M8R.16`, `M8R.26`, `M8R.29`) and `M8R.14` campus-end judgment must degrade safely when no crew session exists.
 
 ## Live Session Status (Auto-Updated on Turn Stop)

@@ -177,7 +177,7 @@ func tripScans(ctx context.Context, id int64) (*TripScans, error) {
 		return nil, fmt.Errorf("trips: scan students: %w", err)
 	}
 	byID := make(map[int64]tenantq.TripScanStudentsRow, len(studs))
-	out := &TripScans{Departure: []ScanList{}, RouteStudents: []RouteStudent{}}
+	out := &TripScans{Departure: []ScanList{}, RouteStudents: []RouteStudent{}, NotBoarded: []TripNotBoardedItem{}}
 	for _, s := range studs {
 		byID[s.ID] = s
 		if s.OnRoute {
@@ -196,6 +196,21 @@ func tripScans(ctx context.Context, id int64) (*TripScans, error) {
 		} else {
 			out.Departure = append(out.Departure, sl)
 		}
+	}
+	notBoarded, err := q.TripNotBoarded(ctx, p.Scope(), id)
+	if err != nil {
+		return nil, fmt.Errorf("trips: not boarded: %w", err)
+	}
+	for _, nb := range notBoarded {
+		out.NotBoarded = append(out.NotBoarded, TripNotBoardedItem{
+			StudentID:        nb.StudentID,
+			StudentName:      nb.StudentName,
+			At:               nb.At,
+			ClearedAt:        nb.ClearedAt,
+			ClearedVehicleID: nb.ClearedVehicleID,
+			ClearedBusLabel:  nb.ClearedBusLabel,
+			ClearedTripID:    nb.ClearedTripID,
+		})
 	}
 	return out, nil
 }

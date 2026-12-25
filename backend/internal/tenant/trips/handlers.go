@@ -157,11 +157,23 @@ type ScanList struct {
 	UnknownCards int32         `json:"unknown_cards" doc:"cards found that are no student's"`
 }
 
+// TripNotBoardedItem is a student judged not on any bus for this trip (docs/05 §3, M8R.14).
+type TripNotBoardedItem struct {
+	StudentID        int64      `json:"student_id"`
+	StudentName      string     `json:"student_name"`
+	At               time.Time  `json:"at"`
+	ClearedAt        *time.Time `json:"cleared_at"`
+	ClearedVehicleID *int64     `json:"cleared_vehicle_id"`
+	ClearedBusLabel  *string    `json:"cleared_bus_label"`
+	ClearedTripID    *int64     `json:"cleared_trip_id"`
+}
+
 // TripScans is a trip's cabin-scan lists.
 type TripScans struct {
-	Arrived       *ScanList      `json:"arrived" doc:"to-school trips; null = no scan yet"`
-	Departure     []ScanList     `json:"departure" doc:"from-school trips, oldest first"`
-	RouteStudents []RouteStudent `json:"route_students"`
+	Arrived       *ScanList            `json:"arrived" doc:"to-school trips; null = no scan yet"`
+	Departure     []ScanList           `json:"departure" doc:"from-school trips, oldest first"`
+	RouteStudents []RouteStudent       `json:"route_students"`
+	NotBoarded    []TripNotBoardedItem `json:"not_boarded" doc:"students judged not on any bus for this trip (M8R.14)"`
 }
 
 type scansOut struct{ Body TripScans }

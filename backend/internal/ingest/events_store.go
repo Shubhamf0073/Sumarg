@@ -45,6 +45,7 @@ func (s DBPipeline) StoreEvents(ctx context.Context, u Unit, evs []Event, receiv
 		if err != nil {
 			return err
 		}
+		var nb notOnBusBatch
 		for _, e := range evs {
 			if pl.AllocatedAt == nil || e.At.Before(*pl.AllocatedAt) {
 				res.BeforeAllocation++ // a previous school's journal, or a clock fault (docs/05 §13)
@@ -74,11 +75,11 @@ func (s DBPipeline) StoreEvents(ctx context.Context, u Unit, evs []Event, receiv
 					received: received}
 				switch e.Kind {
 				case protocol.KindTap:
-					err = tap(ctx, q, ev, &res)
+					err = tap(ctx, q, ev, &res, &nb)
 				case protocol.KindDoor:
-					err = door(ctx, q, ev, &res)
+					err = door(ctx, q, ev, &res, &nb)
 				case protocol.KindScan:
-					err = scan(ctx, q, ev, &res)
+					err = scan(ctx, q, ev, &res, &nb)
 				case protocol.KindSOS:
 					if s.NoSOS {
 						err = q.SetEventOutcome(ctx, resultIgnored, nil, ev.tenant, ev.id)
@@ -101,6 +102,13 @@ func (s DBPipeline) StoreEvents(ctx context.Context, u Unit, evs []Event, receiv
 					return err
 				}
 			}
+		}
+		if !nb.empty() {
+			raised, err := nb.flush(ctx, q, u.TenantID)
+			if err != nil {
+				return err
+			}
+			res.Alerts += raised
 		}
 		return nil
 	})
@@ -159,7 +167,7 @@ func tripAt(ctx context.Context, q *platformq.Queries, ev storedEvent, hint *int
 // tap decides what a new TAP is (docs/05 §3): the server, not the unit's r. Card of no student → unknown_card
 // alert; no trip on the bus → event only; else board / alight / duplicate from the student's last boarding on the
 // trip, MinRideS apart. A card of a student not on this route still boards (never block a child).
-func tap(ctx context.Context, q *platformq.Queries, ev storedEvent, res *EventResult) error {
+func tap(ctx context.Context, q *platformq.Queries, ev storedEvent, res *EventResult, nb *notOnBusBatch) error {
 	var d tapIn
 	if err := json.Unmarshal(ev.D, &d); err != nil {
 		return fmt.Errorf("tap d: %w", err) // schema-validated; can't happen
@@ -177,7 +185,7 @@ func tap(ctx context.Context, q *platformq.Queries, ev storedEvent, res *EventRe
 	if t != nil {
 		trip = &tapTrip{ID: t.ID, RouteID: t.RouteID}
 	}
-	return tapOnTrip(ctx, q, ev, d.UID, trip, res)
+	return tapOnTrip(ctx, q, ev, d.UID, trip, res, nb)
 }
 
 // tapTrip is the trip a tap is decided on.
@@ -186,7 +194,7 @@ type tapTrip struct{ ID, RouteID int64 }
 // tapOnTrip decides a TAP on trip (nil = none at its time): the rest of tap, shared with the no_trip re-check,
 // which passes the trip that took the tap since (M4.2).
 func tapOnTrip(ctx context.Context, q *platformq.Queries, ev storedEvent, uid string, trip *tapTrip,
-	res *EventResult) error {
+	res *EventResult, nb *notOnBusBatch) error {
 	var tripID *int64
 	if trip != nil {
 		tripID = &trip.ID
@@ -198,6 +206,7 @@ func tapOnTrip(ctx context.Context, q *platformq.Queries, ev storedEvent, uid st
 	if err != nil {
 		return err
 	}
+	nb.addClear(ev.bus, tripID, ev.At, student)
 	if trip == nil {
 		res.NoTrip++
 		return q.SetEventOutcome(ctx, resultNoTrip, nil, ev.tenant, ev.id)

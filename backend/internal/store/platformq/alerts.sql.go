@@ -269,9 +269,18 @@ SELECT a.tenant_id, u.id, 'alert', 'push',
                    WHEN 'tamper' THEN 'Bus unit tampered' WHEN 'sos' THEN 'SOS'
                    WHEN 'late_start' THEN 'Bus not started' WHEN 'not_dropped' THEN 'Child not dropped'
                    WHEN 'unit_offline' THEN 'Bus unit offline' WHEN 'left_on_bus' THEN 'Child or card left on bus'
+                   WHEN 'not_on_bus' THEN 'Not on the bus'
                    ELSE 'Bus alert' END,
-       v.label || CASE WHEN r.code IS NOT NULL THEN ' (' || r.code || ')' ELSE '' END || ' at '
-         || to_char(a.at AT TIME ZONE 'Asia/Kolkata', 'HH24:MI'),
+       CASE WHEN a.kind = 'not_on_bus' THEN
+           v.label || CASE WHEN r.code IS NOT NULL THEN ' (' || r.code || ')' ELSE '' END || ': '
+             || CASE coalesce(jsonb_array_length(a.details->'student_ids'), 0)
+                WHEN 1 THEN '1 student not found on any bus'
+                ELSE coalesce(jsonb_array_length(a.details->'student_ids'), 0)::text || ' students not found on any bus'
+                END
+       ELSE
+           v.label || CASE WHEN r.code IS NOT NULL THEN ' (' || r.code || ')' ELSE '' END || ' at '
+             || to_char(a.at AT TIME ZONE 'Asia/Kolkata', 'HH24:MI')
+       END,
        jsonb_build_object('screen', 'alert', 'alert_id', a.id, 'kind', a.kind, 'severity', a.severity,
                           'bus', v.label, 'route', r.code, 'trip_id', a.trip_id),
        'alert:' || a.id || ':' || u.id

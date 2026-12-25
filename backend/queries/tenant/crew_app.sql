@@ -50,7 +50,7 @@ ORDER BY t.id, s.name, s.id;
 
 -- name: CrewMarkTrip :one
 -- Manual mark: the trip, if I am its driver or attendant (no row → 404); status checked in Go.
-SELECT t.id, t.status, t.route_id
+SELECT t.id, t.status, t.route_id, t.vehicle_id
 FROM trips t
 WHERE t.id = @id::bigint
   AND EXISTS (SELECT 1 FROM crew c
@@ -178,3 +178,43 @@ VALUES (app_tenant(), sqlc.narg(trip_id)::bigint, sqlc.narg(vehicle_id)::bigint,
         @photo_file_ids::bigint[], @user_id::bigint, @source_key::text)
 ON CONFLICT (tenant_id, source_key) WHERE source_key IS NOT NULL DO NOTHING
 RETURNING id;
+
+-- ═══ M8R.14: not_on_bus clearance on manual mark (under RLS, sf_app) ═══
+
+-- name: LockTenantNotOnBus :exec
+-- Manual mark → M8R.14: serialises the school's not_on_bus clearance with ingest (taken strictly after key space 1).
+-- Key space 4, key = tenant id mod 2^31−1 (Go: locks.TenantNotOnBus).
+SELECT pg_advisory_xact_lock(4, @lock_key::int);
+
+-- name: ClearOpenNotOnBusOnTrip :many
+-- Manual mark → M8R.14: clears open trip_not_boarded rows for the student on trips of the same service_date and
+-- direction as the manual mark's trip. Run under LockTenantNotOnBus.
+UPDATE trip_not_boarded nb
+SET cleared_at = @read_at::timestamptz,
+    cleared_vehicle_id = @read_vehicle_id::bigint,
+    cleared_trip_id = @read_trip_id::bigint
+FROM trips t
+JOIN routes r ON r.tenant_id = t.tenant_id AND r.id = t.route_id
+JOIN trips rt ON rt.id = @read_trip_id::bigint
+JOIN routes rr ON rr.tenant_id = rt.tenant_id AND rr.id = rt.route_id
+WHERE nb.student_id = @student_id::bigint
+  AND nb.cleared_at IS NULL
+  AND t.tenant_id = nb.tenant_id AND t.id = nb.trip_id
+  AND t.service_date = rt.service_date AND r.direction = rr.direction
+RETURNING nb.trip_id, nb.student_id;
+
+-- name: LockNotOnBusAlert :one
+-- Manual mark → M8R.14: locks the trip's not_on_bus alert to update its details/student_id/resolution.
+SELECT id, status, details FROM alerts
+WHERE source_key = 'not_on_bus:' || @trip_id::bigint AND kind = 'not_on_bus'
+FOR UPDATE;
+
+-- name: UpdateNotOnBusAlert :exec
+-- Manual mark → M8R.14: updates details and student_id, and resolves the alert when @resolve is true.
+UPDATE alerts
+SET details = @details::jsonb,
+    student_id = sqlc.narg(student_id)::bigint,
+    status = CASE WHEN @resolve::boolean AND status <> 'resolved' THEN 'resolved' ELSE status END,
+    resolved_at = CASE WHEN @resolve::boolean AND status <> 'resolved' THEN GREATEST(at, @at::timestamptz) ELSE resolved_at END,
+    resolution = CASE WHEN @resolve::boolean AND status <> 'resolved' THEN @resolution::text ELSE resolution END
+WHERE id = @id::bigint AND kind = 'not_on_bus';

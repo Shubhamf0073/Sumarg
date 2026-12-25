@@ -2,7 +2,7 @@
   "schema_version": 1,
   "project": "Sumarg",
   "milestone": "M8R",
-  "active_task": "M8R.14",
+  "active_task": "M8R.26",
   "active_task_tags": [
     "carbon",
     "review"
@@ -11,9 +11,9 @@
   "hold": false,
   "strict_surface_lock": false,
   "active_writer_surface": "none",
-  "last_surface": "ide",
+  "last_surface": "cli",
   "last_agent": "mgr-eng-lead",
-  "last_model": "gemini-4-carbon",
+  "last_model": "gemini-4-neon",
   "last_updated_utc": "2026-12-25T10:35:25Z",
   "base_commit": "f61382b",
   "step_limits": {
@@ -40,20 +40,15 @@
     "security_hacker": "PENDING",
     "qa_verifier": "PENDING",
     "sec_auditor": "PENDING",
-    "customer_india": "READY_FOR_UAT_ON_f61382b"
+    "customer_india": "PENDING"
   },
-  "modified_files": [
-    ".gitignore",
-    "README.md",
-    "AGENTS.md",
-    "tools/agy/run.sh"
-  ],
+  "modified_files": [],
   "recommended_next": {
     "surface": "cli",
     "agent": "exec-cpo",
     "model": "gemini-4-carbon",
     "effort": "high",
-    "prompt": "/org-decision Resolve M8R.14 open edge cases (V22: campus end evidence without driver phone, no-trip scans, other-bus clearance) before coding."
+    "prompt": "/decide Resolve M8R.26 open edge cases (V37: what card-read trigger starts a scheduled trip, inspection/earlier-running-trip guards, and replaying no_trip Rev R DOOR/SCAN reads on auto-start)."
   },
   "last_stop_verification": "CLEAN"
 }

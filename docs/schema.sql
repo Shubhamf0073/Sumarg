@@ -682,6 +682,7 @@ CREATE TABLE trips (
     inspection_override_by     bigint,               -- staff let a trip with a failed inspection start (docs/05 §1)
     inspection_override_at     timestamptz,
     inspection_override_reason text,
+    not_on_bus_judged_at       timestamptz,          -- M8R.14: stamped once judged (even when 0 students missing)
     UNIQUE (tenant_id, id),
     UNIQUE (tenant_id, route_id, service_date),
     FOREIGN KEY (tenant_id, route_id)          REFERENCES routes (tenant_id, id),
@@ -727,6 +728,26 @@ CREATE TABLE trip_scan_lists (                     -- Rev R cabin scans kept wit
     FOREIGN KEY (tenant_id, trip_id) REFERENCES trips (tenant_id, id)
 );
 CREATE UNIQUE INDEX trip_scan_lists_arrived ON trip_scan_lists (tenant_id, trip_id) WHERE kind = 'arrived';
+
+CREATE TABLE trip_not_boarded (                    -- Rev R students judged not on any bus (docs/05 §3, M8R.14);
+                                                   -- distinct from parent absences. Cleared on a later read.
+    id                 bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    tenant_id          bigint  NOT NULL REFERENCES tenants(id),
+    trip_id            bigint  NOT NULL,
+    student_id         bigint  NOT NULL,
+    at                 timestamptz NOT NULL,       -- when judged
+    cleared_at         timestamptz,                -- set by a later read on another bus (same day + direction)
+    cleared_vehicle_id bigint,
+    cleared_trip_id    bigint,
+    created_at         timestamptz NOT NULL DEFAULT now(),
+    UNIQUE (tenant_id, id),
+    UNIQUE (tenant_id, trip_id, student_id),
+    FOREIGN KEY (tenant_id, trip_id)            REFERENCES trips (tenant_id, id),
+    FOREIGN KEY (tenant_id, student_id)         REFERENCES students (tenant_id, id),
+    FOREIGN KEY (tenant_id, cleared_vehicle_id) REFERENCES vehicles (tenant_id, id),
+    FOREIGN KEY (tenant_id, cleared_trip_id)    REFERENCES trips (tenant_id, id)
+);
+CREATE INDEX trip_not_boarded_open ON trip_not_boarded (tenant_id, student_id) WHERE cleared_at IS NULL;
 
 CREATE TABLE inspections (                         -- driver pre-trip checklist (demo: Inspection)
     id             bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
@@ -850,6 +871,8 @@ CREATE INDEX unit_events_campus_no_trip ON unit_events (at)           -- campus 
     WHERE kind = 'SCAN' AND trip_id IS NULL AND d->>'why' IN ('camp', 'dep');
 CREATE INDEX unit_events_door_pending ON unit_events (tenant_id, vehicle_id, at)
     WHERE kind = 'DOOR' AND result = 'pending';                        -- Rev R scan settles these (M8R.4a)
+CREATE INDEX unit_events_no_trip_reads ON unit_events (tenant_id, at)  -- M8R.14: no_trip reads on phone-less buses
+    WHERE trip_id IS NULL AND kind IN ('DOOR', 'TAP', 'SCAN');
 
 CREATE TABLE vehicle_live (                        -- latest state per bus (written by ingest at most every 30 s)
     tenant_id      bigint  NOT NULL REFERENCES tenants(id),
@@ -875,7 +898,7 @@ CREATE TABLE alerts (
     tenant_id        bigint  NOT NULL REFERENCES tenants(id),
     kind             text    NOT NULL CHECK (kind IN ('sos','overspeed','route_deviation','late_start','delay',
                              'unit_offline','power_cut','tamper','not_dropped','unknown_card','inspection_failed',
-                             'left_on_bus')),                -- left_on_bus: Rev R empty-bus scan found cards (M8R.13)
+                             'left_on_bus','not_on_bus')),   -- left_on_bus: M8R.13; not_on_bus: M8R.14
     severity         text    NOT NULL CHECK (severity IN ('critical','high','normal')),
     vehicle_id       bigint,
     trip_id          bigint,
@@ -1101,6 +1124,8 @@ GRANT SELECT, INSERT, UPDATE ON
     inspections, boardings, absences, alerts, incidents, notifications, announcements, requests
     TO sf_app;
 GRANT SELECT ON tenants, subscriptions, platform_invoices, positions, vehicle_live, unit_events, trip_scan_lists TO sf_app;
+-- trip_not_boarded: written by ingest; driver/marks clears rows under RLS (never inserts or edits judgment columns).
+GRANT SELECT, UPDATE (cleared_at, cleared_vehicle_id, cleared_trip_id) ON trip_not_boarded TO sf_app;
 -- bus_units: column grant, never secret_hash (the MQTT secret's argon2id hash is read by ingest only).
 GRANT SELECT (id, uid, hw_rev, imei, iccid, fw_version, fw_channel, tenant_id, vehicle_id, status,
               installed_at, last_seen_at, last_status, created_at) ON bus_units TO sf_app;

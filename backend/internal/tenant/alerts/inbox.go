@@ -42,9 +42,16 @@ func fromRow(r tenantq.ListAlertsRow) InboxAlert {
 	if len(d) == 0 {
 		d = []byte("{}")
 	}
+	students := []AlertRef{}
+	if len(r.Students) > 0 {
+		var parsed []AlertRef
+		if err := json.Unmarshal(r.Students, &parsed); err == nil && parsed != nil {
+			students = parsed
+		}
+	}
 	return InboxAlert{ID: r.ID, Kind: r.Kind, Severity: r.Severity, Status: r.Status, At: r.At, Source: r.Source,
 		Bus: ref(r.VehicleID, r.BusLabel), Route: ref(r.RouteID, r.RouteCode), TripID: r.TripID,
-		Student: ref(r.StudentID, r.StudentName), Lat: r.Lat, Lon: r.Lon, Details: d,
+		Student: ref(r.StudentID, r.StudentName), Students: students, Lat: r.Lat, Lon: r.Lon, Details: d,
 		AcknowledgedBy: r.AcknowledgedBy, AcknowledgedAt: r.AcknowledgedAt, ResolvedBy: r.ResolvedBy,
 		ResolvedAt: r.ResolvedAt, Resolution: r.Resolution, CanClearUnit: r.CanClearUnit}
 }

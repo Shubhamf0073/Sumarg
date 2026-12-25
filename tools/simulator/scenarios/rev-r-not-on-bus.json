@@ -1,0 +1,41 @@
+{
+  "name": "rev-r-not-on-bus",
+  "description": "Rev R M8R.14 (docs/05 §3): a from-school bus runs 3 campus departure scans (camp, camp, dep); Student-1 boards at the school gate and gets off at Sola, while Student-2 (assigned to this route) is never read on any bus — raises one high not_on_bus alert.",
+  "rev_r": true,
+  "route": {
+    "code": "R-14",
+    "direction": "from_school",
+    "speed_kmh": 25,
+    "dwell_s": 60,
+    "path": [
+      { "at": [23.048, 72.524], "stop": "School gate", "radius_m": 80 },
+      { "at": [23.042, 72.516] },
+      { "at": [23.036, 72.508], "stop": "Sola" },
+      { "at": [23.033, 72.504] },
+      { "at": [23.03, 72.5], "stop": "Ghatlodia" }
+    ]
+  },
+  "report_s": 30,
+  "students": [
+    { "name": "Student-1", "card": "E28011606000020800000141", "stop": "Sola", "guardians": 1 },
+    { "name": "Student-2", "card": "E28011606000020800000142", "stop": "Ghatlodia", "guardians": 1 }
+  ],
+  "actions": [
+    { "stop": "School gate", "offset_s": 10, "door": "Student-1", "dir": "in" },
+    { "stop": "Sola", "offset_s": 10, "door": "Student-1", "dir": "out" }
+  ],
+  "expect": {
+    "boardings": [
+      { "student": "Student-1", "kind": "board", "stop": "", "method": "door" },
+      { "student": "Student-1", "kind": "alight", "stop": "", "method": "door" }
+    ],
+    "tap_results": {},
+    "alerts": [
+      { "kind": "not_on_bus", "severity": "high", "photo": false }
+    ],
+    "photos": 0,
+    "live": false,
+    "event_results": { "DOOR": { "board": 1, "alight": 1 }, "SCAN": { "scan": 6 } },
+    "events": { "DOOR": 2, "SCAN": 6, "STOPPED": 3, "MOVING": 2, "IGN_OFF": 1 }
+  }
+}

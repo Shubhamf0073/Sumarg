@@ -2561,6 +2561,8 @@ export interface components {
             status: "open" | "acknowledged" | "resolved";
             /** @description label = the student's name */
             student: components["schemas"]["AlertRef"];
+            /** @description students listed in details.student_ids (e.g. not_on_bus, left_on_bus) */
+            students: components["schemas"]["AlertRef"][] | null;
             /** Format: int64 */
             trip_id: number | null;
         };
@@ -4094,6 +4096,20 @@ export interface components {
             /** Format: int64 */
             trip_id: number;
         };
+        TripNotBoardedItem: {
+            /** Format: date-time */
+            at: string;
+            /** Format: date-time */
+            cleared_at: string | null;
+            cleared_bus_label: string | null;
+            /** Format: int64 */
+            cleared_trip_id: number | null;
+            /** Format: int64 */
+            cleared_vehicle_id: number | null;
+            /** Format: int64 */
+            student_id: number;
+            student_name: string;
+        };
         TripRoute: {
             code: string;
             /** @enum {string} */
@@ -4111,6 +4127,8 @@ export interface components {
             arrived: components["schemas"]["ScanList"];
             /** @description from-school trips, oldest first */
             departure: components["schemas"]["ScanList"][] | null;
+            /** @description students judged not on any bus for this trip (M8R.14) */
+            not_boarded: components["schemas"]["TripNotBoardedItem"][] | null;
             route_students: components["schemas"]["RouteStudent"][] | null;
         };
         TripStart: {
@@ -8392,7 +8410,7 @@ export interface operations {
         parameters: {
             query?: {
                 status?: "active" | "open" | "acknowledged" | "resolved";
-                kind?: "sos" | "overspeed" | "route_deviation" | "late_start" | "delay" | "unit_offline" | "power_cut" | "tamper" | "not_dropped" | "unknown_card" | "inspection_failed" | "left_on_bus";
+                kind?: "sos" | "overspeed" | "route_deviation" | "late_start" | "delay" | "unit_offline" | "power_cut" | "tamper" | "not_dropped" | "unknown_card" | "inspection_failed" | "left_on_bus" | "not_on_bus";
                 /** @description cursor from the previous page's next */
                 before?: number;
                 limit?: number;

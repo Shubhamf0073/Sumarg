@@ -5,12 +5,15 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 
 	"github.com/Shubhamf0073/previa-school-fleet/backend/internal/shared/locks"
+	"github.com/Shubhamf0073/previa-school-fleet/backend/internal/shared/notonbus"
 	"github.com/Shubhamf0073/previa-school-fleet/backend/internal/store/tenantq"
 	"github.com/Shubhamf0073/previa-school-fleet/backend/internal/tenant/audit"
 	"github.com/Shubhamf0073/previa-school-fleet/backend/internal/tenant/auth"
@@ -166,6 +169,60 @@ func mark(ctx context.Context, tripID int64, key string, in MarkRequest) (*MarkR
 			"student_id": student, "kind": kind, "reason": in.Reason}}); err != nil {
 		return nil, err
 	}
+	if err := clearNotOnBus(ctx, q, p.TenantID, student, t.VehicleID, tripID, b.At); err != nil {
+		return nil, err
+	}
 	return &MarkResult{Result: kind, Boarding: &MarkedBoarding{ID: b.ID, Kind: b.Kind, At: b.At, Method: b.Method,
 		StopID: b.StopID}}, nil
+}
+
+// clearNotOnBus clears any open M8R.14 trip_not_boarded row for the student on the same service day and direction,
+// strictly under advisory lock space 4 (taken at the end of mark, after LockStudentBoardings space 1).
+func clearNotOnBus(ctx context.Context, q *tenantq.Queries, tenantID, studentID, vehicleID, tripID int64,
+	at time.Time) error {
+	if err := q.LockTenantNotOnBus(ctx, locks.TenantNotOnBus(tenantID)); err != nil {
+		return fmt.Errorf("crew marks: not_on_bus lock: %w", err)
+	}
+	rows, err := q.ClearOpenNotOnBusOnTrip(ctx, at, vehicleID, tripID, studentID)
+	if err != nil {
+		return fmt.Errorf("crew marks: not_on_bus clear: %w", err)
+	}
+	if len(rows) == 0 {
+		return nil
+	}
+	tripIDs := make([]int64, 0, len(rows))
+	for _, r := range rows {
+		tripIDs = append(tripIDs, r.TripID)
+	}
+	slices.Sort(tripIDs)
+	tripIDs = slices.Compact(tripIDs)
+	tid := tripID
+	entry := []notonbus.ClearedEntry{{StudentID: studentID, VehicleID: vehicleID, TripID: &tid, At: at}}
+	for _, affectedTripID := range tripIDs {
+		alert, err := q.LockNotOnBusAlert(ctx, affectedTripID)
+		if errors.Is(err, pgx.ErrNoRows) {
+			continue
+		}
+		if err != nil {
+			return fmt.Errorf("crew marks: not_on_bus alert: %w", err)
+		}
+		updated, sid, rem, changed, err := notonbus.ApplyClearance(alert.Details, entry)
+		if err != nil {
+			return fmt.Errorf("crew marks: not_on_bus details: %w", err)
+		}
+		if !changed {
+			continue
+		}
+		if err := q.UpdateNotOnBusAlert(ctx, tenantq.UpdateNotOnBusAlertParams{
+			ID:         alert.ID,
+			StudentID:  sid,
+			Details:    updated,
+			Resolve:    rem == 0,
+			At:         at,
+			Resolution: notonbus.ResolutionAuto,
+		}); err != nil {
+			return fmt.Errorf("crew marks: not_on_bus update: %w", err)
+		}
+	}
+	return nil
 }

@@ -97,7 +97,10 @@ function useChimeOnNew(enabled: boolean, items: OpenAlert[] | undefined) {
 }
 
 function what(a: OpenAlert): string {
-  const parts = [a.bus?.label, a.route?.label, a.student?.label].filter(Boolean);
+  const studentLabel =
+    a.student?.label ??
+    (a.students && a.students.length > 1 ? `${a.students.length} students` : undefined);
+  const parts = [a.bus?.label, a.route?.label, studentLabel].filter(Boolean);
   return parts.length > 0 ? parts.join(" · ") : "School-wide";
 }
 

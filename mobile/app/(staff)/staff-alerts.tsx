@@ -102,10 +102,17 @@ function AlertCard({ a, picked }: { a: InboxAlert; picked: boolean }) {
           <Line>{place}</Line>
         </View>
       ) : null}
-      {a.student ? (
+      {(a.students?.length ?? 0) > 0 || a.student ? (
         <View style={s.row}>
           <Ionicons name="person-outline" size={15} color={theme.muted} />
-          <Line>{a.student.label}</Line>
+          <Line>
+            {a.students && a.students.length > 0
+              ? a.students
+                  .filter((x): x is NonNullable<typeof x> => x != null)
+                  .map((x) => x.label)
+                  .join(", ")
+              : a.student?.label}
+          </Line>
         </View>
       ) : null}
       {a.acknowledged_by ? (
@@ -120,7 +127,11 @@ function AlertCard({ a, picked }: { a: InboxAlert; picked: boolean }) {
           <Ionicons name="checkmark-done-outline" size={16} color={theme.green} />
           <View style={s.grow}>
             <Line tone="green">
-              {t("alerts.resolvedBy")} {a.resolved_by}: {a.resolution}
+              {a.resolved_by
+                ? `${t("alerts.resolvedBy")} ${a.resolved_by}: ${a.resolution}`
+                : a.resolution === "Read on another bus"
+                  ? t("alerts.autoResolvedOtherBus")
+                  : a.resolution}
             </Line>
           </View>
         </View>

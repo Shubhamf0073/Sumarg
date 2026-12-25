@@ -110,7 +110,15 @@ FROM target LEFT JOIN upd ON upd.id = target.id;
 -- unit whose bus has an installed unit. urgent_first (the portal bell, M8R.28a): high/critical before normal, then
 -- newest first — one page only, the handler refuses before with it.
 SELECT a.id, a.kind, a.severity, a.status, a.at, a.source, a.vehicle_id, v.label AS bus_label, a.trip_id,
-       r.id AS route_id, r.code AS route_code, a.student_id, s.name AS student_name, a.lat, a.lon, a.details,
+       r.id AS route_id, r.code AS route_code, a.student_id, s.name AS student_name,
+       coalesce((
+           SELECT jsonb_agg(jsonb_build_object('id', st.id, 'label', st.name) ORDER BY st.name, st.id)
+           FROM students st
+           WHERE st.tenant_id = a.tenant_id
+             AND jsonb_typeof(a.details->'student_ids') = 'array'
+             AND st.id IN (SELECT (v)::bigint FROM jsonb_array_elements_text(a.details->'student_ids') AS v WHERE v ~ '^[0-9]+$')
+       ), '[]'::jsonb)::jsonb AS students,
+       a.lat, a.lon, a.details,
        a.acknowledged_at, ua.name AS acknowledged_by, a.resolved_at, ur.name AS resolved_by, a.resolution,
        (a.kind = 'sos' AND a.source = 'unit' AND a.status <> 'resolved' AND NOT (a.details ? 'cleared_at')
         AND EXISTS (SELECT 1 FROM bus_units bu

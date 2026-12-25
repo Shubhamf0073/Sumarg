@@ -2500,6 +2500,16 @@
             "$ref": "#/components/schemas/AlertRef",
             "description": "label = the student's name"
           },
+          "students": {
+            "description": "students listed in details.student_ids (e.g. not_on_bus, left_on_bus)",
+            "items": {
+              "$ref": "#/components/schemas/AlertRef"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
           "trip_id": {
             "format": "int64",
             "type": [
@@ -2519,6 +2529,7 @@
           "route",
           "trip_id",
           "student",
+          "students",
           "lat",
           "lon",
           "details",
@@ -7237,6 +7248,59 @@
         ],
         "type": "object"
       },
+      "TripNotBoardedItem": {
+        "additionalProperties": false,
+        "properties": {
+          "at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "cleared_at": {
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "cleared_bus_label": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "cleared_trip_id": {
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "cleared_vehicle_id": {
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "student_id": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "student_name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "student_id",
+          "student_name",
+          "at",
+          "cleared_at",
+          "cleared_vehicle_id",
+          "cleared_bus_label",
+          "cleared_trip_id"
+        ],
+        "type": "object"
+      },
       "TripRoute": {
         "additionalProperties": false,
         "properties": {
@@ -7297,6 +7361,16 @@
               "null"
             ]
           },
+          "not_boarded": {
+            "description": "students judged not on any bus for this trip (M8R.14)",
+            "items": {
+              "$ref": "#/components/schemas/TripNotBoardedItem"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
           "route_students": {
             "items": {
               "$ref": "#/components/schemas/RouteStudent"
@@ -7310,7 +7384,8 @@
         "required": [
           "arrived",
           "departure",
-          "route_students"
+          "route_students",
+          "not_boarded"
         ],
         "type": "object"
       },
@@ -13361,7 +13436,8 @@
                 "not_dropped",
                 "unknown_card",
                 "inspection_failed",
-                "left_on_bus"
+                "left_on_bus",
+                "not_on_bus"
               ],
               "type": "string"
             }

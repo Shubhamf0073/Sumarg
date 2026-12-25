@@ -18,6 +18,7 @@ describe("kindKey", () => {
       "inspection_failed",
       "unit_offline",
       "left_on_bus",
+      "not_on_bus",
     ]) {
       expect(kindKey(k)).toBe(`alert.kind.${k}`);
       expect(en[kindKey(k)]).toBeTruthy();

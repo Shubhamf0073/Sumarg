@@ -75,6 +75,7 @@ type InboxAlert struct {
 	Route          *AlertRef       `json:"route" doc:"label = the route code"`
 	TripID         *int64          `json:"trip_id"`
 	Student        *AlertRef       `json:"student" doc:"label = the student's name"`
+	Students       []AlertRef      `json:"students" doc:"students listed in details.student_ids (e.g. not_on_bus, left_on_bus)"`
 	Lat            *float64        `json:"lat"`
 	Lon            *float64        `json:"lon"`
 	Details        json.RawMessage `json:"details" doc:"kind-specific facts (max km/h, ended_at, cleared_at …)"`
@@ -88,7 +89,7 @@ type InboxAlert struct {
 
 type listIn struct {
 	Status string `query:"status" enum:"active,open,acknowledged,resolved" default:"active"`
-	Kind   string `query:"kind" enum:"sos,overspeed,route_deviation,late_start,delay,unit_offline,power_cut,tamper,not_dropped,unknown_card,inspection_failed,left_on_bus"`
+	Kind   string `query:"kind" enum:"sos,overspeed,route_deviation,late_start,delay,unit_offline,power_cut,tamper,not_dropped,unknown_card,inspection_failed,left_on_bus,not_on_bus"`
 	Before int64  `query:"before" minimum:"0" doc:"cursor from the previous page's next"`
 	Limit  int32  `query:"limit" minimum:"1" maximum:"200" default:"50"`
 	Urgent bool   `query:"urgent_first" doc:"high/critical first, then newest; one page only (no before), next only says more remain"`

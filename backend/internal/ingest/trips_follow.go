@@ -9,7 +9,9 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgtype"
 
+	"github.com/Shubhamf0073/previa-school-fleet/backend/internal/shared/locks"
 	"github.com/Shubhamf0073/previa-school-fleet/backend/internal/store/platformq"
 	"github.com/Shubhamf0073/previa-school-fleet/backend/platform/clock"
 	"github.com/Shubhamf0073/previa-school-fleet/backend/platform/protocol"
@@ -88,6 +90,7 @@ type FollowResult struct {
 	Rechecked  int         // no_trip taps decided again
 	Skipped    int         // trip_stops marked skipped
 	NotDropped int         // not_dropped alerts raised (M4.3b)
+	NotOnBus   int         // not_on_bus alerts raised (M8R.14)
 	Campus     int         // campus scans read before their from-school trip started, attached to it (M8R.13)
 	Taps       EventResult // what they became
 }
@@ -104,10 +107,21 @@ func (f *TripFollowUp) Round(ctx context.Context) (FollowResult, error) {
 		f.sent()
 	}
 	out.Rechecked, out.Taps, err = f.recheck(ctx)
-	var serr, cerr error
-	out.Skipped, out.NotDropped, serr = f.completed(ctx)
+	var serr, cerr, nerr error
+	var since, now time.Time
+	var full bool
+	out.Skipped, out.NotDropped, since, now, full, serr = f.completed(ctx)
 	out.Campus, cerr = f.campusScans(ctx)
-	return out, errors.Join(err, serr, cerr)
+	if cerr == nil {
+		out.NotOnBus, nerr = f.notOnBus(ctx, since, now)
+	}
+	if serr == nil && cerr == nil && nerr == nil {
+		f.skippedTo = now
+		if full {
+			f.fullAt = now
+		}
+	}
+	return out, errors.Join(err, serr, cerr, nerr)
 }
 
 // campusScans attaches to a started from-school trip the campus scans (camp, dep) its bus read before the start,
@@ -133,7 +147,7 @@ func (f *TripFollowUp) campusScans(ctx context.Context) (int, error) {
 // Most rounds scan only trips that ended since the previous round (a minute's overlap for commits in flight); at
 // start and every completedFullEvery, the whole skipSince — an end replayed late carries its own, older ended_at
 // (both writes are idempotent). Rounds run one at a time (Run), so the cursors need no lock.
-func (f *TripFollowUp) completed(ctx context.Context) (int, int, error) {
+func (f *TripFollowUp) completed(ctx context.Context) (int, int, time.Time, time.Time, bool, error) {
 	now := f.clock.Now()
 	since := now.Add(-skipSince)
 	full := f.skippedTo.IsZero() || now.Sub(f.fullAt) >= completedFullEvery
@@ -161,13 +175,64 @@ func (f *TripFollowUp) completed(ctx context.Context) (int, int, error) {
 		return nil
 	})
 	if err != nil {
-		return 0, 0, fmt.Errorf("completed trips: %w", err)
+		return 0, 0, since, now, full, fmt.Errorf("completed trips: %w", err)
 	}
-	f.skippedTo = now
-	if full {
-		f.fullAt = now
+	return int(n), raised, since, now, full, nil
+}
+
+// notOnBus judges M8R.14 "not on the bus" after completed and campusScans: to-school trips completed since since,
+// and from-school trips running today or completed since since. Each trip runs in its own tx under
+// locks.TenantNotOnBus (key space 4; no spaces 1–3 held here), so one school's lock never blocks another's.
+func (f *TripFollowUp) notOnBus(ctx context.Context, since, now time.Time) (int, error) {
+	type target struct{ tenantID, tripID int64 }
+	var targets []target
+	err := f.db(ctx, func(tx pgx.Tx) error {
+		q := platformq.New(tx)
+		toRows, err := q.ToSchoolTripsToJudge(ctx, since)
+		if err != nil {
+			return err
+		}
+		for _, r := range toRows {
+			targets = append(targets, target{tenantID: r.TenantID, tripID: r.ID})
+		}
+		fromRows, err := q.FromSchoolTripsToJudge(ctx, pgtype.Date{Time: serviceDate(now), Valid: true}, since)
+		if err != nil {
+			return err
+		}
+		for _, r := range fromRows {
+			targets = append(targets, target{tenantID: r.TenantID, tripID: r.ID})
+		}
+		return nil
+	})
+	if err != nil {
+		return 0, fmt.Errorf("not_on_bus candidates: %w", err)
 	}
-	return int(n), raised, nil
+	raised := 0
+	var errs []error
+	for _, tgt := range targets {
+		var n int
+		err := f.db(ctx, func(tx pgx.Tx) error {
+			q := platformq.New(tx)
+			if err := q.LockTenantNotOnBus(ctx, locks.TenantNotOnBus(tgt.tenantID)); err != nil {
+				return err
+			}
+			var err error
+			n, err = judgeNotOnBusTripLocked(ctx, q, tgt.tenantID, tgt.tripID, now)
+			return err
+		})
+		if err != nil {
+			if ctx.Err() != nil {
+				return raised, ctx.Err()
+			}
+			errs = append(errs, fmt.Errorf("trip %d: %w", tgt.tripID, err))
+			continue
+		}
+		raised += n
+	}
+	if len(errs) > 0 {
+		return raised, fmt.Errorf("not_on_bus judge: %w", errors.Join(errs...))
+	}
+	return raised, nil
 }
 
 // tripCommand is a TRIP_START/TRIP_END as stored (no id; ingest adds "c<id>" when sending), validated.
@@ -304,7 +369,18 @@ func (f *TripFollowUp) recheck(ctx context.Context) (int, EventResult, error) {
 			}
 			ev := storedEvent{Event: Event{Seq: r.Seq, At: r.At, Kind: protocol.KindTap, Lat: r.Lat, Lon: r.Lon,
 				D: r.D}, id: r.ID, key: r.SourceKey, tenant: r.TenantID, unit: r.UnitID, bus: r.VehicleID}
-			return tapOnTrip(ctx, q, ev, d.UID, &tapTrip{ID: r.TripID, RouteID: r.RouteID}, &one)
+			var nb notOnBusBatch
+			if err := tapOnTrip(ctx, q, ev, d.UID, &tapTrip{ID: r.TripID, RouteID: r.RouteID}, &one, &nb); err != nil {
+				return err
+			}
+			if !nb.empty() {
+				raised, err := nb.flush(ctx, q, r.TenantID)
+				if err != nil {
+					return err
+				}
+				one.Alerts += raised
+			}
+			return nil
 		})
 		if err != nil {
 			if ctx.Err() != nil {

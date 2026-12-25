@@ -91,7 +91,7 @@ type doorIn struct {
 // door decides a DOOR (docs/05 §3): the server, not the unit's r. A child not on the bus boards at once (row 1,
 // parent told now); a child on the bus waits as 'pending' for the next cabin scan (rows 3 and 6). Unknown card and
 // no trip as a TAP.
-func door(ctx context.Context, q *platformq.Queries, ev storedEvent, res *EventResult) error {
+func door(ctx context.Context, q *platformq.Queries, ev storedEvent, res *EventResult, nb *notOnBusBatch) error {
 	var d doorIn
 	if err := json.Unmarshal(ev.D, &d); err != nil {
 		return fmt.Errorf("door d: %w", err) // schema-validated; can't happen
@@ -111,6 +111,7 @@ func door(ctx context.Context, q *platformq.Queries, ev storedEvent, res *EventR
 	if err != nil {
 		return err
 	}
+	nb.addClear(ev.bus, tripID, ev.At, student)
 	if t == nil {
 		res.NoTrip++
 		return q.SetEventOutcome(ctx, resultNoTrip, nil, ev.tenant, ev.id)
@@ -213,7 +214,7 @@ func uniq(s []string) []string {
 // scan settles a cabin scan (docs/05 §3): every pending door "got off" of the bus first (rows 3, 6; an empty-bus
 // scan too), then, on the trip running at the scan (empty-bus scans aside), the found and the on-board (rows 2,
 // 4, 5). Students are locked in key order (the manual-mark lock) before their boardings are read.
-func scan(ctx context.Context, q *platformq.Queries, ev storedEvent, res *EventResult) error {
+func scan(ctx context.Context, q *platformq.Queries, ev storedEvent, res *EventResult, nb *notOnBusBatch) error {
 	var d scanIn
 	if err := json.Unmarshal(ev.D, &d); err != nil {
 		return fmt.Errorf("scan d: %w", err) // schema-validated; can't happen
@@ -282,6 +283,12 @@ func scan(ctx context.Context, q *platformq.Queries, ev storedEvent, res *EventR
 		}
 		if prev != nil && slices.Contains(prev.ScanCards, o.Uid) {
 			onPrev[o.StudentID] = true
+		}
+	}
+	if !empty && nb != nil {
+		nb.addClear(ev.bus, tripID, ev.At, slices.Collect(maps.Keys(found))...)
+		if trip != nil && trip.Direction == "from_school" && trip.NotOnBusJudgedAt == nil {
+			nb.addJudgeTrip(trip.ID, ev.At)
 		}
 	}
 

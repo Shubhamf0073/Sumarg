@@ -1,5 +1,6 @@
 import { Bell, ExternalLink, RefreshCw } from "lucide-react";
 import { useState } from "react";
+import { Link } from "react-router";
 import { useMe } from "../api/auth";
 import {
   type AlertStatus,
@@ -43,6 +44,8 @@ function facts(a: InboxAlert): string[] {
   if (typeof d.cleared_at === "string") out.push(`cleared at the unit ${formatTime(d.cleared_at)}`);
   else if (typeof d.clear_requested_at === "string")
     out.push(`unit asked to clear ${formatTime(d.clear_requested_at)}`);
+  if (a.kind === "not_on_bus" && Array.isArray(d.cleared) && d.cleared.length > 0)
+    out.push(`${d.cleared.length} found on another bus`);
   if (typeof d.pushes === "number" && d.pushes > 1) out.push(`${d.pushes} push rounds`);
   return out;
 }
@@ -157,6 +160,18 @@ function AlertRow({
   onToggle: () => void;
 }) {
   const f = facts(a);
+  const rawStudents =
+    a.students && a.students.length > 0 ? a.students : a.student ? [a.student] : [];
+  const students = rawStudents.filter((x): x is NonNullable<typeof x> => x != null);
+  const studentSummary =
+    students.length === 1
+      ? (students[0]?.label ?? null)
+      : students.length > 1
+        ? `${students
+            .slice(0, 3)
+            .map((x) => x.label)
+            .join(", ")}${students.length > 3 ? ` +${students.length - 3} more` : ""}`
+        : null;
   return (
     <>
       <tr>
@@ -166,7 +181,7 @@ function AlertRow({
         </td>
         <td>
           <span className={SEVERITY[a.severity]}>{KIND[a.kind] ?? a.kind}</span>
-          {a.student && <span> · {a.student.label}</span>}
+          {studentSummary && <span> · {studentSummary}</span>}
           {f.length > 0 && <div className="mut fs12 mt4">{f.join(" · ")}</div>}
         </td>
         <td>
@@ -221,6 +236,22 @@ function AlertDetail({ alert: a, canAct }: { alert: InboxAlert; canAct: boolean 
             {a.lat.toFixed(5)}, {a.lon.toFixed(5)}
             <ExternalLink size={13} aria-hidden="true" />
           </a>
+        </div>
+      )}
+      {a.students && a.students.length > 1 && (
+        <div className="fs13">
+          <span className="mut">Students:</span>{" "}
+          {a.students
+            .filter((x): x is NonNullable<typeof x> => x != null)
+            .map((x) => x.label)
+            .join(", ")}
+        </div>
+      )}
+      {a.trip_id != null && (
+        <div>
+          <Link to="/trips" className="link fs13">
+            Open trips
+          </Link>
         </div>
       )}
       {a.resolution && (
