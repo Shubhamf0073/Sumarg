@@ -28,7 +28,7 @@ export DB_OWNER_PASSWORD ?= $(DEV_PW)
 SQLC_VERSION := v1.31.1
 GOLANGCI_VERSION := v2.15.0
 
-.PHONY: help tools dev-db dev-db-down migrate seed run web app sim test test-integration fw-test fw-build lint fmt sqlc gen-api schema-diff e2e staging-up staging-down staging-logs staging-seed staging-sim staging-schedule
+.PHONY: help tools dev-db dev-db-down migrate seed run web app sim test test-integration fw-test fw-build lint fmt sqlc gen-api schema-diff e2e staging-up staging-down staging-logs staging-seed staging-sim staging-schedule agy-status agy-decide agy-next agy-break agy-hack agy-verify agy-customer agy-ship agy-preflight
 
 help: ## List targets
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  %-17s %s\n", $$1, $$2}'
@@ -135,3 +135,31 @@ staging-sim: ## A fresh trip today on a staging demo route, driven by the simula
 
 staging-schedule: ## Weekday demo trips on staging at 06:50 and 13:20 via launchd (ACTION=install|remove|status)
 	bash infra/staging/staging.sh schedule $${ACTION:-status}
+
+# ---------- Antigravity (`agy` CLI) single-command shortcuts ----------
+agy-status: ## Live milestone, Carbon gate statuses, open IDE<->CLI mailbox tickets, and quota
+	bash tools/agy/run.sh status
+
+agy-decide: ## Carbon (`exec-cpo` + `exec-cto`): resolve next blocking product/ADR/open question (/decide)
+	bash tools/agy/run.sh decide $(ARGS)
+
+agy-next: ## Neon+Helium (`mgr-eng-lead`): build next unblocked task in docs/08-plan.md (/next)
+	bash tools/agy/run.sh next $(ARGS)
+
+agy-break: ## Carbon (`chaos-breaker`): challenge 7:15 AM 30-bus surges, races, locks & faults (/break)
+	bash tools/agy/run.sh break $(ARGS)
+
+agy-hack: ## Carbon (`security-hacker`): defensive AppSec audit across RLS, 404 IDOR, MQTT & DPDP (/hack)
+	bash tools/agy/run.sh hack $(ARGS)
+
+agy-verify: ## Carbon (`sec-auditor` + `qa-verifier`): 10-invariant audit & test suites (/verify)
+	bash tools/agy/run.sh verify $(ARGS)
+
+agy-customer: ## Carbon (`customer-india`): 2-stage Indian school customer council review (/customer)
+	bash tools/agy/run.sh customer $(ARGS)
+
+agy-ship: ## Neon (`mgr-eng-lead`): verify gates passed, tick docs/08-plan.md, commit & queue next (/ship)
+	bash tools/agy/run.sh ship $(ARGS)
+
+agy-preflight: ## Neon (`mgr-tpm-release`): run full pre-release CI gate locally (/preflight)
+	bash tools/agy/run.sh preflight $(ARGS)

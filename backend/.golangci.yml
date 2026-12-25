@@ -1,5 +1,5 @@
 # golangci-lint v2. `make lint` runs it; CI runs it; the Stop hook runs it on changed packages only.
-# Architecture rules live here (depguard) so they fail at lint time, not in review (docs/02 A4, CLAUDE.md invariants).
+# Architecture rules live here (depguard) so they fail at lint time, not in review (docs/02 A4, AGENTS.md invariants).
 version: "2"
 
 run:
@@ -36,7 +36,7 @@ linters:
           files: ["**/internal/tenant/**", "**/internal/parent/**", "**/internal/driver/**", "**/internal/shared/**"]
           deny:
             - pkg: github.com/Shubhamf0073/previa-school-fleet/backend/platform/db/platformdb
-              desc: "tenant code runs as sf_app under RLS (CLAUDE.md invariant 3)"
+              desc: "tenant code runs as sf_app under RLS (AGENTS.md invariant 3)"
             - pkg: github.com/Shubhamf0073/previa-school-fleet/backend/internal/store/platformq
               desc: "platform queries bypass RLS; tenant code uses internal/store/tenantq"
             - pkg: github.com/Shubhamf0073/previa-school-fleet/backend/internal/admin
@@ -46,7 +46,7 @@ linters:
             - pkg: github.com/Shubhamf0073/previa-school-fleet/backend/internal/ingest
               desc: "ingest runs as sf_platform; tenant code reads what it stored"
         no-unapproved-modules:
-          # Mirrors .claude/approved-deps.txt. Adding a module = ADR table in docs/02 + this list + approved-deps.
+          # Mirrors .agents/approved-deps.txt. Adding a module = ADR table in docs/02 + this list + approved-deps.
           list-mode: lax
           files: ["$all"]
           deny:

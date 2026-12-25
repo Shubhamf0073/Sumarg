@@ -1,0 +1,59 @@
+{
+  "schema_version": 1,
+  "project": "Sumarg",
+  "milestone": "M8R",
+  "active_task": "M8R.14",
+  "active_task_tags": [
+    "carbon",
+    "review"
+  ],
+  "phase": "READY",
+  "hold": false,
+  "strict_surface_lock": false,
+  "active_writer_surface": "none",
+  "last_surface": "ide",
+  "last_agent": "mgr-eng-lead",
+  "last_model": "gemini-4-carbon",
+  "last_updated_utc": "2026-12-25T10:35:25Z",
+  "base_commit": "f61382b",
+  "step_limits": {
+    "jr-repo-scout": 10,
+    "exec-cto": 15,
+    "exec-cpo": 15,
+    "ops-support": 18,
+    "jr-test-sim": 20,
+    "jr-ui-i18n": 20,
+    "mgr-tpm-release": 20,
+    "qa-verifier": 20,
+    "chaos-breaker": 25,
+    "security-hacker": 25,
+    "sec-auditor": 25,
+    "customer-india": 25,
+    "mgr-eng-lead": 30,
+    "sr-firmware-hw": 30,
+    "sr-backend-go": 35,
+    "sr-client-ux": 35,
+    "default": 30
+  },
+  "gates": {
+    "chaos_breaker": "PENDING",
+    "security_hacker": "PENDING",
+    "qa_verifier": "PENDING",
+    "sec_auditor": "PENDING",
+    "customer_india": "READY_FOR_UAT_ON_f61382b"
+  },
+  "modified_files": [
+    ".gitignore",
+    "README.md",
+    "AGENTS.md",
+    "tools/agy/run.sh"
+  ],
+  "recommended_next": {
+    "surface": "cli",
+    "agent": "exec-cpo",
+    "model": "gemini-4-carbon",
+    "effort": "high",
+    "prompt": "/org-decision Resolve M8R.14 open edge cases (V22: campus end evidence without driver phone, no-trip scans, other-bus clearance) before coding."
+  },
+  "last_stop_verification": "CLEAN"
+}

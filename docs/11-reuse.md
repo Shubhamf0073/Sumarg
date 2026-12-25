@@ -13,7 +13,7 @@ Fleet demo (`schoolfleet-mobile.previasoftwares.com`, saved in `reference/demo/s
 | Cargo `platform/db`, `platformdb` + isolation tests | same | `InTenant`, `InTenantReadOnly`, role-checking pools; 6 tests | seeds and queries changed to schools/students — **all 6 pass** on this schema |
 | Cargo `cmd/migrate`, `migrations/embed.go`, `.golangci.yml`, Dockerfile, sqlc config | same | goose migrator, lint architecture rules, image | Typst removed; `internal/ingest` added to depguard |
 | Cargo `infra/` (compose, roles init, Nginx, scripts, systemd, dev compose) | `infra/` | the whole server setup | renamed `sf_*`; port 8720; ingest service with :8883; devices vhost for OTA; env rewritten |
-| Cargo `.claude/` (hooks, docsec, settings, workflow skills, agents) | `.claude/` | usage-efficient Claude setup | firmware + mobile rules/skills/agents added (§3) |
+| Cargo agent setup (hooks, docsec, workflow skills, agents) | `.agents/` | usage-efficient Antigravity setup | firmware + mobile rules/skills/agents added (§3) |
 | **Previa Fleet `pkg/protocol`** (types, topic parsing, JSON-schema validation, tests) + `schemas/` + examples | `backend/platform/protocol` | device protocol v1, already tested | fixtures moved to `testdata/`; Sumarg event kinds added in M3.3 |
 | **Previa Fleet `pkg/devicesecret`, `pkg/argon2id`** | `backend/platform/` | unit secrets: generate, argon2id hash, constant-time verify | module path |
 | eSwasthay `src/ui.tsx` (trimmed) | `reference/reuse/eswasthay-ui.tsx` | Modal, Field, Form, DataTable with cards/table switch | reference only; port in M0.5 |
@@ -29,7 +29,7 @@ Fleet demo (`schoolfleet-mobile.previasoftwares.com`, saved in `reference/demo/s
 | ADR-003 edge vs cloud split | taps decided on the unit, re-checked in the cloud |
 | `services/ingest` pipeline (validation, store, dead-letter) | M3.2 (adapted to the embedded broker) |
 | `tools/simulator` (virtual vehicles over MQTT, scenarios, e2e tests) | M3.6 → `tools/simulator`: structure kept (scenario → motion → device → publish → seed → checks); mining parts dropped; paho/YAML replaced by a client on mochi's codec and JSON scenarios (no new dependency) |
-| Skills `hw-bringup`, `protocol-change`, `provision-device`, `release-firmware`, `simulate`; agents `hardware-bringup`, `protocol-guardian` | `.claude/skills` + `.claude/agents` (adapted, §3) |
+| Skills `hw-bringup`, `protocol-change`, `provision-device`, `release-firmware`, `simulate`; agents `hardware-bringup`, `protocol-guardian` | `.agents/skills` + `.agents/agents` (adapted, §3) |
 
 ## 3. Not adopted, and why
 | Previa Fleet choice | Why not here | Instead |

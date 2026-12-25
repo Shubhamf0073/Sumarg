@@ -3,7 +3,7 @@
 A wired copy of the Rev R board (docs/12 §0) made from modules on the bench. Firmware for the reader, antenna
 switch, modem, accelerometer and door pod (M8R.21 onward) can then run on real hardware before the PCB arrives.
 **Every signal uses the schematic R1 GPIO number**, so code written on the rig runs on the board unchanged. Pins go
-into `firmware/include/board_pins.h` only after they are measured (CLAUDE.md invariant 8, M8R.21).
+into `firmware/include/board_pins.h` only after they are measured (AGENTS.md invariant 8, M8R.21).
 
 Order list: `parts.csv`. Every part number in it is a **candidate**, and "select" means choose one when ordering.
 Shubham orders; Claude never commits spend. For R300, SP4T and A7670C ask for the datasheet before paying (§5).

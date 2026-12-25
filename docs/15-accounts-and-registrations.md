@@ -53,7 +53,7 @@ Every account below checks the **legal name exactly as on the PAN/GST/incorporat
 ## 3. Expo / EAS (R4)
 Organization `previasoftwares-in` on expo.dev (`previasoftwares` was taken); project linked to `mobile/app.json`. Build credentials are managed by
 EAS (iOS certificates/profiles, Android upload key). `google-services.json` and `GoogleService-Info.plist` are
-uploaded as **EAS file secrets**, not committed (`.claude/settings.json` denies reading them). `mobile/app.config.ts`
+uploaded as **EAS file secrets**, not committed (`.agents/hooks/guard_security.py` denies reading them). `mobile/app.config.ts`
 reads them from the EAS environment variables `GOOGLE_SERVICES_JSON`, `GOOGLE_SERVICE_INFO_PLIST`,
 `ANDROID_MAPS_API_KEY` and `IOS_MAPS_API_KEY` (environment *production*, used by the `preview` and `production`
 profiles in `mobile/eas.json`). The `staging` profile (viewers' demo APK, docs/06 §10) uses the *preview*

@@ -18,7 +18,7 @@
 | S12 | Secrets: `.env`/`db.env` split *(Cargo)*; FCM service-account file outside the image (chmod 600); SMS API key in `.env` | infra |
 | S13 | Audit: tenant `audit_log` + `platform_audit_log`, append-only; manual boardings, voids, support views, unit allocation all audited | |
 | S14 | Backups encrypted off-site *(Cargo)*; photos excluded from off-site backups (short-lived) | `backup.sh` |
-| S15 | Supply chain: approved-deps list + hooks *(Cargo S26)*; firmware libraries pinned in `platformio.ini`; app deps via `expo install` | `.claude/` |
+| S15 | Supply chain: approved-deps list + hooks *(Cargo S26)*; firmware libraries pinned in `platformio.ini`; app deps via `expo install` | `.agents/` |
 | S16 | App: no third-party analytics/ads SDKs; crash reporting only via EAS/OS-level reports without personal data | `mobile/` |
 | S17 | Store-review login: a fixed OTP is accepted **only** for school code `demo`, only for `DEMO_REVIEW_MOBILES`, only while `DEMO_REVIEW_LOGIN=on`; every use is audit-logged; the demo tenant holds fictional data only; the code is rotated after each review | `internal/tenant/auth` (M9.3) |
 | S18 | Onboarding data: school spreadsheets arrive over a channel the school controls (their email/drive link to Previa's role mailbox), are imported once and deleted from laptops within 7 days; import errors reports show row numbers, not children's details | `onboarding/` |

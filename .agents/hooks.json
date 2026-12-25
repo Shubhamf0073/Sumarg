@@ -1,0 +1,79 @@
+{
+  "sumarg-session-sync": {
+    "SessionStart": [
+      {
+        "type": "command",
+        "command": "./.agents/hooks/session_sync.py",
+        "timeout": 10
+      }
+    ]
+  },
+  "sumarg-model-and-limit-gate": {
+    "PreInvocation": [
+      {
+        "type": "command",
+        "command": "./.agents/hooks/model_and_limit_gate.py",
+        "timeout": 10
+      }
+    ],
+    "PreToolUse": [
+      {
+        "matcher": ".*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "./.agents/hooks/model_and_limit_gate.py",
+            "timeout": 10
+          }
+        ]
+      }
+    ]
+  },
+  "sumarg-security-guard": {
+    "PreToolUse": [
+      {
+        "matcher": "read_file|edit_file|write_file|run_command",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "./.agents/hooks/guard_security.py",
+            "timeout": 10
+          }
+        ]
+      },
+      {
+        "matcher": "run_command",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "./.agents/hooks/guard_deps.py",
+            "timeout": 10
+          }
+        ]
+      }
+    ]
+  },
+  "sumarg-auto-format": {
+    "PostToolUse": [
+      {
+        "matcher": "edit_file|write_file",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "./.agents/hooks/format_file.py",
+            "timeout": 45
+          }
+        ]
+      }
+    ]
+  },
+  "sumarg-stop-verify-and-handoff": {
+    "Stop": [
+      {
+        "type": "command",
+        "command": "./.agents/hooks/stop_verify_and_handoff.py",
+        "timeout": 60
+      }
+    ]
+  }
+}

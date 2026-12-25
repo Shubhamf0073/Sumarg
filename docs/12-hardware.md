@@ -27,7 +27,7 @@ has no SOS at all. The unit has **no GNSS, no SOS buttons, no camera and no back
 GPIO5 · BUZZER GPIO6 · ACC_INT GPIO7 · R300_EN GPIO8 · I2C_SDA GPIO9 / SCL GPIO13 · LTE_PWRKEY GPIO10 · LTE_PWR_EN
 GPIO11 · LTE_DTR GPIO12 · LTE_STATUS GPIO14 · RFSW_V1 GPIO15 / V2 GPIO16 · R300_RX GPIO17 (U1TXD) / TX GPIO18
 (U1RXD) · USB D− GPIO19 / D+ GPIO20 · LED_STAT GPIO38 · TAMPER GPIO39 · LTE TXD GPIO43 / RXD GPIO44. These go into
-`board_pins.h` as a new `HW_REV` only after bench measurement (CLAUDE.md invariant 8).
+`board_pins.h` as a new `HW_REV` only after bench measurement (AGENTS.md invariant 8).
 
 **Bench rig (M8R.20):** parts list and wiring in `hardware/rev-r-rig/` (dev board with the same module, R300, SP4T,
 A7670C, LIS3DH, door pod, wired to the R1 GPIOs above) so firmware runs before the boards arrive.

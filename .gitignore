@@ -6,6 +6,8 @@ db.env
 !infra/db.env.example
 *.pem
 *.key
+*.p8
+*.p12
 secrets/
 
 # go
@@ -26,11 +28,12 @@ test-results/
 *.dump
 *.sql.gz
 
-# editors / os
+# editors / os / transient agent run counters & local bench overrides
 .DS_Store
 .idea/
 .vscode/
-.claude/settings.local.json
+.agents/state/
+.agents/local/
 
 # local FILES_DIR (photos written by ingest)
 /backend/var/
