@@ -1,3 +1,4 @@
+import { Users } from "lucide-react";
 import { useState } from "react";
 import { useMe } from "../api/auth";
 import { useCampuses } from "../api/campuses";
@@ -11,6 +12,7 @@ import {
 import { daysUntil, formatDate, todayIST } from "../lib/dates";
 import { can } from "../lib/perms";
 import { Field } from "../shell/field";
+import { EmptyState, ErrorBanner, LoadingTable, PageHeader, TableWrap } from "../shell/ui";
 import { FleetTabs } from "./fleet";
 
 const STATUS: Record<CrewRecordFields["status"], { label: string; cls: string }> = {
@@ -48,9 +50,10 @@ export function CrewPage() {
   return (
     <>
       <FleetTabs />
-      <div className="row" style={{ alignItems: "center", marginBottom: 16 }}>
-        <h1 className="fs20 b">Crew</h1>
-      </div>
+      <PageHeader
+        title="Crew"
+        subtitle="Drivers and attendants with licence, police and medical verification dates."
+      />
       {editing !== null && (
         <CrewForm
           key={`${editing.user_id}.${editing.record?.version ?? 0}`}
@@ -58,98 +61,103 @@ export function CrewPage() {
           onDone={() => setEditing(null)}
         />
       )}
-      {crew.error && <p role="alert">{crew.error.message}</p>}
-      {crew.data && (
-        <section className="card">
-          <table className="tbl">
-            <thead>
-              <tr>
-                <th>Name</th>
-                <th>Role</th>
-                <th>Campus</th>
-                <th>Licence</th>
-                <th>Police / medical</th>
-                <th>Status</th>
-                {canEdit && <th />}
-              </tr>
-            </thead>
-            <tbody>
-              {crew.data.length === 0 && (
+      {crew.error && <ErrorBanner message={crew.error.message} />}
+      <section className="card">
+        {crew.isPending && !crew.data ? (
+          <LoadingTable rows={5} cols={6} />
+        ) : crew.data && crew.data.length === 0 ? (
+          <EmptyState
+            icon={<Users size={22} />}
+            title="No drivers or attendants yet"
+            description="Add crew accounts in Settings → Users to track their compliance records here."
+          />
+        ) : (
+          <TableWrap>
+            <table className="tbl">
+              <thead>
                 <tr>
-                  <td colSpan={canEdit ? 7 : 6} className="mut">
-                    No drivers or attendants yet. Add them in Settings → Users.
-                  </td>
+                  <th>Name</th>
+                  <th>Role</th>
+                  <th>Campus</th>
+                  <th>Licence</th>
+                  <th>Police / medical</th>
+                  <th>Status</th>
+                  {canEdit && <th />}
                 </tr>
-              )}
-              {crew.data.map((m) => {
-                const r = m.record;
-                return (
-                  <tr key={m.user_id}>
-                    <td>
-                      <div className="b">{m.name}</div>
-                      <div className="mut fs12">
-                        {m.mobile}
-                        {!m.user_active && " · login off"}
-                      </div>
-                    </td>
-                    <td>{m.role}</td>
-                    <td>{m.campus_id == null ? "All" : (campusName.get(m.campus_id) ?? "—")}</td>
-                    <td>
-                      {!r ? (
-                        <span className="bd bd-red">no record</span>
-                      ) : r.licence_no ? (
-                        <>
-                          <div>{r.licence_no}</div>
-                          {r.licence_expiry && (
-                            <span className="row mut fs12" style={{ gap: 6, alignItems: "center" }}>
-                              to {formatDate(r.licence_expiry)}
-                              <ExpiryBadge date={r.licence_expiry} today={today} />
-                            </span>
-                          )}
-                        </>
-                      ) : (
-                        <span className="mut">—</span>
-                      )}
-                    </td>
-                    <td className="fs12">
-                      {r ? (
-                        <>
-                          <div>
-                            Police: {r.police_verified_on ? formatDate(r.police_verified_on) : "—"}
-                          </div>
-                          <div>
-                            Medical: {r.medical_checked_on ? formatDate(r.medical_checked_on) : "—"}
-                          </div>
-                        </>
-                      ) : (
-                        <span className="mut">—</span>
-                      )}
-                    </td>
-                    <td>
-                      {r && (
-                        <span className={`bd ${STATUS[r.status].cls}`}>
-                          {STATUS[r.status].label}
-                        </span>
-                      )}
-                    </td>
-                    {canEdit && (
+              </thead>
+              <tbody>
+                {crew.data?.map((m) => {
+                  const r = m.record;
+                  return (
+                    <tr key={m.user_id}>
                       <td>
-                        <button
-                          className="btn btn-sm btn-outline"
-                          type="button"
-                          onClick={() => setEditing(m)}
-                        >
-                          {r ? "Edit" : "Add record"}
-                        </button>
+                        <div className="sb6">{m.name}</div>
+                        <div className="mut fs12 num">
+                          {m.mobile}
+                          {!m.user_active && " · login off"}
+                        </div>
                       </td>
-                    )}
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </section>
-      )}
+                      <td style={{ textTransform: "capitalize" }}>{m.role}</td>
+                      <td>{m.campus_id == null ? "All" : (campusName.get(m.campus_id) ?? "—")}</td>
+                      <td>
+                        {!r ? (
+                          <span className="bd bd-red">no record</span>
+                        ) : r.licence_no ? (
+                          <>
+                            <div className="m5">{r.licence_no}</div>
+                            {r.licence_expiry && (
+                              <span className="row mut fs12 nowrap" style={{ gap: 6 }}>
+                                to {formatDate(r.licence_expiry)}
+                                <ExpiryBadge date={r.licence_expiry} today={today} />
+                              </span>
+                            )}
+                          </>
+                        ) : (
+                          <span className="mut">—</span>
+                        )}
+                      </td>
+                      <td className="fs12 nowrap">
+                        {r ? (
+                          <>
+                            <div>
+                              Police:{" "}
+                              {r.police_verified_on ? formatDate(r.police_verified_on) : "—"}
+                            </div>
+                            <div>
+                              Medical:{" "}
+                              {r.medical_checked_on ? formatDate(r.medical_checked_on) : "—"}
+                            </div>
+                          </>
+                        ) : (
+                          <span className="mut">—</span>
+                        )}
+                      </td>
+                      <td>
+                        {r && (
+                          <span className={`bd ${STATUS[r.status].cls}`}>
+                            {STATUS[r.status].label}
+                          </span>
+                        )}
+                      </td>
+                      {canEdit && (
+                        <td style={{ textAlign: "right" }}>
+                          <button
+                            className="btn btn-sm btn-outline"
+                            type="button"
+                            onClick={() => setEditing(m)}
+                          >
+                            {r ? "Edit" : "Add record"}
+                          </button>
+                        </td>
+                      )}
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </TableWrap>
+        )}
+      </section>
     </>
   );
 }
@@ -193,7 +201,7 @@ function CrewForm({ member, onDone }: { member: CrewMember; onDone: () => void }
 
   return (
     <form
-      className="card mb12"
+      className="card mb16"
       onSubmit={(e) => {
         e.preventDefault();
         const done = { onSuccess: onDone };
@@ -207,8 +215,8 @@ function CrewForm({ member, onDone }: { member: CrewMember; onDone: () => void }
           {r ? "Edit" : "Add"} crew record · {member.name} ({member.role})
         </span>
       </div>
-      <div className="card-b">
-        <div className="row" style={{ gap: 12, flexWrap: "wrap" }}>
+      <div className="card-b" style={{ display: "grid", gap: 14 }}>
+        <div className="form-grid">
           <Field label={driver ? "Licence no." : "Licence no. (optional)"}>
             <input
               className="inp"
@@ -238,7 +246,7 @@ function CrewForm({ member, onDone }: { member: CrewMember; onDone: () => void }
             />
           </Field>
         </div>
-        <div className="row mt8" style={{ gap: 12, flexWrap: "wrap" }}>
+        <div className="form-grid">
           <Field label="Police verified on">
             <input
               className="inp"
@@ -267,12 +275,8 @@ function CrewForm({ member, onDone }: { member: CrewMember; onDone: () => void }
             </select>
           </Field>
         </div>
-        {save.error && (
-          <p role="alert" className="mt8">
-            {save.error.message}
-          </p>
-        )}
-        <div className="row mt12" style={{ gap: 8 }}>
+        {save.error && <ErrorBanner message={save.error.message} />}
+        <div className="row" style={{ gap: 8 }}>
           <button className="btn btn-primary" type="submit" disabled={save.isPending}>
             {r ? "Save" : "Add record"}
           </button>

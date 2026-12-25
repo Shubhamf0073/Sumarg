@@ -1,16 +1,19 @@
+import Ionicons from "@expo/vector-icons/Ionicons";
 import { router, useLocalSearchParams } from "expo-router";
 import { useState } from "react";
-import { ScrollView, TextInput } from "react-native";
+import { ScrollView, StyleSheet, TextInput, View } from "react-native";
 import { type AbsenceFields, ApiError, useHome, useMarkAbsent } from "../../src/api/parent";
 import { t } from "../../src/i18n";
 import { absenceDates, errorKey } from "../../src/parent/format";
-import { Button, Card, Chips, Line, s } from "../../src/ui/kit";
+import { Avatar, Button, Card, Chips, H, Line, s } from "../../src/ui/kit";
 import { Text } from "../../src/ui/text";
+import { useTheme } from "../../src/ui/theme";
 
 type Direction = AbsenceFields["direction"];
 
 /** Mark a child absent: today (before the cutoff, the server decides) up to 30 days ahead, one or both trips. */
 export default function Absence() {
+  const theme = useTheme();
   const studentId = Number(useLocalSearchParams<{ student_id: string }>().student_id) || 0;
   const home = useHome();
   const child = home.data?.children?.find((c) => c.id === studentId);
@@ -42,13 +45,26 @@ export default function Absence() {
 
   return (
     <ScrollView
-      style={s.page}
+      style={[s.page, { backgroundColor: theme.bg }]}
       contentContainerStyle={s.pageBody}
       keyboardShouldPersistTaps="handled"
     >
+      {child ? (
+        <Card accent="primary">
+          <View style={s.row}>
+            <Avatar name={child.name} size={42} />
+            <View style={s.grow}>
+              <H>{child.name}</H>
+              <Text style={{ color: theme.sub, fontSize: 13 }}>
+                {child.class_name} {child.section}
+              </Text>
+            </View>
+          </View>
+        </Card>
+      ) : null}
+
       <Card>
-        {child ? <Line>{child.name}</Line> : null}
-        <Text style={s.label}>{t("absence.date")}</Text>
+        <Text style={[s.label, { color: theme.sub }]}>{t("absence.date")}</Text>
         <Chips
           options={shown.map((d, i) => ({
             value: d,
@@ -58,9 +74,16 @@ export default function Absence() {
           onChange={setDate}
         />
         {!showAll && dates.length > 7 ? (
-          <Button kind="soft" label="absence.moreDates" onPress={() => setShowAll(true)} />
+          <Button
+            compact
+            kind="outline"
+            icon="calendar-outline"
+            label="absence.moreDates"
+            onPress={() => setShowAll(true)}
+          />
         ) : null}
-        <Text style={s.label}>{t("absence.which")}</Text>
+
+        <Text style={[s.label, { color: theme.sub }]}>{t("absence.which")}</Text>
         <Chips
           options={(["both", "to_school", "from_school"] as const).map((d) => ({
             value: d,
@@ -69,18 +92,37 @@ export default function Absence() {
           value={direction}
           onChange={setDirection}
         />
-        <Line tone="sub">{t("absence.cutoffHint")}</Line>
-        <Text style={s.label}>{t("absence.reason")}</Text>
+
+        <View
+          style={[styles.hintBox, { backgroundColor: theme.amberSoft, borderColor: theme.border }]}
+        >
+          <Ionicons name="time-outline" size={16} color={theme.amber} />
+          <View style={s.grow}>
+            <Line tone="amber">{t("absence.cutoffHint")}</Line>
+          </View>
+        </View>
+
+        <Text style={[s.label, { color: theme.sub }]}>{t("absence.reason")}</Text>
         <TextInput
-          style={s.input}
+          style={[
+            s.input,
+            {
+              backgroundColor: theme.surfaceSubtle,
+              borderColor: theme.border,
+              color: theme.ink,
+            },
+          ]}
           value={reason}
           onChangeText={setReason}
           maxLength={200}
           placeholder={t("absence.reasonHint")}
-          placeholderTextColor="#94a3b8"
+          placeholderTextColor={theme.placeholder}
         />
-        {mark.isError ? <Text style={s.error}>{t(errorKey(code))}</Text> : null}
+        {mark.isError ? (
+          <Text style={[s.error, { color: theme.red }]}>{t(errorKey(code))}</Text>
+        ) : null}
         <Button
+          icon="checkmark-circle-outline"
           label="absence.submit"
           busy={mark.isPending}
           disabled={!chosen || !studentId}
@@ -90,3 +132,15 @@ export default function Absence() {
     </ScrollView>
   );
 }
+
+const styles = StyleSheet.create({
+  hintBox: {
+    flexDirection: "row",
+    alignItems: "flex-start",
+    gap: 8,
+    padding: 12,
+    borderRadius: 12,
+    borderWidth: 1,
+    marginTop: 4,
+  },
+});

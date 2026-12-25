@@ -1,6 +1,8 @@
+import { ExternalLink, Siren } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { type OpenSos, useAcknowledgeAlert, useOpenSos } from "../api/alerts";
 import { formatTime } from "../lib/dates";
+import { ErrorBanner } from "./ui";
 
 /**
  * A two-tone siren from the Web Audio API (no sound file). Browsers start audio only after a
@@ -53,7 +55,7 @@ function where(s: OpenSos): string {
  * Full-screen SOS alarm on every portal screen for `live` users (docs/05 §7): rings until each
  * open SOS of their scope is acknowledged. Acknowledging stops the repeating staff pushes too.
  */
-export function SosSiren({ enabled }: { enabled: boolean }) {
+export function SosSiren({ enabled, readOnly = false }: { enabled: boolean; readOnly?: boolean }) {
   const open = useOpenSos(enabled);
   const ack = useAcknowledgeAlert();
   const items = open.data?.items ?? [];
@@ -61,71 +63,78 @@ export function SosSiren({ enabled }: { enabled: boolean }) {
 
   if (items.length === 0) return null;
   return (
-    <div
-      role="alertdialog"
-      aria-modal="true"
-      aria-labelledby="sos-title"
-      style={{
-        position: "fixed",
-        inset: 0,
-        zIndex: 1000,
-        background: "rgba(127, 29, 29, 0.92)",
-        display: "grid",
-        placeItems: "center",
-        padding: 24,
-      }}
-    >
-      <div className="card" style={{ maxWidth: 560, width: "100%", border: "3px solid #dc2626" }}>
-        <h2 id="sos-title" style={{ color: "#dc2626", marginTop: 0 }}>
-          SOS — {items.length === 1 ? "a bus needs help" : `${items.length} buses need help`}
-        </h2>
-        {blocked && <p className="mut">Click anywhere on this page to turn the siren sound on.</p>}
-        {ack.error && <p role="alert">{ack.error.message}</p>}
-        {items.map((s) => (
-          <div
-            key={s.id}
-            style={{ borderTop: "1px solid #e5e7eb", padding: "12px 0", display: "grid", gap: 4 }}
+    <div role="alertdialog" aria-modal="true" aria-labelledby="sos-title" className="sos-backdrop">
+      <div className="card card-pad sos-dialog">
+        <div className="row mb12" style={{ gap: 10 }}>
+          <span
+            className="kpi-ic"
+            style={{
+              background: "var(--red-0)",
+              color: "var(--red)",
+              width: 40,
+              height: 40,
+              borderRadius: 10,
+            }}
+            aria-hidden="true"
           >
-            <strong>
-              {s.bus ?? "No bus"}
-              {s.route ? ` (${s.route})` : ""} at {formatTime(s.at)}
-            </strong>
-            <span>
-              {s.source === "driver_app"
-                ? `From the driver app${s.raised_by ? ` by ${s.raised_by}` : ""}`
-                : "From the bus unit's SOS button"}
-            </span>
-            <span className="mut">{where(s)}</span>
-            {s.cleared_at && (
-              <span className="mut">
-                Cleared at the unit {formatTime(s.cleared_at)} — still needs acknowledging
-              </span>
-            )}
-            <div style={{ display: "flex", gap: 8, marginTop: 4 }}>
-              {s.lat != null && s.lon != null && (
-                <a
-                  className="btn btn-sm btn-outline"
-                  href={`https://www.google.com/maps?q=${s.lat},${s.lon}`}
-                  target="_blank"
-                  rel="noreferrer"
-                >
-                  Open map
-                </a>
+            <Siren size={22} />
+          </span>
+          <h2 id="sos-title" className="fs20 b c-red">
+            SOS — {items.length === 1 ? "a bus needs help" : `${items.length} buses need help`}
+          </h2>
+        </div>
+        {blocked && (
+          <ErrorBanner
+            tone="warn"
+            message="Click anywhere on this page to turn the siren sound on."
+          />
+        )}
+        {ack.error && <ErrorBanner message={ack.error.message} />}
+        <div className="feed-list">
+          {items.map((s) => (
+            <div key={s.id} className="feed-item" style={{ display: "grid", gap: 4 }}>
+              <div className="b num">
+                {s.bus ?? "No bus"}
+                {s.route ? ` (${s.route})` : ""} at {formatTime(s.at)}
+              </div>
+              <div className="fs13">
+                {s.source === "driver_app"
+                  ? `From the driver app${s.raised_by ? ` by ${s.raised_by}` : ""}`
+                  : "From the bus unit's SOS button"}
+              </div>
+              <div className="mut fs12 num">{where(s)}</div>
+              {s.cleared_at && (
+                <div className="mut fs12">
+                  Cleared at the unit {formatTime(s.cleared_at)} — still needs acknowledging
+                </div>
               )}
-              <button
-                type="button"
-                className="btn btn-sm"
-                disabled={ack.isPending}
-                onClick={() => ack.mutate(s.id)}
-              >
-                Acknowledge
-              </button>
+              <div className="row mt8" style={{ gap: 8, flexWrap: "wrap" }}>
+                {s.lat != null && s.lon != null && (
+                  <a
+                    className="btn btn-sm btn-outline"
+                    href={`https://www.google.com/maps?q=${s.lat},${s.lon}`}
+                    target="_blank"
+                    rel="noreferrer"
+                  >
+                    <ExternalLink size={14} aria-hidden="true" />
+                    Open map
+                  </a>
+                )}
+                {!readOnly && (
+                  <button
+                    type="button"
+                    className="btn btn-sm btn-danger"
+                    disabled={ack.isPending}
+                    onClick={() => ack.mutate(s.id)}
+                  >
+                    Acknowledge
+                  </button>
+                )}
+              </div>
             </div>
-          </div>
-        ))}
-        <p className="mut" style={{ marginBottom: 0 }}>
-          Call the driver. Parents are not told automatically.
-        </p>
+          ))}
+        </div>
+        <p className="mut fs13 mt12">Call the driver. Parents are not told automatically.</p>
       </div>
     </div>
   );

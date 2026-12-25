@@ -1,14 +1,29 @@
+import Ionicons from "@expo/vector-icons/Ionicons";
 import { router, useLocalSearchParams } from "expo-router";
-import { View } from "react-native";
+import { StyleSheet, View } from "react-native";
 import { ApiError, useCancelAbsence, useChild } from "../../../src/api/parent";
 import { useFeatures } from "../../../src/features";
 import { t } from "../../../src/i18n";
 import { errorKey, istDate, istTime, plannedAt } from "../../../src/parent/format";
-import { Button, Card, Empty, H, Line, Page, PhotoLink, Section, s } from "../../../src/ui/kit";
+import {
+  Avatar,
+  Button,
+  Card,
+  Empty,
+  H,
+  Line,
+  Page,
+  PhotoLink,
+  Section,
+  StatusPill,
+  s,
+} from "../../../src/ui/kit";
 import { Text } from "../../../src/ui/text";
+import { useTheme } from "../../../src/ui/theme";
 
 /** A child's card: routes and stop, other guardians, standing absences (cancel), the last 14 days of boardings. */
 export default function ChildScreen() {
+  const theme = useTheme();
   const id = Number(useLocalSearchParams<{ id: string }>().id) || 0;
   const q = useChild(id);
   const features = useFeatures();
@@ -19,46 +34,72 @@ export default function ChildScreen() {
     <Page q={q} hasData={Boolean(c)}>
       {c ? (
         <>
-          <Card>
-            <H>{c.name}</H>
-            <Text style={{ color: "#475569" }}>
-              {c.class_name} {c.section}
-            </Text>
+          <Card accent="primary">
+            <View style={s.row}>
+              <Avatar name={c.name} size={54} />
+              <View style={s.grow}>
+                <H>{c.name}</H>
+                <View style={st.pillRow}>
+                  <StatusPill
+                    label={`${c.class_name} ${c.section}`.trim()}
+                    tone="primary"
+                    icon="school-outline"
+                  />
+                </View>
+              </View>
+            </View>
           </Card>
 
           <Section title="child.routes" />
-          {(c.routes ?? []).length === 0 ? <Empty text="home.noRoute" /> : null}
+          {(c.routes ?? []).length === 0 ? <Empty text="home.noRoute" icon="bus-outline" /> : null}
           {(c.routes ?? []).map((r) => (
             <Card key={r.direction}>
-              <Line>
-                {t(r.direction === "to_school" ? "dir.to_school" : "dir.from_school")} ·{" "}
-                {r.route.code} {r.route.name}
-              </Line>
-              {r.stop ? (
-                <Line tone="sub">
-                  {r.stop.name} · {plannedAt(r.planned_start, r.stop.planned_offset_s)}
-                </Line>
-              ) : (
-                <Line tone="sub">{t("child.noStop")}</Line>
-              )}
+              <View style={s.row}>
+                <View style={[st.iconBadge, { backgroundColor: theme.blueSoft }]}>
+                  <Ionicons
+                    name={r.direction === "to_school" ? "sunny-outline" : "home-outline"}
+                    size={18}
+                    color={theme.blue}
+                  />
+                </View>
+                <View style={s.grow}>
+                  <Line>
+                    {t(r.direction === "to_school" ? "dir.to_school" : "dir.from_school")} ·{" "}
+                    {r.route.code} {r.route.name}
+                  </Line>
+                  {r.stop ? (
+                    <Line tone="sub">
+                      {r.stop.name} · {plannedAt(r.planned_start, r.stop.planned_offset_s)}
+                    </Line>
+                  ) : (
+                    <Line tone="sub">{t("child.noStop")}</Line>
+                  )}
+                </View>
+              </View>
             </Card>
           ))}
 
           <Section title="child.absences" />
           {cancel.error ? (
-            <Text style={s.error}>
+            <Text style={[s.error, { color: theme.red }]}>
               {t(errorKey(cancel.error instanceof ApiError ? cancel.error.code : undefined))}
             </Text>
           ) : null}
-          {(c.absences ?? []).length === 0 ? <Empty text="child.noAbsences" /> : null}
+          {(c.absences ?? []).length === 0 ? (
+            <Empty text="child.noAbsences" icon="calendar-outline" />
+          ) : null}
           {(c.absences ?? []).map((a) => (
-            <Card key={a.id}>
-              <Line>
-                {a.on_date} · {t(`dir.${a.direction}`)}
-              </Line>
-              {a.reason ? <Line tone="sub">{a.reason}</Line> : null}
+            <Card key={a.id} accent="amber">
+              <View style={s.row}>
+                <View style={s.grow}>
+                  <Line>{a.on_date}</Line>
+                  {a.reason ? <Line tone="sub">{a.reason}</Line> : null}
+                </View>
+                <StatusPill label={t(`dir.${a.direction}`)} tone="amber" />
+              </View>
               <Button
-                kind="soft"
+                compact
+                kind="outline"
                 label="child.cancelAbsence"
                 busy={cancel.isPending && cancel.variables === a.id}
                 onPress={() => cancel.mutate(a.id)}
@@ -66,6 +107,7 @@ export default function ChildScreen() {
             </Card>
           ))}
           <Button
+            icon="calendar-outline"
             label="home.markAbsent"
             onPress={() =>
               router.push({ pathname: "/(parent)/absence", params: { student_id: String(c.id) } })
@@ -75,27 +117,37 @@ export default function ChildScreen() {
           {(c.guardians ?? []).length ? <Section title="child.guardians" /> : null}
           {(c.guardians ?? []).map((g) => (
             <Card key={`${g.name}-${g.relation}`}>
-              <Line>
-                {g.name} · {g.relation}
-                {g.is_primary ? ` · ${t("child.primary")}` : ""}
-              </Line>
+              <View style={s.row}>
+                <Avatar name={g.name} tone="neutral" size={38} />
+                <View style={s.grow}>
+                  <Line>{g.name}</Line>
+                  <Line tone="sub">{g.relation}</Line>
+                </View>
+                {g.is_primary ? <StatusPill label={t("child.primary")} tone="green" /> : null}
+              </View>
             </Card>
           ))}
 
           <Section title="child.boardings" />
-          {(c.boardings ?? []).length === 0 ? <Empty text="child.noBoardings" /> : null}
+          {(c.boardings ?? []).length === 0 ? (
+            <Empty text="child.noBoardings" icon="time-outline" />
+          ) : null}
           {(c.boardings ?? []).map((b) => (
             <Card
               key={b.id}
+              accent={b.kind === "board" ? "green" : "blue"}
               onPress={() =>
                 router.push({ pathname: "/(parent)/trip/[id]", params: { id: String(b.trip_id) } })
               }
             >
               <View style={s.row}>
-                <Line tone={b.kind === "board" ? "green" : "blue"}>
-                  {t(b.kind === "board" ? "event.board" : "event.alight")}
-                </Line>
-                <Text style={{ color: "#475569" }}>
+                <StatusPill
+                  label={t(b.kind === "board" ? "event.board" : "event.alight")}
+                  tone={b.kind === "board" ? "green" : "blue"}
+                  icon={b.kind === "board" ? "log-in-outline" : "log-out-outline"}
+                />
+                <View style={s.grow} />
+                <Text style={[st.time, { color: theme.sub }]}>
                   {istDate(b.at)} {istTime(b.at)}
                 </Text>
               </View>
@@ -115,3 +167,15 @@ export default function ChildScreen() {
     </Page>
   );
 }
+
+const st = StyleSheet.create({
+  pillRow: { marginTop: 6 },
+  iconBadge: {
+    width: 38,
+    height: 38,
+    borderRadius: 10,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  time: { fontSize: 13 },
+});

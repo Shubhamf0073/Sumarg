@@ -1,9 +1,11 @@
+import { ArrowDown, ArrowLeft, ArrowUp } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { Link, useParams } from "react-router";
 import { useMe } from "../api/auth";
 import { type StopIn, type StopsBody, useRouteStops, useSaveStops } from "../api/routes";
 import { loadMaps } from "../lib/maps";
 import { can } from "../lib/perms";
+import { ErrorBanner, LoadingTable, PageHeader, TableWrap } from "../shell/ui";
 import { DIRECTION } from "./routes";
 
 /** Phase 1 limit (docs/05 §14); the API refuses more. */
@@ -64,8 +66,14 @@ export function RouteEditorPage() {
     if (stops.data) setDraft(draftsOf(stops.data));
   }, [stops.data]);
 
-  if (stops.error) return <p role="alert">{stops.error.message}</p>;
-  if (!stops.data || !draft) return <p className="mut">Loading…</p>;
+  if (stops.error) return <ErrorBanner message={stops.error.message} />;
+  if (!stops.data || !draft) {
+    return (
+      <section className="card">
+        <LoadingTable rows={5} cols={6} />
+      </section>
+    );
+  }
   const b = stops.data;
   const positionsSame = samePositions(draft, b);
   const dirty =
@@ -118,32 +126,45 @@ export function RouteEditorPage() {
 
   return (
     <>
-      <div className="row" style={{ alignItems: "center", marginBottom: 16, gap: 12 }}>
-        <Link to="/routes" className="btn btn-sm btn-outline">
-          ← Routes
-        </Link>
-        <h1 className="fs20 b">Stops · {DIRECTION[b.direction]}</h1>
-        <span className="sp" style={{ flex: 1 }} />
-        {b.distance_m != null && (
-          <span className="mut">{(b.distance_m / 1000).toFixed(1)} km by road</span>
-        )}
-      </div>
+      <PageHeader
+        title={`Stops · ${DIRECTION[b.direction]}`}
+        subtitle={
+          b.distance_m != null
+            ? `${(b.distance_m / 1000).toFixed(1)} km by road · ${draft.length}/${MAX_STOPS} stops`
+            : `${draft.length}/${MAX_STOPS} stops`
+        }
+        back={
+          <Link to="/routes" className="page-back">
+            <ArrowLeft size={14} aria-hidden="true" />
+            Routes
+          </Link>
+        }
+      />
       {b.polyline == null && (b.stops?.length ?? 0) > 0 && !dirty && (
-        <p role="status" className="card mb12" style={{ padding: 12 }}>
-          <span className="bd bd-yellow">no path</span> The road path couldn't be computed when the
-          stops were saved, so route-deviation alerts are off for this route.
-          {canEdit && (
-            <button
-              className="btn btn-sm btn-outline"
-              type="button"
-              style={{ marginLeft: 8 }}
-              onClick={submit}
-              disabled={save.isPending}
-            >
-              Try again
-            </button>
-          )}
-        </p>
+        <ErrorBanner
+          tone="warn"
+          message={
+            <div className="row" style={{ gap: 10, flexWrap: "wrap", alignItems: "center" }}>
+              <span>
+                <span className="bd bd-yellow" style={{ marginRight: 6 }}>
+                  no path
+                </span>
+                The road path couldn't be computed when the stops were saved, so route-deviation
+                alerts are off for this route.
+              </span>
+              {canEdit && (
+                <button
+                  className="btn btn-sm btn-outline"
+                  type="button"
+                  onClick={submit}
+                  disabled={save.isPending}
+                >
+                  Try again
+                </button>
+              )}
+            </div>
+          }
+        />
       )}
       {b.maps_key ? (
         <StopsMap
@@ -157,149 +178,150 @@ export function RouteEditorPage() {
           onMove={(key, p) => edit(key, { lat: round6(p.lat), lon: round6(p.lon) })}
         />
       ) : (
-        <p className="mut mb12">
-          The map isn't configured here (no Maps key); enter each stop's coordinates below.
-        </p>
+        <ErrorBanner
+          tone="info"
+          message="The map isn't configured here (no Maps key); enter each stop's coordinates below."
+        />
       )}
       <section className="card mt12">
-        <table className="tbl">
-          <thead>
-            <tr>
-              <th>#</th>
-              <th>Name</th>
-              <th>Lat</th>
-              <th>Lon</th>
-              <th>Radius (m)</th>
-              <th>Planned (min:s from start)</th>
-              {canEdit && <th />}
-            </tr>
-          </thead>
-          <tbody>
-            {draft.length === 0 && (
+        <TableWrap>
+          <table className="tbl">
+            <thead>
               <tr>
-                <td colSpan={7} className="mut">
-                  No stops yet.{" "}
-                  {canEdit && (b.maps_key ? "Click the map to add one." : "Add one below.")}
-                </td>
+                <th>#</th>
+                <th>Name</th>
+                <th>Lat</th>
+                <th>Lon</th>
+                <th>Radius (m)</th>
+                <th>Planned (min:s)</th>
+                {canEdit && <th />}
               </tr>
-            )}
-            {draft.map((d, i) => (
-              <tr key={d.key}>
-                <td className="b">{i + 1}</td>
-                <td>
-                  <input
-                    className="inp"
-                    maxLength={80}
-                    required
-                    disabled={!canEdit}
-                    value={d.name}
-                    onChange={(e) => edit(d.key, { name: e.target.value })}
-                  />
-                </td>
-                {(["lat", "lon"] as const).map((k) => (
-                  <td key={k}>
-                    <input
-                      className="inp"
-                      type="number"
-                      step="0.000001"
-                      min={k === "lat" ? -90 : -180}
-                      max={k === "lat" ? 90 : 180}
-                      style={{ width: 120 }}
-                      disabled={!canEdit}
-                      value={d[k]}
-                      onChange={(e) => edit(d.key, { [k]: round6(Number(e.target.value)) })}
-                    />
+            </thead>
+            <tbody>
+              {draft.length === 0 && (
+                <tr>
+                  <td colSpan={canEdit ? 7 : 6} className="mut">
+                    No stops yet.{" "}
+                    {canEdit && (b.maps_key ? "Click the map to add one." : "Add one below.")}
                   </td>
-                ))}
-                <td>
-                  <input
-                    className="inp"
-                    type="number"
-                    min={20}
-                    max={300}
-                    style={{ width: 80 }}
-                    disabled={!canEdit}
-                    value={d.radius_m}
-                    onChange={(e) => edit(d.key, { radius_m: Number(e.target.value) })}
-                  />
-                </td>
-                <td>
-                  {positionsSame && canEdit ? (
-                    <input
-                      className="inp"
-                      type="number"
-                      min={0}
-                      max={1440}
-                      style={{ width: 80 }}
-                      title="minutes from the route start"
-                      value={Math.round(d.planned_offset_s / 60)}
-                      onChange={(e) =>
-                        edit(d.key, {
-                          planned_offset_s: Math.max(0, Math.round(Number(e.target.value) * 60)),
-                        })
-                      }
-                    />
-                  ) : (
-                    <span className="mut">
-                      {positionsSame ? mmss(d.planned_offset_s) : "computed on save"}
-                    </span>
-                  )}
-                </td>
-                {canEdit && (
+                </tr>
+              )}
+              {draft.map((d, i) => (
+                <tr key={d.key}>
+                  <td className="b num">{i + 1}</td>
                   <td>
-                    <div className="row" style={{ gap: 4 }}>
-                      <button
-                        className="btn btn-sm btn-outline"
-                        type="button"
-                        aria-label="Move up"
-                        disabled={i === 0}
-                        onClick={() => move(i, -1)}
-                      >
-                        ↑
-                      </button>
-                      <button
-                        className="btn btn-sm btn-outline"
-                        type="button"
-                        aria-label="Move down"
-                        disabled={i === draft.length - 1}
-                        onClick={() => move(i, 1)}
-                      >
-                        ↓
-                      </button>
-                      <button
-                        className="btn btn-sm btn-outline"
-                        type="button"
-                        onClick={() => setDraft(draft.filter((x) => x.key !== d.key))}
-                      >
-                        Remove
-                      </button>
-                    </div>
+                    <input
+                      className="inp"
+                      maxLength={80}
+                      style={{ minWidth: 160 }}
+                      required
+                      disabled={!canEdit}
+                      value={d.name}
+                      onChange={(e) => edit(d.key, { name: e.target.value })}
+                    />
                   </td>
-                )}
-              </tr>
-            ))}
-          </tbody>
-        </table>
+                  {(["lat", "lon"] as const).map((k) => (
+                    <td key={k}>
+                      <input
+                        className="inp num"
+                        type="number"
+                        step="0.000001"
+                        min={k === "lat" ? -90 : -180}
+                        max={k === "lat" ? 90 : 180}
+                        style={{ width: 120 }}
+                        disabled={!canEdit}
+                        value={d[k]}
+                        onChange={(e) => edit(d.key, { [k]: round6(Number(e.target.value)) })}
+                      />
+                    </td>
+                  ))}
+                  <td>
+                    <input
+                      className="inp num"
+                      type="number"
+                      min={20}
+                      max={300}
+                      style={{ width: 84 }}
+                      disabled={!canEdit}
+                      value={d.radius_m}
+                      onChange={(e) => edit(d.key, { radius_m: Number(e.target.value) })}
+                    />
+                  </td>
+                  <td className="num">
+                    {positionsSame && canEdit ? (
+                      <input
+                        className="inp num"
+                        type="number"
+                        min={0}
+                        max={1440}
+                        style={{ width: 84 }}
+                        title="minutes from the route start"
+                        value={Math.round(d.planned_offset_s / 60)}
+                        onChange={(e) =>
+                          edit(d.key, {
+                            planned_offset_s: Math.max(0, Math.round(Number(e.target.value) * 60)),
+                          })
+                        }
+                      />
+                    ) : (
+                      <span className="mut">
+                        {positionsSame ? mmss(d.planned_offset_s) : "computed on save"}
+                      </span>
+                    )}
+                  </td>
+                  {canEdit && (
+                    <td>
+                      <div className="row nowrap" style={{ gap: 4, justifyContent: "flex-end" }}>
+                        <button
+                          className="btn btn-sm btn-outline"
+                          type="button"
+                          aria-label="Move up"
+                          disabled={i === 0}
+                          onClick={() => move(i, -1)}
+                        >
+                          <ArrowUp size={14} aria-hidden="true" />
+                        </button>
+                        <button
+                          className="btn btn-sm btn-outline"
+                          type="button"
+                          aria-label="Move down"
+                          disabled={i === draft.length - 1}
+                          onClick={() => move(i, 1)}
+                        >
+                          <ArrowDown size={14} aria-hidden="true" />
+                        </button>
+                        <button
+                          className="btn btn-sm btn-outline"
+                          type="button"
+                          onClick={() => setDraft(draft.filter((x) => x.key !== d.key))}
+                        >
+                          Remove
+                        </button>
+                      </div>
+                    </td>
+                  )}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </TableWrap>
       </section>
       {canEdit && (
-        <>
+        <div className="mt12" style={{ display: "grid", gap: 8 }}>
           {!positionsSame && (
-            <p className="mut mt8">
-              Positions changed: saving asks Google once for the road path and every stop's planned
-              time.
-            </p>
+            <ErrorBanner
+              tone="info"
+              message="Positions changed: saving asks Google once for the road path and every stop's planned time."
+            />
           )}
           {save.data?.routing_failed && (
-            <p role="alert" className="mt8">
-              Saved, but the road path couldn't be computed. Try again from the banner above.
-            </p>
+            <ErrorBanner
+              tone="warn"
+              message="Saved, but the road path couldn't be computed. Try again from the banner above."
+            />
           )}
-          {save.error && (
-            <p role="alert" className="mt8">
-              {save.error.message}
-            </p>
-          )}
-          <div className="row mt12" style={{ gap: 8 }}>
+          {save.error && <ErrorBanner message={save.error.message} />}
+          <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
             {!b.maps_key && (
               <button
                 className="btn btn-outline"
@@ -327,11 +349,11 @@ export function RouteEditorPage() {
                 Discard changes
               </button>
             )}
-            <span className="mut" style={{ alignSelf: "center" }}>
+            <span className="mut fs12 num">
               {draft.length}/{MAX_STOPS} stops
             </span>
           </div>
-        </>
+        </div>
       )}
     </>
   );
@@ -433,12 +455,12 @@ function StopsMap(props: {
       : null;
   }, [ready, props.polyline]);
 
-  if (loadError) return <p role="alert">{loadError}</p>;
+  if (loadError) return <ErrorBanner tone="warn" message={loadError} />;
   return (
     <div
       ref={el}
       className="card"
-      style={{ height: 420 }}
+      style={{ height: "clamp(300px, 45vh, 420px)", overflow: "hidden" }}
       role="application"
       aria-label={
         props.editable ? "Route map: click to add a stop, drag a stop to move it" : "Route map"

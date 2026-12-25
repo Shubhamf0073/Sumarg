@@ -1,7 +1,9 @@
+import { ArrowLeft, Printer } from "lucide-react";
 import qrcode from "qrcode-generator";
 import { useMemo } from "react";
 import { Link } from "react-router";
 import { useMe } from "../api/auth";
+import { PageHeader } from "../shell/ui";
 
 /** The invite SMS's host (docs/15 DLT template); the printed QR must open the same whitelisted link. */
 export const INVITE_ORIGIN = "https://sumarg.previasoftwares.com";
@@ -16,39 +18,48 @@ export function SchoolQrPage() {
 
   return (
     <>
-      <div className="row no-print" style={{ alignItems: "center", marginBottom: 16 }}>
-        <h1 className="fs20 b">School QR code</h1>
-        <span className="sp" />
-        <Link className="btn btn-sm btn-outline" to="/guardians">
-          Back
-        </Link>
-        <button type="button" className="btn btn-sm btn-primary" onClick={() => window.print()}>
-          Print
-        </button>
+      <div className="no-print">
+        <PageHeader
+          title="School QR code"
+          subtitle="Put this up at the gate or send it with the circular."
+          back={
+            <Link className="page-back" to="/guardians">
+              <ArrowLeft size={14} aria-hidden="true" />
+              Guardians
+            </Link>
+          }
+          actions={
+            <button type="button" className="btn btn-primary" onClick={() => window.print()}>
+              <Printer size={15} aria-hidden="true" />
+              Print poster
+            </button>
+          }
+        />
       </div>
-      <p className="mut mb12 no-print">
-        Put this up at the gate or send it with the circular. Parents scan it, install the app and
-        sign in with the mobile number they gave the school.
-      </p>
-      <section
-        className="card qr-poster"
-        style={{ maxWidth: 520, margin: "0 auto", textAlign: "center" }}
-      >
+      <section className="card card-pad qr-poster">
         <h2 className="fs22 b">{school.name}</h2>
-        <p className="fs16 mt8">Track your child's school bus with Sumarg</p>
+        <p className="fs15 mt8 mut">Track your child's school bus with Sumarg</p>
         <Qr text={url} label={`QR code for ${url}`} />
         <p className="fs14">
-          School code <b className="fs20">{school.code}</b>
+          School code <b className="fs20 m5">{school.code}</b>
         </p>
         <ol
-          className="mt16"
-          style={{ display: "grid", gap: 6, paddingLeft: 20, textAlign: "left" }}
+          className="mt16 fs14"
+          style={{
+            display: "grid",
+            gap: 8,
+            paddingLeft: 22,
+            textAlign: "left",
+            color: "var(--ink-2)",
+          }}
         >
           <li>Scan the code with your phone camera and install the app.</li>
           <li>Sign in with the school code and the mobile number you gave the school.</li>
           <li>Enter the 6-digit code we send you by SMS.</li>
         </ol>
-        <p className="mut fs12 mt16">{url}</p>
+        <p className="mut fs12 mt16 m5" style={{ wordBreak: "break-all" }}>
+          {url}
+        </p>
       </section>
     </>
   );
@@ -75,7 +86,7 @@ export function Qr({ text, label }: { text: string; label: string }) {
       width={280}
       height={280}
       shapeRendering="crispEdges"
-      style={{ display: "block", margin: "16px auto" }}
+      style={{ display: "block", margin: "18px auto", maxWidth: "100%", height: "auto" }}
     >
       <rect width={cells.n} height={cells.n} fill="#fff" />
       <path d={cells.d} fill="#000" />

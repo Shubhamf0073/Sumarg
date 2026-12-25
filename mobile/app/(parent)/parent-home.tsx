@@ -1,42 +1,86 @@
+import Ionicons from "@expo/vector-icons/Ionicons";
 import { router } from "expo-router";
-import { View } from "react-native";
+import { Pressable, StyleSheet, View } from "react-native";
 import { type TodayTrip, useHome, useMarkRead, useSetLanguage } from "../../src/api/parent";
 import { useFeatures } from "../../src/features";
 import { LANG_NAMES, t, tf } from "../../src/i18n";
 import { istDate, istTime, plannedAt, tripStateKey } from "../../src/parent/format";
 import { useLangSuggestion } from "../../src/parent/langPrompt";
-import { Button, Card, Empty, H, Line, Page, Section, s } from "../../src/ui/kit";
+import { bold } from "../../src/ui/font";
+import {
+  Avatar,
+  Button,
+  Card,
+  Empty,
+  H,
+  Line,
+  Page,
+  Section,
+  StatusPill,
+  s,
+} from "../../src/ui/kit";
 import { Text } from "../../src/ui/text";
+import { type Tone, toneColors, useTheme } from "../../src/ui/theme";
 
-const TONE = {
+const TONE: Record<string, Tone> = {
   "trip.absent": "amber",
   "trip.onBoard": "green",
   "trip.alighted": "green",
   "trip.running": "blue",
   "trip.cancelled": "red",
-} as const;
+};
 
 function TripRow({ trip }: { trip: TodayTrip }) {
+  const theme = useTheme();
   const key = tripStateKey(trip);
+  const pillTone: Tone = TONE[key] ?? "neutral";
   const live = useFeatures().live_location && trip.status === "started" && !trip.absent;
   const times = [
     trip.boarded_at ? tf("trip.boardedAt", { time: istTime(trip.boarded_at) }) : null,
     trip.alighted_at ? tf("trip.alightedAt", { time: istTime(trip.alighted_at) }) : null,
   ].filter(Boolean);
+  const stopLabel = trip.stop
+    ? `${trip.stop.name} · ${plannedAt(trip.planned_start, trip.stop.planned_offset_s)}`
+    : trip.planned_start;
+
   return (
-    <View style={{ gap: 4, paddingTop: 8, borderTopWidth: 1, borderTopColor: "#e2e8f0" }}>
-      <Text style={{ fontSize: 13, color: "#475569" }}>
-        {t(trip.direction === "to_school" ? "dir.to_school" : "dir.from_school")} ·{" "}
-        {trip.route.code} ·{" "}
-        {/* The child's stop and its time, as on the child card; no stop set → the route's start. */}
-        {trip.stop
-          ? `${trip.stop.name} · ${plannedAt(trip.planned_start, trip.stop.planned_offset_s)}`
-          : trip.planned_start}
-      </Text>
-      <Line tone={key in TONE ? TONE[key as keyof typeof TONE] : undefined}>{t(key)}</Line>
-      {times.length ? <Line>{times.join(" · ")}</Line> : null}
+    <View style={[st.tripRow, { borderTopColor: theme.border }]}>
+      <View style={st.tripHeader}>
+        <View style={st.dirTag}>
+          <Ionicons
+            name={trip.direction === "to_school" ? "sunny-outline" : "home-outline"}
+            size={14}
+            color={theme.sub}
+          />
+          <Text style={[st.dirText, { color: theme.sub }]}>
+            {t(trip.direction === "to_school" ? "dir.to_school" : "dir.from_school")}
+          </Text>
+        </View>
+        <StatusPill
+          label={t(key)}
+          tone={pillTone}
+          pulse={key === "trip.onBoard" || key === "trip.running"}
+        />
+      </View>
+
+      <View style={st.metaRow}>
+        <Ionicons name="bus-outline" size={14} color={theme.muted} />
+        <Text style={[st.metaText, { color: theme.sub }]}>
+          {trip.route.code} · {stopLabel}
+        </Text>
+      </View>
+
+      {times.length ? (
+        <View style={st.metaRow}>
+          <Ionicons name="time-outline" size={14} color={theme.muted} />
+          <Text style={[st.metaText, { color: theme.ink }]}>{times.join(" · ")}</Text>
+        </View>
+      ) : null}
+
       {live ? (
         <Button
+          compact
+          icon="navigate-outline"
           label="home.trackBus"
           onPress={() =>
             router.push({
@@ -47,7 +91,9 @@ function TripRow({ trip }: { trip: TodayTrip }) {
         />
       ) : trip.trip_id && trip.status !== "scheduled" ? (
         <Button
+          compact
           kind="soft"
+          icon="git-commit-outline"
           label="home.viewTrip"
           onPress={() =>
             router.push({ pathname: "/(parent)/trip/[id]", params: { id: String(trip.trip_id) } })
@@ -59,6 +105,7 @@ function TripRow({ trip }: { trip: TodayTrip }) {
 }
 
 export default function ParentHome() {
+  const theme = useTheme();
   const q = useHome();
   const read = useMarkRead();
   const setLang = useSetLanguage();
@@ -66,56 +113,137 @@ export default function ParentHome() {
   const { offer, done } = useLangSuggestion(home?.language);
   const children = home?.children ?? [];
   const announcements = home?.announcements ?? [];
+  const infoPalette = toneColors(theme, "primary");
 
   return (
     <Page q={q} hasData={Boolean(home)}>
       {offer && home ? (
-        <Card>
-          <Line>{tf("home.langOffer", { lang: LANG_NAMES[offer] })}</Line>
-          <Button
-            label="home.langUse"
-            busy={setLang.isPending}
-            onPress={() => setLang.mutate(offer, { onSuccess: done })}
-          />
-          <Button kind="soft" label="home.langKeep" onPress={done} />
-        </Card>
-      ) : null}
-      {children.length === 0 ? <Empty text="home.noChildren" /> : null}
-      {children.map((c) => (
-        <Card key={c.id}>
+        <Card accent="primary">
           <View style={s.row}>
+            <View style={[st.iconCircle, { backgroundColor: infoPalette.bg }]}>
+              <Ionicons name="language-outline" size={18} color={infoPalette.fg} />
+            </View>
             <View style={s.grow}>
-              <H>{c.name}</H>
-              <Text style={{ color: "#475569" }}>
-                {c.class_name} {c.section}
-              </Text>
+              <Line>{tf("home.langOffer", { lang: LANG_NAMES[offer] })}</Line>
             </View>
           </View>
-          {(c.trips ?? []).length === 0 ? <Line tone="sub">{t("home.noRoute")}</Line> : null}
-          {(c.trips ?? []).map((trip) => (
-            <TripRow key={trip.direction} trip={trip} />
-          ))}
-          <Button
-            kind="soft"
-            label="home.markAbsent"
-            onPress={() =>
-              router.push({ pathname: "/(parent)/absence", params: { student_id: String(c.id) } })
-            }
-          />
+          <View style={s.row}>
+            <View style={s.grow}>
+              <Button
+                compact
+                label="home.langUse"
+                busy={setLang.isPending}
+                onPress={() => setLang.mutate(offer, { onSuccess: done })}
+              />
+            </View>
+            <View style={s.grow}>
+              <Button compact kind="outline" label="home.langKeep" onPress={done} />
+            </View>
+          </View>
         </Card>
-      ))}
+      ) : null}
+
+      {children.length === 0 ? <Empty text="home.noChildren" icon="people-outline" /> : null}
+
+      {children.map((c) => {
+        const running = (c.trips ?? []).some((tr) => tr.status === "started" && !tr.absent);
+        return (
+          <Card key={c.id} accent={running ? "blue" : undefined}>
+            <Pressable
+              accessibilityRole="button"
+              onPress={() =>
+                router.push({ pathname: "/(parent)/child/[id]", params: { id: String(c.id) } })
+              }
+              style={({ pressed }) => [s.row, st.childHeader, pressed && s.pressed]}
+            >
+              <Avatar name={c.name} tone={running ? "blue" : "primary"} size={46} />
+              <View style={s.grow}>
+                <H>{c.name}</H>
+                <Text style={[st.classText, { color: theme.sub }]}>
+                  {c.class_name} {c.section}
+                </Text>
+              </View>
+              <Ionicons name="chevron-forward" size={18} color={theme.muted} />
+            </Pressable>
+
+            {(c.trips ?? []).length === 0 ? <Line tone="sub">{t("home.noRoute")}</Line> : null}
+            {(c.trips ?? []).map((trip) => (
+              <TripRow key={trip.direction} trip={trip} />
+            ))}
+
+            <View style={[st.cardFoot, { borderTopColor: theme.border }]}>
+              <Button
+                compact
+                kind="outline"
+                icon="calendar-outline"
+                label="home.markAbsent"
+                onPress={() =>
+                  router.push({
+                    pathname: "/(parent)/absence",
+                    params: { student_id: String(c.id) },
+                  })
+                }
+              />
+            </View>
+          </Card>
+        );
+      })}
 
       {announcements.length ? <Section title="home.announcements" /> : null}
       {announcements.map((a) => (
-        <Card key={a.id}>
-          <H>{a.title}</H>
-          <Text style={{ color: "#475569", fontSize: 13 }}>
-            {istDate(a.created_at)} {istTime(a.created_at)}
-          </Text>
+        <Card key={a.id} accent="amber">
+          <View style={s.row}>
+            <View style={[st.iconCircle, { backgroundColor: theme.amberSoft }]}>
+              <Ionicons name="megaphone-outline" size={18} color={theme.amber} />
+            </View>
+            <View style={s.grow}>
+              <H>{a.title}</H>
+              <Text style={[st.dateText, { color: theme.muted }]}>
+                {istDate(a.created_at)} · {istTime(a.created_at)}
+              </Text>
+            </View>
+          </View>
           <Line>{a.body}</Line>
-          <Button kind="soft" label="home.markRead" onPress={() => read.mutate(a.id)} />
+          <Button
+            compact
+            kind="soft"
+            icon="checkmark-done-outline"
+            label="home.markRead"
+            onPress={() => read.mutate(a.id)}
+          />
         </Card>
       ))}
     </Page>
   );
 }
+
+const st = StyleSheet.create({
+  childHeader: { minHeight: 48 },
+  classText: { fontSize: 13, ...bold("400"), marginTop: 1 },
+  tripRow: {
+    gap: 8,
+    paddingTop: 12,
+    marginTop: 4,
+    borderTopWidth: 1,
+  },
+  tripHeader: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: 8,
+    flexWrap: "wrap",
+  },
+  dirTag: { flexDirection: "row", alignItems: "center", gap: 5 },
+  dirText: { fontSize: 13, ...bold("600") },
+  metaRow: { flexDirection: "row", alignItems: "center", gap: 6 },
+  metaText: { fontSize: 14, flexShrink: 1 },
+  cardFoot: { paddingTop: 10, marginTop: 2, borderTopWidth: 1 },
+  iconCircle: {
+    width: 34,
+    height: 34,
+    borderRadius: 10,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  dateText: { fontSize: 12, marginTop: 2 },
+});

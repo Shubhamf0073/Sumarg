@@ -280,5 +280,16 @@
   "alert.kind.unknown_card": "Unknown card",
   "alert.kind.inspection_failed": "Safety check failed",
   "alert.kind.left_on_bus": "Child or card left on bus",
-  "alert.kind.other": "Bus alert"
+  "alert.kind.other": "Bus alert",
+  "common.back": "Back",
+  "common.retry": "Try again",
+  "more.appearance": "Appearance",
+  "more.themeSystem": "System",
+  "more.themeLight": "Light",
+  "more.themeDark": "Dark",
+  "crew.inspectFirst": "Save a passed safety check before starting the trip.",
+  "auth.role.parent": "Parent",
+  "auth.role.crew": "Driver & Attendant",
+  "auth.role.office": "School Office",
+  "auth.role.pin": "Security Setup"
 }

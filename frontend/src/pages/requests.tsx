@@ -1,3 +1,4 @@
+import { Inbox } from "lucide-react";
 import { useState } from "react";
 import { useMe } from "../api/auth";
 import {
@@ -9,6 +10,7 @@ import {
 import { formatDate, formatTime } from "../lib/dates";
 import { can } from "../lib/perms";
 import { Field } from "../shell/field";
+import { EmptyState, ErrorBanner, LoadingTable, PageHeader } from "../shell/ui";
 
 const KIND: Record<SchoolRequest["kind"], string> = {
   stop_change: "Stop change",
@@ -57,8 +59,11 @@ export function RequestsPage() {
   const rows = list.data?.pages.flatMap((p) => p.items ?? []) ?? [];
   return (
     <>
-      <h1 className="fs20 b mb12">Parent requests</h1>
-      <div className="row mb12" style={{ gap: 8, flexWrap: "wrap" }}>
+      <PageHeader
+        title="Parent requests"
+        subtitle="Review stop changes, pickup persons and contact requests from guardians."
+      />
+      <div className="filter-bar">
         {FILTERS.map(([k, label]) => (
           <button
             key={k}
@@ -71,19 +76,30 @@ export function RequestsPage() {
         ))}
       </div>
       {canAct && status === "open" && (
-        <p className="mut fs12 mb12">
-          Approving tells the parents; it doesn't change the stop or contact. Make that change on
-          the student or guardian yourself.
-        </p>
+        <ErrorBanner
+          tone="info"
+          message="Approving tells the parents; it doesn't change the stop or contact. Make that change on the student or guardian yourself."
+        />
       )}
-      {list.error && <p role="alert">{list.error.message}</p>}
+      {list.error && <ErrorBanner message={list.error.message} />}
       <section className="card">
-        <div className="card-b" style={{ display: "grid", gap: 12 }}>
-          {list.data && rows.length === 0 && <p className="mut">No requests here.</p>}
-          {rows.map((r) => (
-            <RequestCard key={r.id} request={r} canAct={canAct} />
-          ))}
-          {list.hasNextPage && (
+        {list.isPending && !list.data ? (
+          <LoadingTable rows={4} cols={3} />
+        ) : list.data && rows.length === 0 ? (
+          <EmptyState
+            icon={<Inbox size={22} />}
+            title="No requests here"
+            description="Parent requests matching this filter will show up here."
+          />
+        ) : (
+          <div className="card-b feed-list">
+            {rows.map((r) => (
+              <RequestCard key={r.id} request={r} canAct={canAct} />
+            ))}
+          </div>
+        )}
+        {list.hasNextPage && (
+          <div className="card-b" style={{ borderTop: "1px solid var(--line)" }}>
             <button
               className="btn btn-outline"
               type="button"
@@ -92,8 +108,8 @@ export function RequestsPage() {
             >
               Show older
             </button>
-          )}
-        </div>
+          </div>
+        )}
       </section>
     </>
   );
@@ -105,43 +121,49 @@ function RequestCard({ request: r, canAct }: { request: SchoolRequest; canAct: b
   const [label, cls] = STATUS[r.status];
   const lines = detailLines(r);
   return (
-    <article style={{ borderBottom: "1px solid var(--line, #e5e7eb)", paddingBottom: 12 }}>
-      <div className="row" style={{ gap: 8, alignItems: "center", flexWrap: "wrap" }}>
-        <span className="b">{KIND[r.kind]}</span>
+    <article className="feed-item">
+      <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
+        <span className="b fs14">{KIND[r.kind]}</span>
         <span className={cls}>{label}</span>
-        <span>
+        <span className="sb6">
           {r.student.name}{" "}
-          <span className="mut">
+          <span className="mut" style={{ fontWeight: 400 }}>
             {r.student.class_name}
             {r.student.section && `-${r.student.section}`}
           </span>
         </span>
       </div>
-      <div className="mut fs12">
+      <div className="mut fs12 mt4 num">
         {formatDate(r.created_at)} {formatTime(r.created_at)} · from {r.sent_by.name} (
         {r.sent_by.mobile})
       </div>
-      {lines.map((l) => (
-        <div key={l}>{l}</div>
-      ))}
+      {lines.length > 0 && (
+        <div className="mt8" style={{ display: "grid", gap: 3, color: "var(--ink-2)" }}>
+          {lines.map((l) => (
+            <div key={l}>{l}</div>
+          ))}
+        </div>
+      )}
       {r.status !== "open" && (
-        <div className="mut fs12" style={{ marginTop: 4 }}>
+        <div className="mut fs12 mt8">
           {r.handled_by && `${label} by ${r.handled_by}`}
           {r.handled_at && ` · ${formatDate(r.handled_at)}`}
           {r.response && ` · “${r.response}”`}
         </div>
       )}
       {canAct && r.status === "open" && (
-        <div className="row mt12" style={{ gap: 12, flexWrap: "wrap", alignItems: "flex-end" }}>
-          <Field label="Reply to the parent (needed to decline)">
-            <input
-              className="inp"
-              maxLength={300}
-              placeholder="Done from Monday"
-              value={reply}
-              onChange={(e) => setReply(e.target.value)}
-            />
-          </Field>
+        <div className="inline-form mt12">
+          <div style={{ flex: "1 1 240px", minWidth: 0 }}>
+            <Field label="Reply to the parent (needed to decline)">
+              <input
+                className="inp"
+                maxLength={300}
+                placeholder="Done from Monday"
+                value={reply}
+                onChange={(e) => setReply(e.target.value)}
+              />
+            </Field>
+          </div>
           <button
             className="btn btn-primary"
             type="button"
@@ -160,7 +182,7 @@ function RequestCard({ request: r, canAct }: { request: SchoolRequest; canAct: b
           </button>
         </div>
       )}
-      {decide.error && <p role="alert">{decide.error.message}</p>}
+      {decide.error && <ErrorBanner className="mt8" message={decide.error.message} />}
     </article>
   );
 }

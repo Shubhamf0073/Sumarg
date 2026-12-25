@@ -6,8 +6,9 @@ import { useFeatures } from "../features";
 import { t, tf } from "../i18n";
 import { errorKey, istTime } from "../parent/format";
 import { bold } from "../ui/font";
-import { Button, C, Card, s } from "../ui/kit";
+import { Button, Card, s } from "../ui/kit";
 import { Text } from "../ui/text";
+import { useTheme } from "../ui/theme";
 import { newKey } from "./logic";
 import { phonePosition } from "./position";
 
@@ -18,14 +19,16 @@ import { phonePosition } from "./position";
 export function SosButton(props: { tripId?: number }) {
   // Phase 1 has no SOS (server switch, src/features.ts); the hooks below never mount. The card is drawn here, not by the screen, so
   // an SOS that is off leaves no empty card behind (M11.4).
-  return useFeatures().sos ? (
-    <Card>
+  if (!useFeatures().sos) return null;
+  return (
+    <Card accent="red">
       <SosButtonOn {...props} />
     </Card>
-  ) : null;
+  );
 }
 
 function SosButtonOn({ tripId }: { tripId?: number }) {
+  const theme = useTheme();
   const sos = useSOS();
   const [key, setKey] = useState<string | null>(null);
   const code = sos.error instanceof ApiError ? sos.error.code : undefined;
@@ -42,18 +45,24 @@ function SosButtonOn({ tripId }: { tripId?: number }) {
 
   return (
     <View style={st.box}>
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel={t("sos.button")}
-        onPress={() => {
-          sos.reset();
-          setKey(newKey());
-        }}
-        style={({ pressed }) => [st.sos, pressed && s.pressed]}
-      >
-        <Text style={st.sosText}>{t("sos.button")}</Text>
-      </Pressable>
-      <Text style={st.hint}>
+      <View style={[st.halo, { backgroundColor: theme.redSoft }]}>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={t("sos.button")}
+          onPress={() => {
+            sos.reset();
+            setKey(newKey());
+          }}
+          style={({ pressed }) => [
+            st.sos,
+            { backgroundColor: theme.dangerBg },
+            pressed && s.pressed,
+          ]}
+        >
+          <Text style={[st.sosText, { color: theme.dangerOnFill }]}>{t("sos.button")}</Text>
+        </Pressable>
+      </View>
+      <Text style={[st.hint, { color: sos.isSuccess ? theme.green : theme.sub }]}>
         {sos.isSuccess ? tf("sos.sent", { time: istTime(sos.data.at) }) : t("sos.hint")}
       </Text>
       <Modal
@@ -62,10 +71,18 @@ function SosButtonOn({ tripId }: { tripId?: number }) {
         animationType="fade"
         onRequestClose={() => setKey(null)}
       >
-        <View style={st.shade}>
-          <View style={[s.card, st.sheet]}>
-            <Text style={s.h}>{t("sos.confirm")}</Text>
-            {sos.isError ? <Text style={s.error}>{t(errorKey(code))}</Text> : null}
+        <View style={[st.shade, { backgroundColor: theme.overlay }]}>
+          <View
+            style={[
+              s.card,
+              st.sheet,
+              { backgroundColor: theme.surface, borderColor: theme.border },
+            ]}
+          >
+            <Text style={[s.h, { color: theme.ink }]}>{t("sos.confirm")}</Text>
+            {sos.isError ? (
+              <Text style={[s.error, { color: theme.red }]}>{t(errorKey(code))}</Text>
+            ) : null}
             <Button
               kind="danger"
               label="sos.send"
@@ -86,17 +103,23 @@ function SosButtonOn({ tripId }: { tripId?: number }) {
 }
 
 const st = StyleSheet.create({
-  box: { alignItems: "center", gap: 8 },
-  sos: {
-    width: 120,
-    height: 120,
-    borderRadius: 60,
-    backgroundColor: C.red,
+  box: { alignItems: "center", gap: 10, paddingVertical: 6 },
+  halo: {
+    width: 142,
+    height: 142,
+    borderRadius: 71,
     alignItems: "center",
     justifyContent: "center",
   },
-  sosText: { color: "#fff", fontSize: 32, ...bold("800") },
-  hint: { color: C.sub, fontSize: 14, textAlign: "center" },
-  shade: { flex: 1, backgroundColor: "rgba(15,23,42,0.6)", justifyContent: "center", padding: 16 },
+  sos: {
+    width: 116,
+    height: 116,
+    borderRadius: 58,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  sosText: { fontSize: 30, ...bold("800"), letterSpacing: 1 },
+  hint: { fontSize: 14, textAlign: "center", lineHeight: 20 },
+  shade: { flex: 1, justifyContent: "center", padding: 16 },
   sheet: { gap: 12 },
 });

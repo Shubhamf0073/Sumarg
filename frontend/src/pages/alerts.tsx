@@ -1,3 +1,4 @@
+import { Bell, ExternalLink, RefreshCw } from "lucide-react";
 import { useState } from "react";
 import { useMe } from "../api/auth";
 import {
@@ -13,6 +14,7 @@ import { formatDate, formatTime } from "../lib/dates";
 import { useFeatures } from "../lib/features";
 import { can } from "../lib/perms";
 import { Field } from "../shell/field";
+import { EmptyState, ErrorBanner, LoadingTable, PageHeader, TableWrap } from "../shell/ui";
 
 const KIND = ALERT_KIND;
 const SEVERITY = SEVERITY_BADGE;
@@ -59,18 +61,26 @@ export function AlertsPage() {
 
   return (
     <>
-      <div className="row mb12" style={{ justifyContent: "space-between", alignItems: "center" }}>
-        <h1 className="fs20 b">Alerts</h1>
-        <button
-          className="btn btn-outline"
-          type="button"
-          disabled={alerts.isFetching}
-          onClick={() => alerts.refetch()}
-        >
-          Refresh
-        </button>
-      </div>
-      <div className="row mb12" style={{ gap: 8, flexWrap: "wrap" }}>
+      <PageHeader
+        title="Alerts"
+        subtitle="Review, acknowledge and resolve alerts across your scope."
+        actions={
+          <button
+            className="btn btn-outline"
+            type="button"
+            disabled={alerts.isFetching}
+            onClick={() => alerts.refetch()}
+          >
+            <RefreshCw
+              size={15}
+              className={alerts.isFetching ? "sf-spin" : undefined}
+              aria-hidden="true"
+            />
+            Refresh
+          </button>
+        }
+      />
+      <div className="filter-bar">
         {FILTERS.map(([k, label]) => (
           <button
             key={k}
@@ -82,12 +92,18 @@ export function AlertsPage() {
           </button>
         ))}
       </div>
-      {alerts.error && <p role="alert">{alerts.error.message}</p>}
+      {alerts.error && <ErrorBanner message={alerts.error.message} />}
       <section className="card">
-        <div className="card-b">
-          {alerts.data && rows.length === 0 ? (
-            <p className="mut">No alerts here.</p>
-          ) : (
+        {alerts.isPending && !alerts.data ? (
+          <LoadingTable rows={5} cols={5} />
+        ) : alerts.data && rows.length === 0 ? (
+          <EmptyState
+            icon={<Bell size={22} />}
+            title="No alerts here"
+            description="Alerts matching this filter will appear automatically."
+          />
+        ) : (
+          <TableWrap>
             <table className="tbl">
               <thead>
                 <tr>
@@ -110,18 +126,20 @@ export function AlertsPage() {
                 ))}
               </tbody>
             </table>
-          )}
-          {alerts.hasNextPage && (
+          </TableWrap>
+        )}
+        {alerts.hasNextPage && (
+          <div className="card-b" style={{ borderTop: "1px solid var(--line)" }}>
             <button
-              className="btn btn-outline mt12"
+              className="btn btn-outline"
               type="button"
               disabled={alerts.isFetchingNextPage}
               onClick={() => alerts.fetchNextPage()}
             >
               Show older
             </button>
-          )}
-        </div>
+          </div>
+        )}
       </section>
     </>
   );
@@ -142,21 +160,21 @@ function AlertRow({
   return (
     <>
       <tr>
-        <td>
-          <div className="b">{formatTime(a.at)}</div>
+        <td className="nowrap num">
+          <div className="sb6">{formatTime(a.at)}</div>
           <div className="mut fs12">{formatDate(a.at)}</div>
         </td>
         <td>
           <span className={SEVERITY[a.severity]}>{KIND[a.kind] ?? a.kind}</span>
           {a.student && <span> · {a.student.label}</span>}
-          {f.length > 0 && <div className="mut fs12">{f.join(" · ")}</div>}
+          {f.length > 0 && <div className="mut fs12 mt4">{f.join(" · ")}</div>}
         </td>
         <td>
           {a.bus?.label ?? <span className="mut">—</span>}
           {a.route && <span className="mut"> · {a.route.label}</span>}
         </td>
-        <td>
-          {STATUS[a.status]}
+        <td className="nowrap">
+          <div>{STATUS[a.status]}</div>
           {a.status === "resolved" && a.resolved_by && (
             <div className="mut fs12">by {a.resolved_by}</div>
           )}
@@ -164,14 +182,14 @@ function AlertRow({
             <div className="mut fs12">by {a.acknowledged_by}</div>
           )}
         </td>
-        <td>
+        <td style={{ textAlign: "right" }}>
           <button className="btn btn-sm btn-outline" type="button" onClick={onToggle}>
             {open ? "Close" : "Details"}
           </button>
         </td>
       </tr>
       {open && (
-        <tr>
+        <tr className="detail-row">
           <td colSpan={5}>
             <AlertDetail alert={a} canAct={canAct} />
           </td>
@@ -189,22 +207,29 @@ function AlertDetail({ alert: a, canAct }: { alert: InboxAlert; canAct: boolean 
   const [resolution, setResolution] = useState("");
   const err = ack.error ?? resolve.error ?? clear.error;
   return (
-    <div style={{ display: "grid", gap: 8 }}>
+    <div className="detail-panel">
       {a.lat != null && a.lon != null && (
-        <div>
-          Position:{" "}
+        <div className="row fs13" style={{ gap: 8, flexWrap: "wrap" }}>
+          <span className="mut">Position:</span>
           <a
+            className="row num"
+            style={{ gap: 4 }}
             href={`https://www.google.com/maps?q=${a.lat},${a.lon}`}
             target="_blank"
             rel="noreferrer"
           >
             {a.lat.toFixed(5)}, {a.lon.toFixed(5)}
+            <ExternalLink size={13} aria-hidden="true" />
           </a>
         </div>
       )}
-      {a.resolution && <div>Resolution: {a.resolution}</div>}
+      {a.resolution && (
+        <div className="fs13">
+          <span className="mut">Resolution:</span> {a.resolution}
+        </div>
+      )}
       {canAct && a.status !== "resolved" && (
-        <div className="row" style={{ gap: 12, flexWrap: "wrap", alignItems: "flex-end" }}>
+        <div className="inline-form">
           {a.status === "open" && (
             <button
               className="btn btn-primary"
@@ -227,23 +252,25 @@ function AlertDetail({ alert: a, canAct }: { alert: InboxAlert; canAct: boolean 
             </button>
           )}
           <form
-            className="row"
-            style={{ gap: 12, flexWrap: "wrap", alignItems: "flex-end" }}
+            className="inline-form"
+            style={{ flex: "1 1 280px" }}
             onSubmit={(e) => {
               e.preventDefault();
               resolve.mutate({ id: a.id, resolution }, { onSuccess: () => setResolution("") });
             }}
           >
-            <Field label="What was done">
-              <input
-                className="inp"
-                required
-                maxLength={500}
-                placeholder="Called the driver; bus back on route"
-                value={resolution}
-                onChange={(e) => setResolution(e.target.value)}
-              />
-            </Field>
+            <div style={{ flex: "1 1 220px", minWidth: 0 }}>
+              <Field label="What was done">
+                <input
+                  className="inp"
+                  required
+                  maxLength={500}
+                  placeholder="Called the driver; bus back on route"
+                  value={resolution}
+                  onChange={(e) => setResolution(e.target.value)}
+                />
+              </Field>
+            </div>
             <button className="btn btn-outline" type="submit" disabled={resolve.isPending}>
               Resolve
             </button>
@@ -251,11 +278,12 @@ function AlertDetail({ alert: a, canAct }: { alert: InboxAlert; canAct: boolean 
         </div>
       )}
       {clear.isSuccess && (
-        <p className="mut fs12">
-          The unit will be asked within a few seconds while it's online (for 10 minutes).
-        </p>
+        <ErrorBanner
+          tone="info"
+          message="The unit will be asked within a few seconds while it's online (for 10 minutes)."
+        />
       )}
-      {err && <p role="alert">{err.message}</p>}
+      {err && <ErrorBanner message={err.message} />}
     </div>
   );
 }

@@ -1,13 +1,7 @@
+import Ionicons from "@expo/vector-icons/Ionicons";
 import { useRouter } from "expo-router";
 import { useState } from "react";
-import {
-  ActivityIndicator,
-  KeyboardAvoidingView,
-  Platform,
-  Pressable,
-  TextInput,
-  View,
-} from "react-native";
+import { ActivityIndicator, Pressable, TextInput, View } from "react-native";
 import {
   MOBILE_RE,
   normalise,
@@ -17,13 +11,16 @@ import {
   useStaffSignIn,
 } from "../../src/api/auth";
 import { t } from "../../src/i18n";
-import { ui } from "../../src/ui/form";
+import { AuthShell, useFormStyles } from "../../src/ui/form";
 import { Text } from "../../src/ui/text";
+import { useTheme } from "../../src/ui/theme";
 
 /** Driver/attendant sign-in: school code, mobile and PIN. On success the root layout moves to the driver tabs, or to
  * the change-PIN screen while the PIN is the one the school set. */
 export default function StaffSignIn() {
   const router = useRouter();
+  const theme = useTheme();
+  const f = useFormStyles(theme);
   const [school, setSchool] = useState("");
   const [mobile, setMobile] = useState("");
   const [pin, setPin] = useState("");
@@ -39,80 +36,95 @@ export default function StaffSignIn() {
   const err = signIn.error instanceof SignInError ? signIn.error.key : null;
 
   return (
-    <KeyboardAvoidingView
-      style={ui.screen}
-      behavior={Platform.OS === "ios" ? "padding" : undefined}
-    >
-      <View style={ui.card}>
-        <Text style={ui.title}>{t("auth.title")}</Text>
-        <Text style={ui.sub}>{t("auth.staffSubtitle")}</Text>
+    <AuthShell roleLabel={t("auth.role.crew")}>
+      <Text style={f.title}>{t("auth.title")}</Text>
+      <Text style={f.sub}>{t("auth.staffSubtitle")}</Text>
 
-        <Text style={ui.label}>{t("auth.schoolCode")}</Text>
-        <TextInput
-          style={ui.input}
-          value={school}
-          onChangeText={setSchool}
-          autoCapitalize="none"
-          autoCorrect={false}
-          placeholder={t("auth.schoolCodeHint")}
-          placeholderTextColor="#94a3b8"
-          maxLength={30}
-          accessibilityLabel={t("auth.schoolCode")}
-        />
+      <Text style={f.label}>{t("auth.schoolCode")}</Text>
+      <TextInput
+        style={f.input}
+        value={school}
+        onChangeText={setSchool}
+        autoCapitalize="none"
+        autoCorrect={false}
+        placeholder={t("auth.schoolCodeHint")}
+        placeholderTextColor={theme.placeholder}
+        maxLength={30}
+        accessibilityLabel={t("auth.schoolCode")}
+      />
 
-        <Text style={ui.label}>{t("auth.mobile")}</Text>
-        <View style={ui.row}>
-          <Text style={ui.prefix}>+91</Text>
-          <TextInput
-            style={[ui.input, ui.grow]}
-            value={mobile}
-            onChangeText={setMobile}
-            keyboardType="phone-pad"
-            textContentType="telephoneNumber"
-            autoComplete="tel"
-            placeholder="98765 43210"
-            placeholderTextColor="#94a3b8"
-            maxLength={14}
-            accessibilityLabel={t("auth.mobile")}
-          />
+      <Text style={f.label}>{t("auth.mobile")}</Text>
+      <View style={f.row}>
+        <View style={f.prefixBox}>
+          <Text style={f.prefix}>+91</Text>
         </View>
-
-        <Text style={ui.label}>{t("auth.pin")}</Text>
         <TextInput
-          style={[ui.input, ui.code]}
-          value={pin}
-          onChangeText={(v) => setPin(v.replace(/\D/g, "").slice(0, 6))}
-          keyboardType="number-pad"
-          secureTextEntry
-          autoComplete="off"
-          maxLength={6}
-          accessibilityLabel={t("auth.pin")}
-          onSubmitEditing={submit}
+          style={[f.input, f.grow]}
+          value={mobile}
+          onChangeText={setMobile}
+          keyboardType="phone-pad"
+          textContentType="telephoneNumber"
+          autoComplete="tel"
+          placeholder="98765 43210"
+          placeholderTextColor={theme.placeholder}
+          maxLength={14}
+          accessibilityLabel={t("auth.mobile")}
         />
-
-        {err && <Text style={ui.error}>{t(err)}</Text>}
-
-        <Pressable
-          style={[ui.button, (!valid || signIn.isPending) && ui.buttonOff]}
-          onPress={submit}
-          disabled={!valid || signIn.isPending}
-          accessibilityRole="button"
-        >
-          {signIn.isPending ? (
-            <ActivityIndicator color="#fff" />
-          ) : (
-            <Text style={ui.buttonText}>{t("auth.signIn")}</Text>
-          )}
-        </Pressable>
-
-        <Pressable
-          style={ui.link}
-          onPress={() => router.replace("/(auth)/login")}
-          accessibilityRole="button"
-        >
-          <Text style={ui.linkText}>{t("auth.parentLink")}</Text>
-        </Pressable>
       </View>
-    </KeyboardAvoidingView>
+
+      <Text style={f.label}>{t("auth.pin")}</Text>
+      <TextInput
+        style={[f.input, f.code]}
+        value={pin}
+        onChangeText={(v) => setPin(v.replace(/\D/g, "").slice(0, 6))}
+        keyboardType="number-pad"
+        secureTextEntry
+        autoComplete="off"
+        maxLength={6}
+        placeholder="••••••"
+        placeholderTextColor={theme.placeholder}
+        accessibilityLabel={t("auth.pin")}
+        onSubmitEditing={submit}
+      />
+
+      {err && <Text style={f.error}>{t(err)}</Text>}
+
+      <Pressable
+        style={({ pressed }) => [
+          f.button,
+          (!valid || signIn.isPending) && f.buttonOff,
+          pressed && valid && !signIn.isPending && { opacity: 0.86 },
+        ]}
+        onPress={submit}
+        disabled={!valid || signIn.isPending}
+        accessibilityRole="button"
+      >
+        {signIn.isPending ? (
+          <ActivityIndicator color={theme.primaryOnFill} />
+        ) : (
+          <Text style={f.buttonText}>{t("auth.signIn")}</Text>
+        )}
+      </Pressable>
+
+      <View style={f.divider} />
+
+      <Pressable
+        style={({ pressed }) => [f.link, pressed && { opacity: 0.7 }]}
+        onPress={() => router.replace("/(auth)/login")}
+        accessibilityRole="button"
+      >
+        <Text style={f.linkText}>{t("auth.parentLink")}</Text>
+        <Ionicons name="chevron-forward" size={16} color={theme.primaryInk} />
+      </Pressable>
+
+      <Pressable
+        style={({ pressed }) => [f.link, pressed && { opacity: 0.7 }]}
+        onPress={() => router.replace("/(auth)/office")}
+        accessibilityRole="button"
+      >
+        <Text style={f.linkText}>{t("auth.officeLink")}</Text>
+        <Ionicons name="chevron-forward" size={16} color={theme.primaryInk} />
+      </Pressable>
+    </AuthShell>
   );
 }

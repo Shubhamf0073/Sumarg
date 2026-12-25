@@ -1,10 +1,11 @@
-import { Bell } from "lucide-react";
+import { Bell, VolumeX } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router";
 import { type OpenAlert, useOpenAlerts } from "../api/alerts";
 import { useAckFromInbox } from "../api/inbox";
 import { ALERT_KIND, isUrgent, SEVERITY_BADGE } from "../lib/alert-kinds";
 import { formatDate, formatTime } from "../lib/dates";
+import { ErrorBanner } from "./ui";
 
 /**
  * A short two-note chime from the Web Audio API (no sound file). Browsers start audio only after a click or a key
@@ -137,14 +138,16 @@ export function AlertBell({ enabled, readOnly }: { enabled: boolean; readOnly: b
   };
 
   return (
-    <div ref={box} style={{ position: "relative", display: "flex", alignItems: "center", gap: 8 }}>
+    <div ref={box} style={{ position: "relative", display: "flex", alignItems: "center", gap: 6 }}>
       {blocked && (
         <button
           type="button"
-          className="bd bd-yellow"
-          title="Browsers play sound only after a click on the page"
+          className="tb-audio-btn"
+          title="Alert sounds are off — browsers play sound only after a click on the page"
+          aria-label="Alert sounds are off — click to turn them on"
         >
-          Alert sounds are off — click to turn them on
+          <VolumeX size={14} aria-hidden="true" />
+          <span>Sound off</span>
         </button>
       )}
       <button
@@ -156,57 +159,53 @@ export function AlertBell({ enabled, readOnly }: { enabled: boolean; readOnly: b
         aria-expanded={shown}
         onClick={() => setShown((s) => !s)}
       >
-        <Bell size={21} />
-        {n > 0 && (
-          <span className="n" style={urgent ? undefined : { background: "#64748b" }}>
-            {count}
-          </span>
-        )}
+        <Bell size={20} aria-hidden="true" />
+        {n > 0 && <span className={urgent ? "n" : "n n-muted"}>{count}</span>}
       </button>
       {shown && (
-        <div className="dd" style={{ position: "absolute", top: 42, right: 0, width: 360 }}>
+        <div
+          className="dd"
+          style={{
+            position: "absolute",
+            top: 44,
+            right: 0,
+            width: "min(360px, calc(100vw - 24px))",
+          }}
+        >
           <div className="dd-h">
-            Open alerts
+            <span>Open alerts</span>
             <span className="sp" />
-            <button type="button" className="link" onClick={go}>
+            <button type="button" className="link fs12" onClick={go}>
               All alerts
             </button>
           </div>
           {blocked && (
-            <div className="fs12 mut" style={{ padding: "0 10px 6px" }}>
+            <div className="fs12 mut" style={{ padding: "0 14px 10px" }}>
               Click anywhere on the page to turn the alert sound on.
             </div>
           )}
           <div className="dd-sep" />
-          {open.error && (
-            <p role="alert" className="fs12" style={{ padding: "6px 10px" }}>
-              {open.error.message}
-            </p>
-          )}
-          {ack.error && (
-            <p role="alert" className="fs12" style={{ padding: "6px 10px" }}>
-              {ack.error.message}
-            </p>
+          {(open.error || ack.error) && (
+            <div style={{ padding: "10px 14px 0" }}>
+              {open.error && <ErrorBanner message={open.error.message} />}
+              {ack.error && <ErrorBanner message={ack.error.message} />}
+            </div>
           )}
           {items && n === 0 && (
-            <div className="fs13 mut" style={{ padding: "10px" }}>
+            <div className="fs13 mut" style={{ padding: "20px 14px", textAlign: "center" }}>
               No open alerts.
             </div>
           )}
-          <div style={{ maxHeight: 420, overflowY: "auto" }}>
+          <div style={{ maxHeight: 400, overflowY: "auto" }}>
             {items?.map((a) => (
-              <div key={a.id} className="dd-i" style={{ alignItems: "flex-start" }}>
-                <button
-                  type="button"
-                  onClick={go}
-                  style={{ flex: 1, minWidth: 0, textAlign: "left" }}
-                >
+              <div key={a.id} className="dd-i">
+                <button type="button" onClick={go}>
                   <span className={SEVERITY_BADGE[a.severity]}>{ALERT_KIND[a.kind] ?? a.kind}</span>
-                  <div className="sb6 fs13" style={{ marginTop: 4 }}>
+                  <div className="sb6 fs13" style={{ marginTop: 5, color: "var(--ink)" }}>
                     {what(a)}
                   </div>
-                  <div className="fs11 mut">
-                    {formatDate(a.at)} {formatTime(a.at)}
+                  <div className="fs11 mut num" style={{ marginTop: 2 }}>
+                    {formatDate(a.at)} · {formatTime(a.at)}
                   </div>
                 </button>
                 {!readOnly && (
@@ -223,7 +222,10 @@ export function AlertBell({ enabled, readOnly }: { enabled: boolean; readOnly: b
             ))}
           </div>
           {open.data?.more && (
-            <div className="fs12 mut" style={{ padding: "6px 10px" }}>
+            <div
+              className="fs12 mut"
+              style={{ padding: "8px 14px", background: "var(--surface-2)" }}
+            >
               Showing the newest {n}. The rest are in All alerts.
             </div>
           )}

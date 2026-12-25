@@ -1,3 +1,4 @@
+import Ionicons from "@expo/vector-icons/Ionicons";
 import { useLocalSearchParams } from "expo-router";
 import { useState } from "react";
 import { Modal, Pressable, StyleSheet, TextInput, View } from "react-native";
@@ -22,10 +23,30 @@ import { useFeatures } from "../../src/features";
 import { type StringKey, t, tf } from "../../src/i18n";
 import { errorKey, plannedAt } from "../../src/parent/format";
 import { bold } from "../../src/ui/font";
-import { Button, C, Card, Chips, Empty, H, Line, Page, s } from "../../src/ui/kit";
+import {
+  Button,
+  Card,
+  Chips,
+  Empty,
+  H,
+  Line,
+  Page,
+  Segmented,
+  StatBar,
+  StatusPill,
+  s,
+} from "../../src/ui/kit";
 import { Text } from "../../src/ui/text";
+import { type Tone, useTheme } from "../../src/ui/theme";
 
 const codeOf = (e: unknown) => (e instanceof ApiError ? e.code : undefined);
+
+const STATUS_TONE: Record<CrewTrip["status"], Tone> = {
+  scheduled: "neutral",
+  started: "green",
+  completed: "blue",
+  cancelled: "red",
+};
 
 /**
  * One trip (the one opened from Home, else the running one): the driver's safety check and start/end, the stop list
@@ -37,7 +58,11 @@ export default function Trip() {
   const trip = pickTrip(q.data?.trips ?? [], Number(id) || undefined);
   return (
     <Page q={q} hasData={!!q.data}>
-      {trip ? <TripBody key={trip.id} trip={trip} /> : <Empty text="crew.pickTrip" />}
+      {trip ? (
+        <TripBody key={trip.id} trip={trip} />
+      ) : (
+        <Empty text="crew.pickTrip" icon="bus-outline" />
+      )}
     </Page>
   );
 }
@@ -47,18 +72,30 @@ function TripBody({ trip }: { trip: CrewTrip }) {
   const n = tally(trip);
   return (
     <>
-      <Card>
-        <H>
-          {trip.route.code} · {trip.route.name}
-        </H>
+      <Card accent={STATUS_TONE[trip.status]}>
+        <View style={s.row}>
+          <View style={s.grow}>
+            <H>
+              {trip.route.code} · {trip.route.name}
+            </H>
+          </View>
+          <StatusPill label={t(`crew.status.${trip.status}`)} tone={STATUS_TONE[trip.status]} />
+        </View>
         <Line tone="sub">
           {trip.bus} · {t(`dir.${trip.route.direction}`)} ·{" "}
           {tf("crew.starts", { time: trip.planned_start })}
         </Line>
-        <Line tone={trip.status === "started" ? "green" : "sub"}>
-          {t(`crew.status.${trip.status}`)} · {t(`crew.role.${trip.role}`)}
-        </Line>
-        {trip.status !== "cancelled" ? <Line>{tf("crew.tally", n)}</Line> : null}
+        <Line tone="sub">{t(`crew.role.${trip.role}`)}</Line>
+        {trip.status !== "cancelled" ? (
+          <StatBar
+            items={[
+              { label: t("crew.place.on"), value: n.on, tone: "green" },
+              { label: t("crew.place.off"), value: n.off, tone: "blue" },
+              { label: t("crew.place.waiting"), value: n.waiting, tone: "sub" },
+              { label: t("crew.place.absent"), value: n.absent, tone: "amber" },
+            ]}
+          />
+        ) : null}
       </Card>
       {can.inspect ? <InspectionCard trip={trip} /> : null}
       {can.start || can.inspect ? <StartCard trip={trip} enabled={can.start} /> : null}
@@ -73,6 +110,7 @@ const CHECKS = ["tyres", "brakes", "lights", "emkit", "fire", "firstaid", "other
 type Check = (typeof CHECKS)[number];
 
 function InspectionCard({ trip }: { trip: CrewTrip }) {
+  const theme = useTheme();
   const save = useInspection(trip.id);
   const [items, setItems] = useState<Record<Check, "ok" | "fail">>(
     () => Object.fromEntries(CHECKS.map((c) => [c, "ok"])) as Record<Check, "ok" | "fail">,
@@ -86,31 +124,65 @@ function InspectionCard({ trip }: { trip: CrewTrip }) {
         ? "crew.inspect.failed"
         : null;
   const options = [
-    { value: "ok" as const, label: t("crew.inspect.ok") },
-    { value: "fail" as const, label: t("crew.inspect.fail") },
+    { value: "ok" as const, label: t("crew.inspect.ok"), tone: "green" as const },
+    { value: "fail" as const, label: t("crew.inspect.fail"), tone: "red" as const },
   ];
   return (
     <Card>
-      <H>{t("crew.inspection")}</H>
+      <View style={s.row}>
+        <Ionicons name="shield-checkmark-outline" size={20} color={theme.primaryInk} />
+        <H>{t("crew.inspection")}</H>
+      </View>
       {state ? (
-        <Line tone={trip.inspection_ok === false && !trip.inspection_overridden ? "red" : "green"}>
-          {t(state)}
-        </Line>
+        <StatusPill
+          label={t(state)}
+          tone={trip.inspection_ok === false && !trip.inspection_overridden ? "red" : "green"}
+          icon={
+            trip.inspection_ok === false && !trip.inspection_overridden
+              ? "alert-circle-outline"
+              : "checkmark-circle-outline"
+          }
+        />
       ) : null}
-      {CHECKS.map((c) => (
-        <View key={c}>
-          <Text style={s.label}>{t(`crew.inspect.${c}`)}</Text>
-          <Chips
-            options={options}
-            value={items[c]}
-            onChange={(v) => setItems((x) => ({ ...x, [c]: v }))}
-          />
-        </View>
-      ))}
-      <Text style={s.label}>{t("crew.inspect.notes")}</Text>
-      <TextInput style={s.input} value={notes} onChangeText={setNotes} maxLength={500} multiline />
-      {save.isError ? <Text style={s.error}>{t(errorKey(codeOf(save.error)))}</Text> : null}
+      <View style={st.checkList}>
+        {CHECKS.map((c, idx) => (
+          <View
+            key={c}
+            style={[st.checkRow, idx > 0 && { borderTopWidth: 1, borderTopColor: theme.border }]}
+          >
+            <Text style={[st.checkLabel, { color: theme.ink }]}>{t(`crew.inspect.${c}`)}</Text>
+            <View style={st.checkSeg}>
+              <Segmented
+                compact
+                options={options}
+                value={items[c]}
+                onChange={(v) => setItems((x) => ({ ...x, [c]: v }))}
+              />
+            </View>
+          </View>
+        ))}
+      </View>
+      <Text style={[s.label, { color: theme.sub }]}>{t("crew.inspect.notes")}</Text>
+      <TextInput
+        style={[
+          s.input,
+          {
+            backgroundColor: theme.surfaceSubtle,
+            borderColor: theme.border,
+            color: theme.ink,
+          },
+        ]}
+        value={notes}
+        onChangeText={setNotes}
+        maxLength={500}
+        multiline
+        placeholderTextColor={theme.placeholder}
+      />
+      {save.isError ? (
+        <Text style={[s.error, { color: theme.red }]}>{t(errorKey(codeOf(save.error)))}</Text>
+      ) : null}
       <Button
+        icon="checkmark-done-outline"
         label="crew.inspect.submit"
         kind={trip.inspection_ok === null ? "primary" : "soft"}
         busy={save.isPending}
@@ -123,6 +195,7 @@ function InspectionCard({ trip }: { trip: CrewTrip }) {
 }
 
 function StartCard({ trip, enabled }: { trip: CrewTrip; enabled: boolean }) {
+  const theme = useTheme();
   const start = useStartTrip(trip.id);
   const busy = codeOf(start.error) === "trip_running";
   return (
@@ -140,8 +213,19 @@ function StartCard({ trip, enabled }: { trip: CrewTrip; enabled: boolean }) {
         </>
       ) : (
         <>
-          {start.isError ? <Text style={s.error}>{t(errorKey(codeOf(start.error)))}</Text> : null}
+          {!enabled ? (
+            <View style={s.row}>
+              <Ionicons name="information-circle-outline" size={18} color={theme.amber} />
+              <View style={s.grow}>
+                <Line tone="amber">{t("crew.inspectFirst")}</Line>
+              </View>
+            </View>
+          ) : null}
+          {start.isError ? (
+            <Text style={[s.error, { color: theme.red }]}>{t(errorKey(codeOf(start.error)))}</Text>
+          ) : null}
           <Button
+            icon="play-outline"
             label="crew.start"
             disabled={!enabled}
             busy={start.isPending}
@@ -154,11 +238,14 @@ function StartCard({ trip, enabled }: { trip: CrewTrip; enabled: boolean }) {
 }
 
 function EndCard({ trip }: { trip: CrewTrip }) {
+  const theme = useTheme();
   const end = useEndTrip(trip.id);
   const [confirm, setConfirm] = useState(false);
   return (
     <Card>
-      {end.isError ? <Text style={s.error}>{t(errorKey(codeOf(end.error)))}</Text> : null}
+      {end.isError ? (
+        <Text style={[s.error, { color: theme.red }]}>{t(errorKey(codeOf(end.error)))}</Text>
+      ) : null}
       {confirm ? (
         <>
           <Line>{t("crew.endConfirm")}</Line>
@@ -171,7 +258,12 @@ function EndCard({ trip }: { trip: CrewTrip }) {
           <Button kind="soft" label="crew.cancel" onPress={() => setConfirm(false)} />
         </>
       ) : (
-        <Button kind="danger" label="crew.end" onPress={() => setConfirm(true)} />
+        <Button
+          kind="danger"
+          icon="stop-circle-outline"
+          label="crew.end"
+          onPress={() => setConfirm(true)}
+        />
       )}
     </Card>
   );
@@ -185,6 +277,7 @@ const RESULT: Record<MarkResult["result"], StringKey> = {
 
 /** Marks on the running trip: tap a child (reason sheet) or scan the ID card's QR. One key per mark attempt. */
 function Marking({ trip }: { trip: CrewTrip }) {
+  const theme = useTheme();
   const mark = useMark(trip.id);
   const features = useFeatures();
   const [who, setWho] = useState<{ student: CrewStudent; key: string } | null>(null);
@@ -208,10 +301,15 @@ function Marking({ trip }: { trip: CrewTrip }) {
     <>
       <Card>
         <Line tone="sub">{t("crew.markHint")}</Line>
-        <Button label="crew.scanQR" kind="soft" onPress={() => setScan(true)} />
+        <Button
+          label="crew.scanQR"
+          icon="qr-code-outline"
+          kind="soft"
+          onPress={() => setScan(true)}
+        />
         {mark.isSuccess && !who ? <Line tone="green">{t(RESULT[mark.data.result])}</Line> : null}
         {mark.isError && !who ? (
-          <Text style={s.error}>{t(errorKey(codeOf(mark.error)))}</Text>
+          <Text style={[s.error, { color: theme.red }]}>{t(errorKey(codeOf(mark.error)))}</Text>
         ) : null}
         {mark.isError && !who && qr ? (
           // Retry the same scan with the same key: the server records it once.
@@ -237,10 +335,16 @@ function Marking({ trip }: { trip: CrewTrip }) {
         animationType="fade"
         onRequestClose={() => setWho(null)}
       >
-        <View style={st.shade}>
-          <View style={[s.card, st.sheet]}>
+        <View style={[st.shade, { backgroundColor: theme.overlay }]}>
+          <View
+            style={[
+              s.card,
+              st.sheet,
+              { backgroundColor: theme.surface, borderColor: theme.border },
+            ]}
+          >
             <H>{who ? tf("crew.markTitle", { name: who.student.first_name }) : ""}</H>
-            <Text style={s.label}>{t("crew.markWhy")}</Text>
+            <Text style={[s.label, { color: theme.sub }]}>{t("crew.markWhy")}</Text>
             <Chips
               options={(["card_forgotten", "reader_fault"] as const).map((r) => ({
                 value: r,
@@ -249,7 +353,9 @@ function Marking({ trip }: { trip: CrewTrip }) {
               value={reason}
               onChange={setReason}
             />
-            {mark.isError ? <Text style={s.error}>{t(errorKey(codeOf(mark.error)))}</Text> : null}
+            {mark.isError ? (
+              <Text style={[s.error, { color: theme.red }]}>{t(errorKey(codeOf(mark.error)))}</Text>
+            ) : null}
             <Button
               label="crew.mark"
               busy={mark.isPending}
@@ -273,29 +379,29 @@ function Marking({ trip }: { trip: CrewTrip }) {
   );
 }
 
-const PLACE_TONE: Record<Place, string> = {
-  on: C.green,
-  off: C.blue,
-  absent: C.amber,
-  waiting: C.sub,
+const PLACE_TONE: Record<Place, Tone> = {
+  on: "green",
+  off: "blue",
+  absent: "amber",
+  waiting: "neutral",
 };
 
 function Stops({ trip, onPick }: { trip: CrewTrip; onPick?: (s: CrewStudent) => void }) {
   return (
     <>
-      {(trip.stops ?? []).map((st) => (
-        <Card key={st.id}>
+      {(trip.stops ?? []).map((stopItem) => (
+        <Card key={stopItem.id}>
           <View style={s.row}>
             <View style={s.grow}>
               <H>
-                {st.seq}. {st.name}
+                {stopItem.seq}. {stopItem.name}
               </H>
             </View>
             <Line tone="sub" time>
-              {plannedAt(trip.planned_start, st.planned_offset_s)}
+              {plannedAt(trip.planned_start, stopItem.planned_offset_s)}
             </Line>
           </View>
-          {(st.students ?? []).map((k) => (
+          {(stopItem.students ?? []).map((k) => (
             <StudentRow key={k.id} student={k} onPick={onPick} />
           ))}
         </Card>
@@ -319,17 +425,23 @@ function StudentRow({
   student: CrewStudent;
   onPick?: (s: CrewStudent) => void;
 }) {
+  const theme = useTheme();
   const place = placeOf(student);
   const body = (
-    <View style={st.kid}>
+    <View style={[st.kid, { borderTopColor: theme.border }]}>
       <View style={s.grow}>
-        <Text style={s.line}>
+        <Text style={[st.studentName, { color: theme.ink }]}>
           {student.first_name} · {student.class_name}
           {student.section ? ` ${student.section}` : ""}
         </Text>
-        {student.special_needs_note ? <Line tone="amber">{student.special_needs_note}</Line> : null}
+        {student.special_needs_note ? (
+          <View style={[st.noteCallout, { backgroundColor: theme.amberSoft }]}>
+            <Ionicons name="alert-circle-outline" size={14} color={theme.amber} />
+            <Text style={[st.noteText, { color: theme.amber }]}>{student.special_needs_note}</Text>
+          </View>
+        ) : null}
       </View>
-      <Text style={[st.badge, { color: PLACE_TONE[place] }]}>{t(`crew.place.${place}`)}</Text>
+      <StatusPill label={t(`crew.place.${place}`)} tone={PLACE_TONE[place]} />
     </View>
   );
   if (!onPick) return body;
@@ -345,16 +457,35 @@ function StudentRow({
 }
 
 const st = StyleSheet.create({
-  shade: { flex: 1, backgroundColor: "rgba(15,23,42,0.6)", justifyContent: "center", padding: 16 },
+  checkList: { marginTop: 4 },
+  checkRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+    paddingVertical: 8,
+  },
+  checkLabel: { flex: 1, fontSize: 14, ...bold("600") },
+  checkSeg: { width: 156 },
+  shade: { flex: 1, justifyContent: "center", padding: 16 },
   sheet: { gap: 10 },
   kid: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 8,
-    minHeight: 50,
+    gap: 10,
+    minHeight: 52,
     borderTopWidth: 1,
-    borderTopColor: C.line,
-    paddingVertical: 6,
+    paddingVertical: 8,
   },
-  badge: { fontSize: 14, ...bold("700") },
+  studentName: { fontSize: 15, ...bold("600") },
+  noteCallout: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 5,
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: 8,
+    marginTop: 4,
+    alignSelf: "flex-start",
+  },
+  noteText: { fontSize: 12, ...bold("600"), flexShrink: 1 },
 });

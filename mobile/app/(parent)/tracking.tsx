@@ -1,14 +1,27 @@
+import Ionicons from "@expo/vector-icons/Ionicons";
 import { Redirect, router, useLocalSearchParams } from "expo-router";
 import { useMemo } from "react";
-import { StyleSheet, View } from "react-native";
+import { RefreshControl, ScrollView, StyleSheet, View } from "react-native";
 import MapView, { Marker, Polyline, PROVIDER_GOOGLE } from "react-native-maps";
 import { ApiError, useHome, useLive, useTrip } from "../../src/api/parent";
 import { useFeatures } from "../../src/features";
 import { t, tf } from "../../src/i18n";
 import { decodePolyline, istTime, minutesUntil } from "../../src/parent/format";
 import { useScreenActive } from "../../src/parent/useScreenActive";
-import { Button, Card, Chips, Empty, ErrorBanner, H, Line, Page, s } from "../../src/ui/kit";
+import {
+  Button,
+  Card,
+  Chips,
+  Empty,
+  ErrorBanner,
+  H,
+  Line,
+  Page,
+  StatusPill,
+  s,
+} from "../../src/ui/kit";
 import { Text } from "../../src/ui/text";
+import { useTheme } from "../../src/ui/theme";
 
 /** Routes running now for my children, one entry per route (siblings on one bus share it). */
 function useRunningRoutes() {
@@ -42,6 +55,7 @@ export default function Tracking() {
 }
 
 function TrackingOn() {
+  const theme = useTheme();
   const params = useLocalSearchParams<{ route_id?: string; trip_id?: string }>();
   const active = useScreenActive();
   const { home, routes } = useRunningRoutes();
@@ -70,15 +84,20 @@ function TrackingOn() {
   if (!routeId) {
     return (
       <Page q={home} hasData={Boolean(home.data)}>
-        <Empty text="live.noneRunning" />
+        <Empty text="live.noneRunning" icon="map-outline" />
       </Page>
     );
   }
 
   return (
-    <View style={{ flex: 1, backgroundColor: "#f1f5f9" }}>
+    <View style={{ flex: 1, backgroundColor: theme.bg }}>
       {routes.length > 1 ? (
-        <View style={{ padding: 12 }}>
+        <View
+          style={[
+            styles.chipBar,
+            { backgroundColor: theme.surface, borderBottomColor: theme.border },
+          ]}
+        >
           <Chips
             options={routes.map((r) => ({ value: String(r.routeId), label: r.label }))}
             value={String(routeId)}
@@ -89,73 +108,120 @@ function TrackingOn() {
 
       {noTrip ? (
         <View style={{ padding: 16 }}>
-          <Empty text="live.noTrip" />
+          <Empty text="live.noTrip" icon="bus-outline" />
         </View>
       ) : (
-        <>
+        <View style={styles.split}>
           {centre ? (
-            <MapView
-              provider={PROVIDER_GOOGLE}
-              style={styles.map}
-              initialRegion={{
-                latitude: centre.lat,
-                longitude: centre.lon,
-                latitudeDelta: 0.03,
-                longitudeDelta: 0.03,
-              }}
-            >
-              {line.length > 1 ? (
-                <Polyline coordinates={line} strokeColor="#1d4ed8" strokeWidth={4} />
-              ) : null}
-              {myStops.map((st) => (
-                <Marker
-                  key={st.id}
-                  coordinate={{ latitude: st.lat, longitude: st.lon }}
-                  title={st.name}
-                  pinColor="green"
-                />
-              ))}
-              {pos ? (
-                <Marker
-                  coordinate={{ latitude: pos.lat, longitude: pos.lon }}
-                  title={live.data?.bus.label}
-                  pinColor="blue"
-                  rotation={pos.heading ?? 0}
-                />
-              ) : null}
-            </MapView>
+            <View style={[styles.mapWrap, { borderColor: theme.border }]}>
+              <MapView
+                provider={PROVIDER_GOOGLE}
+                style={styles.map}
+                initialRegion={{
+                  latitude: centre.lat,
+                  longitude: centre.lon,
+                  latitudeDelta: 0.03,
+                  longitudeDelta: 0.03,
+                }}
+              >
+                {line.length > 1 ? (
+                  <Polyline coordinates={line} strokeColor={theme.primary} strokeWidth={4} />
+                ) : null}
+                {myStops.map((st) => (
+                  <Marker
+                    key={st.id}
+                    coordinate={{ latitude: st.lat, longitude: st.lon }}
+                    title={st.name}
+                    pinColor="green"
+                  />
+                ))}
+                {pos ? (
+                  <Marker
+                    coordinate={{ latitude: pos.lat, longitude: pos.lon }}
+                    title={live.data?.bus.label}
+                    pinColor="blue"
+                    rotation={pos.heading ?? 0}
+                  />
+                ) : null}
+              </MapView>
+            </View>
           ) : (
-            <View style={[styles.map, styles.mapEmpty]}>
-              <Text style={{ color: "#475569" }}>{t("live.noFix")}</Text>
+            <View
+              style={[
+                styles.mapEmpty,
+                { backgroundColor: theme.surfaceSubtle, borderColor: theme.border },
+              ]}
+            >
+              <Ionicons name="locate-outline" size={28} color={theme.muted} />
+              <Text style={{ color: theme.sub }}>{t("live.noFix")}</Text>
             </View>
           )}
 
-          <View style={{ padding: 16, gap: 12 }}>
+          <ScrollView
+            style={styles.sheetScroll}
+            contentContainerStyle={styles.sheet}
+            refreshControl={
+              <RefreshControl
+                refreshing={live.isRefetching}
+                onRefresh={() => void live.refetch()}
+                tintColor={theme.primaryInk}
+                colors={[theme.primaryInk]}
+              />
+            }
+          >
             {live.isError && !noTrip ? (
-              <ErrorBanner error={live.error} cached={Boolean(live.data)} />
+              <ErrorBanner
+                error={live.error}
+                cached={Boolean(live.data)}
+                onRetry={() => void live.refetch()}
+              />
             ) : null}
             {live.data ? (
-              <Card>
+              <Card accent={live.data.online ? "green" : "amber"}>
                 <View style={s.row}>
-                  <H>{live.data.bus.label}</H>
-                  <Text style={{ color: "#475569" }}>{live.data.bus.reg_no}</Text>
+                  <View style={s.grow}>
+                    <H>{live.data.bus.label}</H>
+                    <Text style={{ color: theme.sub, fontSize: 13 }}>{live.data.bus.reg_no}</Text>
+                  </View>
+                  <StatusPill
+                    label={
+                      pos
+                        ? tf("live.updated", { time: istTime(pos.at) })
+                        : t(live.data.online ? "tripStatus.started" : "live.offline")
+                    }
+                    tone={live.data.online ? "green" : "amber"}
+                    icon={live.data.online ? "radio-outline" : "warning-outline"}
+                    pulse={live.data.online}
+                  />
                 </View>
+
                 {!live.data.online ? <Line tone="amber">{t("live.offline")}</Line> : null}
-                <Line>
-                  {eta === null
-                    ? t("live.etaNone")
-                    : eta === 0
-                      ? t("live.etaNow")
-                      : tf("live.eta", { min: eta, time: istTime(live.data.eta_my_stop) })}
-                </Line>
+
+                <View style={[styles.etaBox, { backgroundColor: theme.primarySoft }]}>
+                  <Ionicons name="time-outline" size={18} color={theme.primaryInk} />
+                  <View style={s.grow}>
+                    <Line tone="primary">
+                      {eta === null
+                        ? t("live.etaNone")
+                        : eta === 0
+                          ? t("live.etaNow")
+                          : tf("live.eta", { min: eta, time: istTime(live.data.eta_my_stop) })}
+                    </Line>
+                  </View>
+                </View>
+
                 {live.data.next_stop ? (
-                  <Line tone="sub">{tf("live.nextStop", { stop: live.data.next_stop.name })}</Line>
+                  <View style={s.row}>
+                    <Ionicons name="pin-outline" size={16} color={theme.muted} />
+                    <Line tone="sub">
+                      {tf("live.nextStop", { stop: live.data.next_stop.name })}
+                    </Line>
+                  </View>
                 ) : null}
-                {pos ? (
-                  <Line tone="sub">{tf("live.updated", { time: istTime(pos.at) })}</Line>
-                ) : null}
+
                 <Button
                   kind="soft"
+                  icon="git-commit-outline"
                   label="home.viewTrip"
                   onPress={() =>
                     router.push({
@@ -166,14 +232,33 @@ function TrackingOn() {
                 />
               </Card>
             ) : null}
-          </View>
-        </>
+          </ScrollView>
+        </View>
       )}
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  map: { height: 320, width: "100%" },
-  mapEmpty: { alignItems: "center", justifyContent: "center", backgroundColor: "#e2e8f0" },
+  chipBar: { padding: 12, borderBottomWidth: 1 },
+  split: { flex: 1 },
+  mapWrap: { flex: 1, minHeight: 260, borderBottomWidth: 1 },
+  map: { flex: 1, width: "100%" },
+  mapEmpty: {
+    flex: 1,
+    minHeight: 260,
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 8,
+    borderBottomWidth: 1,
+  },
+  sheetScroll: { maxHeight: "48%", flexGrow: 0 },
+  sheet: { padding: 16, gap: 12 },
+  etaBox: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    padding: 12,
+    borderRadius: 12,
+  },
 });

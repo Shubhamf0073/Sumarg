@@ -280,5 +280,16 @@
   "alert.kind.unknown_card": "અજાણ્યું કાર્ડ",
   "alert.kind.inspection_failed": "સુરક્ષા તપાસ નિષ્ફળ",
   "alert.kind.left_on_bus": "બસમાં બાળક અથવા કાર્ડ રહી ગયું",
-  "alert.kind.other": "બસ એલર્ટ"
+  "alert.kind.other": "બસ એલર્ટ",
+  "common.back": "પાછળ",
+  "common.retry": "ફરી પ્રયાસ કરો",
+  "more.appearance": "દેખાવ",
+  "more.themeSystem": "સિસ્ટમ",
+  "more.themeLight": "લાઇટ",
+  "more.themeDark": "ડાર્ક",
+  "crew.inspectFirst": "ટ્રિપ શરૂ કરતાં પહેલાં પાસ થયેલી સલામતી તપાસ સાચવો.",
+  "auth.role.parent": "વાલી",
+  "auth.role.crew": "ડ્રાઇવર અને અટેન્ડન્ટ",
+  "auth.role.office": "શાળા કાર્યાલય",
+  "auth.role.pin": "સુરક્ષા સેટઅપ"
 }

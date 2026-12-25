@@ -9,6 +9,7 @@ import { createChannels, initPushHandler } from "../src/push/setup";
 import { tapTarget } from "../src/push/target";
 import { homeGroup, redirectTarget } from "../src/session/principal";
 import { loadSession, useSession } from "../src/session/store";
+import { ThemeProvider, useTheme } from "../src/ui/theme";
 
 const queryClient = new QueryClient({
   defaultOptions: { queries: { staleTime: 15_000, retry: 1, refetchOnWindowFocus: false } },
@@ -22,6 +23,7 @@ function Gate() {
   const { ready, session } = useSession();
   const group = useSegments()[0];
   const lang = useLang();
+  const theme = useTheme();
   const wanted = homeGroup(session);
 
   // Whenever the session goes away — sign-out, or the server ending it (401, a staff password reset) — nothing the
@@ -62,13 +64,13 @@ function Gate() {
     if (target) router.replace(target);
   }, [target]);
 
-  // The app is light-only (app.json `userInterfaceStyle: light`, `androidStatusBar.barStyle: dark-content`): its
-  // colours are fixed, so the clock and signal icons are dark in the phone's light and dark mode alike. Expo's
-  // Android default is white icons, which this runtime setting alone did not override (M11.4). A language change
-  // re-renders every screen.
+  // Theme-matched status bar over crisp alabaster light headers and true neutral carbon dark headers.
   return (
     <>
-      <StatusBar barStyle="dark-content" />
+      <StatusBar
+        barStyle={theme.dark ? "light-content" : "dark-content"}
+        backgroundColor={theme.headerBg}
+      />
       <Slot key={lang} />
     </>
   );
@@ -81,7 +83,9 @@ export default function RootLayout() {
 
   return (
     <QueryClientProvider client={queryClient}>
-      <Gate />
+      <ThemeProvider>
+        <Gate />
+      </ThemeProvider>
     </QueryClientProvider>
   );
 }

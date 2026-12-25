@@ -1,11 +1,14 @@
 import { Tabs } from "expo-router";
-import { t } from "../../src/i18n";
+import { t, useLang } from "../../src/i18n";
 import { tabIcon } from "../../src/ui/tabIcon";
+import { tabScreenOptions, useTheme } from "../../src/ui/theme";
 
 /** Driver/attendant tab set (mirrors the demo's driver bar). */
 export default function DriverLayout() {
+  useLang();
+  const theme = useTheme();
   return (
-    <Tabs screenOptions={{ headerShown: true, tabBarActiveTintColor: "#1463ff" }}>
+    <Tabs screenOptions={tabScreenOptions(theme)}>
       <Tabs.Screen
         name="driver-home"
         options={{ title: t("tab.home"), tabBarIcon: tabIcon("home") }}

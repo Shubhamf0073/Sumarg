@@ -1,7 +1,9 @@
+import { UserMinus } from "lucide-react";
 import { useState } from "react";
 import { type Absence, useAbsences } from "../api/inbox";
 import { formatDate, todayIST } from "../lib/dates";
 import { Field } from "../shell/field";
+import { EmptyState, ErrorBanner, LoadingTable, PageHeader, TableWrap } from "../shell/ui";
 
 const DIRECTION: Record<Absence["direction"], string> = {
   to_school: "To school",
@@ -27,8 +29,11 @@ export function AbsencesPage() {
   const days = [...new Set(rows.map((a) => a.on_date))];
   return (
     <>
-      <h1 className="fs20 b mb12">Absences</h1>
-      <div className="row mb12" style={{ gap: 12, flexWrap: "wrap", alignItems: "flex-end" }}>
+      <PageHeader
+        title="Absences"
+        subtitle="Students marked by parents as not travelling (read-only)."
+      />
+      <div className="filter-bar">
         <Field label="From">
           <input
             className="inp"
@@ -48,39 +53,59 @@ export function AbsencesPage() {
           />
         </Field>
       </div>
-      {list.error && <p role="alert">{list.error.message}</p>}
-      {list.data && rows.length === 0 && <p className="mut">No absences in these days.</p>}
-      {days.map((day) => (
-        <section className="card mb12" key={day}>
-          <div className="card-h">
-            <span className="card-t">
-              {formatDate(`${day}T06:30:00Z`)}
-              {day === todayIST() && " · today"}
-            </span>
-          </div>
-          <div className="card-b">
-            <table className="tbl">
-              <thead>
-                <tr>
-                  <th>Student</th>
-                  <th>Class</th>
-                  <th>Not on</th>
-                  <th>Routes</th>
-                  <th>Reason</th>
-                  <th>Marked by</th>
-                </tr>
-              </thead>
-              <tbody>
-                {rows
-                  .filter((a) => a.on_date === day)
-                  .map((a) => (
+      {list.error && <ErrorBanner message={list.error.message} />}
+      {list.isPending && !list.data && (
+        <section className="card">
+          <LoadingTable rows={4} cols={6} />
+        </section>
+      )}
+      {list.data && rows.length === 0 && (
+        <section className="card card-pad">
+          <EmptyState
+            icon={<UserMinus size={22} />}
+            title="No absences in these days"
+            description="Absences marked by parents for this date range will show up here."
+          />
+        </section>
+      )}
+      {days.map((day) => {
+        const dayRows = rows.filter((a) => a.on_date === day);
+        return (
+          <section className="card mb12" key={day}>
+            <div className="card-h">
+              <span className="card-t">
+                {formatDate(`${day}T06:30:00Z`)}
+                {day === todayIST() && (
+                  <span className="bd bd-blue" style={{ marginLeft: 8 }}>
+                    Today
+                  </span>
+                )}
+              </span>
+              <span className="mut fs12 num">
+                {dayRows.length} {dayRows.length === 1 ? "student" : "students"}
+              </span>
+            </div>
+            <TableWrap>
+              <table className="tbl">
+                <thead>
+                  <tr>
+                    <th>Student</th>
+                    <th>Class</th>
+                    <th>Not on</th>
+                    <th>Routes</th>
+                    <th>Reason</th>
+                    <th>Marked by</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {dayRows.map((a) => (
                     <tr key={a.id}>
-                      <td className="b">{a.student.name}</td>
-                      <td>
+                      <td className="sb6">{a.student.name}</td>
+                      <td className="nowrap">
                         {a.student.class_name}
                         {a.student.section && `-${a.student.section}`}
                       </td>
-                      <td>{DIRECTION[a.direction]}</td>
+                      <td className="nowrap">{DIRECTION[a.direction]}</td>
                       <td className="mut">
                         {[a.to_route?.label, a.from_route?.label].filter(Boolean).join(" / ") ||
                           "—"}
@@ -89,11 +114,12 @@ export function AbsencesPage() {
                       <td>{a.marked_by ?? <span className="mut">—</span>}</td>
                     </tr>
                   ))}
-              </tbody>
-            </table>
-          </div>
-        </section>
-      ))}
+                </tbody>
+              </table>
+            </TableWrap>
+          </section>
+        );
+      })}
     </>
   );
 }

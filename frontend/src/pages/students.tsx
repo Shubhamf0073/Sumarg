@@ -1,3 +1,4 @@
+import { Plus, UsersRound } from "lucide-react";
 import { useState } from "react";
 import { useMe } from "../api/auth";
 import { useCampuses } from "../api/campuses";
@@ -14,6 +15,7 @@ import {
 import { formatDate } from "../lib/dates";
 import { can } from "../lib/perms";
 import { Field } from "../shell/field";
+import { EmptyState, ErrorBanner, LoadingTable, PageHeader, TableWrap } from "../shell/ui";
 import { StudentGuardiansForm } from "./guardians";
 import { StudentCardForm } from "./student-card";
 
@@ -40,15 +42,19 @@ export function StudentsPage() {
 
   return (
     <>
-      <div className="row" style={{ alignItems: "center", marginBottom: 16 }}>
-        <h1 className="fs20 b">Students</h1>
-        <span className="sp" style={{ flex: 1 }} />
-        {canEdit && editing === null && (
-          <button className="btn btn-primary" type="button" onClick={() => setEditing("new")}>
-            Add student
-          </button>
-        )}
-      </div>
+      <PageHeader
+        title="Students"
+        subtitle="Manage student profiles, route stops, guardians and RFID cards."
+        actions={
+          canEdit &&
+          editing === null && (
+            <button className="btn btn-primary" type="button" onClick={() => setEditing("new")}>
+              <Plus size={16} aria-hidden="true" />
+              Add student
+            </button>
+          )
+        }
+      />
       {editing !== null && (
         <StudentForm
           key={editing === "new" ? "new" : `${editing.id}.${editing.version}`}
@@ -72,17 +78,22 @@ export function StudentsPage() {
           onDone={() => setCardOf(null)}
         />
       )}
-      <div className="row mb12" style={{ gap: 12, flexWrap: "wrap" }}>
-        <input
-          className="inp"
-          type="search"
-          placeholder="Name or admission no."
-          maxLength={60}
-          value={filter.q}
-          onChange={(e) => setFilter({ ...filter, q: e.target.value })}
-        />
+      <div className="filter-bar">
+        <div className="filter-bar-search">
+          <input
+            className="inp"
+            type="search"
+            placeholder="Search name or admission no."
+            aria-label="Search name or admission no."
+            maxLength={60}
+            value={filter.q}
+            onChange={(e) => setFilter({ ...filter, q: e.target.value })}
+          />
+        </div>
         <select
           className="sel"
+          aria-label="Status filter"
+          style={{ width: "auto", minWidth: 140 }}
           value={filter.status}
           onChange={(e) =>
             setFilter({ ...filter, status: e.target.value as StudentFilter["status"] })
@@ -93,120 +104,131 @@ export function StudentsPage() {
           <option value="">All</option>
         </select>
       </div>
-      {students.error && <p role="alert">{students.error.message}</p>}
-      {exportData.error && <p role="alert">{exportData.error.message}</p>}
-      {students.data && (
-        <section className="card">
-          <table className="tbl">
-            <thead>
-              <tr>
-                <th>Admission no.</th>
-                <th>Name</th>
-                <th>Class</th>
-                <th>Campus</th>
-                <th>Morning</th>
-                <th>Afternoon</th>
-                <th>Status</th>
-                {(canEdit || canExport) && <th />}
-              </tr>
-            </thead>
-            <tbody>
-              {rows.length === 0 && (
+      {students.error && <ErrorBanner message={students.error.message} />}
+      {exportData.error && <ErrorBanner message={exportData.error.message} />}
+      <section className="card">
+        {students.isPending && !students.data ? (
+          <LoadingTable rows={6} cols={7} />
+        ) : students.data && rows.length === 0 ? (
+          <EmptyState
+            icon={<UsersRound size={22} />}
+            title={filter.q.trim() ? "No matching students" : "No students yet"}
+            description={
+              filter.q.trim()
+                ? "Try a different name, admission number or status filter."
+                : "Add a student to assign routes, guardians and RFID cards."
+            }
+          />
+        ) : (
+          <TableWrap>
+            <table className="tbl">
+              <thead>
                 <tr>
-                  <td colSpan={canEdit || canExport ? 8 : 7} className="mut">
-                    No students{filter.q.trim() ? " match" : " yet"}.
-                  </td>
+                  <th>Admission no.</th>
+                  <th>Name</th>
+                  <th>Class</th>
+                  <th>Campus</th>
+                  <th>Morning</th>
+                  <th>Afternoon</th>
+                  <th>Status</th>
+                  {(canEdit || canExport) && <th />}
                 </tr>
-              )}
-              {rows.map((s) => (
-                <tr key={s.id}>
-                  <td className="b">{s.admission_no}</td>
-                  <td>
-                    <div>{s.name}</div>
-                    {s.special_needs_note && <div className="mut fs12">{s.special_needs_note}</div>}
-                  </td>
-                  <td>
-                    {s.class_name}
-                    {s.section && ` ${s.section}`}
-                  </td>
-                  <td>{campusName.get(s.campus_id) ?? "—"}</td>
-                  <td>
-                    {s.transport ? (
-                      (routeCode.get(s.to_route_id ?? 0) ?? "—")
-                    ) : (
-                      <span className="mut">no transport</span>
-                    )}
-                  </td>
-                  <td>{s.transport ? (routeCode.get(s.from_route_id ?? 0) ?? "—") : ""}</td>
-                  <td>
-                    {s.status === "active" ? (
-                      <span className="bd bd-green">active</span>
-                    ) : (
-                      <span className="bd bd-gray">
-                        left{s.left_on ? ` ${formatDate(s.left_on)}` : ""}
-                      </span>
-                    )}
-                  </td>
-                  {(canEdit || canExport) && (
+              </thead>
+              <tbody>
+                {rows.map((s) => (
+                  <tr key={s.id}>
+                    <td className="b m5 nowrap">{s.admission_no}</td>
                     <td>
-                      <div className="row" style={{ gap: 6 }}>
-                        {canEdit && (
-                          <>
-                            <button
-                              className="btn btn-sm btn-outline"
-                              type="button"
-                              onClick={() => setEditing(s)}
-                            >
-                              Edit
-                            </button>
-                            <button
-                              className="btn btn-sm btn-outline"
-                              type="button"
-                              onClick={() => setGuardiansOf(s)}
-                            >
-                              Guardians
-                            </button>
-                            <button
-                              className="btn btn-sm btn-outline"
-                              type="button"
-                              onClick={() => setCardOf(s)}
-                            >
-                              Card
-                            </button>
-                          </>
-                        )}
-                        {canExport && (
-                          <button
-                            className="btn btn-sm btn-outline"
-                            type="button"
-                            title="Boardings with trip times, for a parent's request (recorded in the audit trail)"
-                            disabled={exportData.isPending}
-                            onClick={() => exportData.mutate(s.id)}
-                          >
-                            Export data
-                          </button>
-                        )}
-                      </div>
+                      <div className="sb6">{s.name}</div>
+                      {s.special_needs_note && (
+                        <div className="mut fs12">{s.special_needs_note}</div>
+                      )}
                     </td>
-                  )}
-                </tr>
-              ))}
-            </tbody>
-          </table>
-          {students.hasNextPage && (
-            <div className="card-b">
-              <button
-                className="btn btn-outline"
-                type="button"
-                disabled={students.isFetchingNextPage}
-                onClick={() => void students.fetchNextPage()}
-              >
-                Load more
-              </button>
-            </div>
-          )}
-        </section>
-      )}
+                    <td className="nowrap">
+                      {s.class_name}
+                      {s.section && ` ${s.section}`}
+                    </td>
+                    <td>{campusName.get(s.campus_id) ?? "—"}</td>
+                    <td className="nowrap">
+                      {s.transport ? (
+                        (routeCode.get(s.to_route_id ?? 0) ?? "—")
+                      ) : (
+                        <span className="mut">no transport</span>
+                      )}
+                    </td>
+                    <td className="nowrap">
+                      {s.transport ? (routeCode.get(s.from_route_id ?? 0) ?? "—") : ""}
+                    </td>
+                    <td>
+                      {s.status === "active" ? (
+                        <span className="bd bd-green">active</span>
+                      ) : (
+                        <span className="bd bd-gray">
+                          left{s.left_on ? ` ${formatDate(s.left_on)}` : ""}
+                        </span>
+                      )}
+                    </td>
+                    {(canEdit || canExport) && (
+                      <td>
+                        <div className="row nowrap" style={{ gap: 6, justifyContent: "flex-end" }}>
+                          {canEdit && (
+                            <>
+                              <button
+                                className="btn btn-sm btn-outline"
+                                type="button"
+                                onClick={() => setEditing(s)}
+                              >
+                                Edit
+                              </button>
+                              <button
+                                className="btn btn-sm btn-outline"
+                                type="button"
+                                onClick={() => setGuardiansOf(s)}
+                              >
+                                Guardians
+                              </button>
+                              <button
+                                className="btn btn-sm btn-outline"
+                                type="button"
+                                onClick={() => setCardOf(s)}
+                              >
+                                Card
+                              </button>
+                            </>
+                          )}
+                          {canExport && (
+                            <button
+                              className="btn btn-sm btn-outline"
+                              type="button"
+                              title="Boardings with trip times, for a parent's request (recorded in the audit trail)"
+                              disabled={exportData.isPending}
+                              onClick={() => exportData.mutate(s.id)}
+                            >
+                              Export data
+                            </button>
+                          )}
+                        </div>
+                      </td>
+                    )}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </TableWrap>
+        )}
+        {students.hasNextPage && (
+          <div className="card-b" style={{ borderTop: "1px solid var(--line)" }}>
+            <button
+              className="btn btn-outline"
+              type="button"
+              disabled={students.isFetchingNextPage}
+              onClick={() => void students.fetchNextPage()}
+            >
+              Load more
+            </button>
+          </div>
+        )}
+      </section>
     </>
   );
 }
@@ -281,7 +303,7 @@ function StudentForm({ student, onDone }: { student: Student | null; onDone: () 
 
   return (
     <form
-      className="card mb12"
+      className="card mb16"
       onSubmit={(e) => {
         e.preventDefault();
         const done = { onSuccess: onDone };
@@ -293,8 +315,8 @@ function StudentForm({ student, onDone }: { student: Student | null; onDone: () 
       <div className="card-h">
         <span className="card-t">{student ? `Edit ${student.name}` : "Add student"}</span>
       </div>
-      <div className="card-b">
-        <div className="row" style={{ gap: 12, flexWrap: "wrap" }}>
+      <div className="card-b" style={{ display: "grid", gap: 14 }}>
+        <div className="form-grid">
           <Field label="Admission no.">
             <input
               className="inp"
@@ -349,7 +371,7 @@ function StudentForm({ student, onDone }: { student: Student | null; onDone: () 
             </select>
           </Field>
         </div>
-        <div className="row mt8" style={{ gap: 12, flexWrap: "wrap", alignItems: "end" }}>
+        <div className="form-grid">
           <Field label="School transport">
             <select
               className="sel"
@@ -385,7 +407,7 @@ function StudentForm({ student, onDone }: { student: Student | null; onDone: () 
             </>
           )}
         </div>
-        <div className="row mt8" style={{ gap: 12, flexWrap: "wrap" }}>
+        <div className="form-grid">
           <Field label="Special needs (crew only)">
             <input
               className="inp"
@@ -416,13 +438,11 @@ function StudentForm({ student, onDone }: { student: Student | null; onDone: () 
             </Field>
           )}
         </div>
-        {incomplete && <p className="mt8 mut">Choose a stop for each route, or no route.</p>}
-        {save.error && (
-          <p role="alert" className="mt8">
-            {save.error.message}
-          </p>
+        {incomplete && (
+          <ErrorBanner tone="warn" message="Choose a stop for each route, or no route." />
         )}
-        <div className="row mt12" style={{ gap: 8 }}>
+        {save.error && <ErrorBanner message={save.error.message} />}
+        <div className="row" style={{ gap: 8 }}>
           <button className="btn btn-primary" type="submit" disabled={save.isPending || incomplete}>
             {student ? "Save" : "Add student"}
           </button>

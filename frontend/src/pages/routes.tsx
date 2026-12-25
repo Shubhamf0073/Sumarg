@@ -1,3 +1,4 @@
+import { Map as MapIcon, Plus } from "lucide-react";
 import { useState } from "react";
 import { Link } from "react-router";
 import { useMe } from "../api/auth";
@@ -14,6 +15,7 @@ import { useVehicles } from "../api/vehicles";
 import { daysUntil, todayIST } from "../lib/dates";
 import { can } from "../lib/perms";
 import { Field } from "../shell/field";
+import { EmptyState, ErrorBanner, LoadingTable, PageHeader, TableWrap } from "../shell/ui";
 
 export const DIRECTION: Record<RouteFields["direction"], string> = {
   to_school: "to school",
@@ -62,15 +64,19 @@ export function RoutesPage() {
 
   return (
     <>
-      <div className="row" style={{ alignItems: "center", marginBottom: 16 }}>
-        <h1 className="fs20 b">Routes</h1>
-        <span className="sp" style={{ flex: 1 }} />
-        {canEdit && editing === null && (
-          <button className="btn btn-primary" type="button" onClick={() => setEditing("new")}>
-            Add route
-          </button>
-        )}
-      </div>
+      <PageHeader
+        title="Routes"
+        subtitle="Configure routes, vehicle/crew assignments and ordered stops."
+        actions={
+          canEdit &&
+          editing === null && (
+            <button className="btn btn-primary" type="button" onClick={() => setEditing("new")}>
+              <Plus size={16} aria-hidden="true" />
+              Add route
+            </button>
+          )
+        }
+      />
       {editing !== null && (
         <RouteForm
           key={editing === "new" ? "new" : `${editing.id}.${editing.version}`}
@@ -78,90 +84,93 @@ export function RoutesPage() {
           onDone={() => setEditing(null)}
         />
       )}
-      {routes.error && <p role="alert">{routes.error.message}</p>}
-      {routes.data && (
-        <section className="card">
-          <table className="tbl">
-            <thead>
-              <tr>
-                <th>Route</th>
-                <th>Direction</th>
-                <th>Start</th>
-                <th>Stops</th>
-                <th>Distance</th>
-                <th>Bus</th>
-                <th>Driver</th>
-                <th>Campus</th>
-                <th />
-              </tr>
-            </thead>
-            <tbody>
-              {routes.data.length === 0 && (
+      {routes.error && <ErrorBanner message={routes.error.message} />}
+      <section className="card">
+        {routes.isPending && !routes.data ? (
+          <LoadingTable rows={5} cols={8} />
+        ) : routes.data && routes.data.length === 0 ? (
+          <EmptyState
+            icon={<MapIcon size={22} />}
+            title="No routes yet"
+            description="Create a morning or afternoon route to start placing stops."
+          />
+        ) : (
+          <TableWrap>
+            <table className="tbl">
+              <thead>
                 <tr>
-                  <td colSpan={9} className="mut">
-                    No routes yet.
-                  </td>
+                  <th>Route</th>
+                  <th>Direction</th>
+                  <th>Start</th>
+                  <th>Stops</th>
+                  <th>Distance</th>
+                  <th>Bus</th>
+                  <th>Driver</th>
+                  <th>Campus</th>
+                  <th />
                 </tr>
-              )}
-              {routes.data.map((r) => {
-                const driver = r.driver_crew_id ? crewByRecord.get(r.driver_crew_id) : undefined;
-                const flag = licenceFlag(driver, today);
-                return (
-                  <tr key={r.id}>
-                    <td>
-                      <div className="b">{r.code}</div>
-                      <div className="mut fs12">
-                        {r.name}
-                        {!r.is_active && " · inactive"}
-                      </div>
-                    </td>
-                    <td>
-                      {DIRECTION[r.direction]}
-                      {r.shift !== "regular" && <div className="mut fs12">{SHIFT[r.shift]}</div>}
-                    </td>
-                    <td>{r.planned_start}</td>
-                    <td>
-                      {r.stop_count}
-                      {r.stop_count > 0 && !r.has_path && (
-                        <span className="bd bd-yellow" style={{ marginLeft: 6 }}>
-                          no path
-                        </span>
-                      )}
-                    </td>
-                    <td>{km(r.distance_m)}</td>
-                    <td>{r.vehicle_id ? (busLabel.get(r.vehicle_id) ?? "—") : "—"}</td>
-                    <td>
-                      {driver?.name ?? "—"}
-                      {flag && (
-                        <span className="bd bd-red" style={{ marginLeft: 6 }}>
-                          {flag}
-                        </span>
-                      )}
-                    </td>
-                    <td>{campusCode.get(r.campus_id) ?? "—"}</td>
-                    <td>
-                      <div className="row" style={{ gap: 6 }}>
-                        <Link className="btn btn-sm btn-outline" to={`/routes/${r.id}`}>
-                          Stops
-                        </Link>
-                        {canEdit && (
-                          <button
-                            className="btn btn-sm btn-outline"
-                            type="button"
-                            onClick={() => setEditing(r)}
-                          >
-                            Edit
-                          </button>
+              </thead>
+              <tbody>
+                {routes.data?.map((r) => {
+                  const driver = r.driver_crew_id ? crewByRecord.get(r.driver_crew_id) : undefined;
+                  const flag = licenceFlag(driver, today);
+                  return (
+                    <tr key={r.id}>
+                      <td>
+                        <div className="b">{r.code}</div>
+                        <div className="mut fs12">
+                          {r.name}
+                          {!r.is_active && " · inactive"}
+                        </div>
+                      </td>
+                      <td className="nowrap">
+                        {DIRECTION[r.direction]}
+                        {r.shift !== "regular" && <div className="mut fs12">{SHIFT[r.shift]}</div>}
+                      </td>
+                      <td className="num nowrap">{r.planned_start}</td>
+                      <td className="num nowrap">
+                        {r.stop_count}
+                        {r.stop_count > 0 && !r.has_path && (
+                          <span className="bd bd-yellow" style={{ marginLeft: 6 }}>
+                            no path
+                          </span>
                         )}
-                      </div>
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </section>
-      )}
+                      </td>
+                      <td className="num nowrap">{km(r.distance_m)}</td>
+                      <td className="m5 nowrap">
+                        {r.vehicle_id ? (busLabel.get(r.vehicle_id) ?? "—") : "—"}
+                      </td>
+                      <td>
+                        <div className="row" style={{ gap: 6, flexWrap: "wrap" }}>
+                          <span>{driver?.name ?? "—"}</span>
+                          {flag && <span className="bd bd-red">{flag}</span>}
+                        </div>
+                      </td>
+                      <td>{campusCode.get(r.campus_id) ?? "—"}</td>
+                      <td>
+                        <div className="row nowrap" style={{ gap: 6, justifyContent: "flex-end" }}>
+                          <Link className="btn btn-sm btn-outline" to={`/routes/${r.id}`}>
+                            Stops
+                          </Link>
+                          {canEdit && (
+                            <button
+                              className="btn btn-sm btn-outline"
+                              type="button"
+                              onClick={() => setEditing(r)}
+                            >
+                              Edit
+                            </button>
+                          )}
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </TableWrap>
+        )}
+      </section>
     </>
   );
 }
@@ -250,7 +259,7 @@ function RouteForm({ route, onDone }: { route: Route | null; onDone: () => void 
 
   return (
     <form
-      className="card mb12"
+      className="card mb16"
       onSubmit={(e) => {
         e.preventDefault();
         const done = { onSuccess: onDone };
@@ -262,8 +271,8 @@ function RouteForm({ route, onDone }: { route: Route | null; onDone: () => void 
       <div className="card-h">
         <span className="card-t">{route ? `Edit ${route.code}` : "Add route"}</span>
       </div>
-      <div className="card-b">
-        <div className="row" style={{ gap: 12, flexWrap: "wrap" }}>
+      <div className="card-b" style={{ display: "grid", gap: 14 }}>
+        <div className="form-grid">
           <Field label="Code">
             <input
               className="inp"
@@ -308,7 +317,7 @@ function RouteForm({ route, onDone }: { route: Route | null; onDone: () => void 
           </Field>
           <Field label="Start (IST)">
             <input
-              className="inp"
+              className="inp num"
               type="time"
               required
               value={f.planned_start}
@@ -332,7 +341,7 @@ function RouteForm({ route, onDone }: { route: Route | null; onDone: () => void 
             </select>
           </Field>
         </div>
-        <div className="row mt8" style={{ gap: 12, flexWrap: "wrap" }}>
+        <div className="form-grid">
           {idSelect(
             "Bus",
             "vehicle_id",
@@ -366,16 +375,13 @@ function RouteForm({ route, onDone }: { route: Route | null; onDone: () => void 
           </Field>
         </div>
         {route && (route.campus_id !== f.campus_id || route.direction !== f.direction) && (
-          <p className="mut mt8">
-            A new campus or direction clears the stored path; save the stops again to recompute it.
-          </p>
+          <ErrorBanner
+            tone="warn"
+            message="A new campus or direction clears the stored path; save the stops again to recompute it."
+          />
         )}
-        {save.error && (
-          <p role="alert" className="mt8">
-            {save.error.message}
-          </p>
-        )}
-        <div className="row mt12" style={{ gap: 8 }}>
+        {save.error && <ErrorBanner message={save.error.message} />}
+        <div className="row" style={{ gap: 8 }}>
           <button className="btn btn-primary" type="submit" disabled={save.isPending}>
             {route ? "Save" : "Add route"}
           </button>

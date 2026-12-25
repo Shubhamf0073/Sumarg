@@ -1,3 +1,4 @@
+import { Bus, Plus } from "lucide-react";
 import { useState } from "react";
 import { NavLink } from "react-router";
 import { useMe } from "../api/auth";
@@ -12,6 +13,7 @@ import {
 import { daysUntil, formatDate, todayIST } from "../lib/dates";
 import { can } from "../lib/perms";
 import { Field } from "../shell/field";
+import { EmptyState, ErrorBanner, LoadingTable, PageHeader, TableWrap } from "../shell/ui";
 
 const STATUS: Record<VehicleFields["status"], { label: string; cls: string }> = {
   active: { label: "active", cls: "bd-green" },
@@ -55,7 +57,7 @@ function DocBadge({ date, today }: { date: string; today: string }) {
 export function FleetTabs() {
   const cls = ({ isActive }: { isActive: boolean }) => (isActive ? "tab on" : "tab");
   return (
-    <nav className="tabs mb12">
+    <nav className="tabs mb16" aria-label="Fleet sections">
       <NavLink to="/fleet" end className={cls}>
         Vehicles
       </NavLink>
@@ -80,15 +82,19 @@ export function FleetPage() {
   return (
     <>
       <FleetTabs />
-      <div className="row" style={{ alignItems: "center", marginBottom: 16 }}>
-        <h1 className="fs20 b">Vehicles</h1>
-        <span className="sp" style={{ flex: 1 }} />
-        {canEdit && editing === null && (
-          <button className="btn btn-primary" type="button" onClick={() => setEditing("new")}>
-            Add vehicle
-          </button>
-        )}
-      </div>
+      <PageHeader
+        title="Vehicles"
+        subtitle="Manage school buses and track fitness, insurance, permit and PUC expiries."
+        actions={
+          canEdit &&
+          editing === null && (
+            <button className="btn btn-primary" type="button" onClick={() => setEditing("new")}>
+              <Plus size={16} aria-hidden="true" />
+              Add vehicle
+            </button>
+          )
+        }
+      />
       {editing !== null && (
         <VehicleForm
           key={editing === "new" ? "new" : `${editing.id}.${editing.version}`}
@@ -96,74 +102,81 @@ export function FleetPage() {
           onDone={() => setEditing(null)}
         />
       )}
-      {vehicles.error && <p role="alert">{vehicles.error.message}</p>}
-      {vehicles.data && (
-        <section className="card">
-          <table className="tbl">
-            <thead>
-              <tr>
-                <th>Registration</th>
-                <th>Vehicle</th>
-                <th>Seats</th>
-                <th>Campus</th>
-                <th>Next document expiry</th>
-                <th>Status</th>
-                {canEdit && <th />}
-              </tr>
-            </thead>
-            <tbody>
-              {vehicles.data.length === 0 && (
+      {vehicles.error && <ErrorBanner message={vehicles.error.message} />}
+      <section className="card">
+        {vehicles.isPending && !vehicles.data ? (
+          <LoadingTable rows={5} cols={6} />
+        ) : vehicles.data && vehicles.data.length === 0 ? (
+          <EmptyState
+            icon={<Bus size={22} />}
+            title="No vehicles yet"
+            description="Add a bus to assign it to routes and track compliance dates."
+          />
+        ) : (
+          <TableWrap>
+            <table className="tbl">
+              <thead>
                 <tr>
-                  <td colSpan={canEdit ? 7 : 6} className="mut">
-                    No vehicles yet.
-                  </td>
+                  <th>Registration</th>
+                  <th>Vehicle</th>
+                  <th>Seats</th>
+                  <th>Campus</th>
+                  <th>Next document expiry</th>
+                  <th>Status</th>
+                  {canEdit && <th />}
                 </tr>
-              )}
-              {vehicles.data.map((v) => {
-                const doc = soonestDoc(v);
-                return (
-                  <tr key={v.id}>
-                    <td className="b">{v.reg_no}</td>
-                    <td>
-                      <div>{v.label}</div>
-                      <div className="mut fs12">
-                        {v.make_model || "—"}
-                        {v.ownership === "contractor" && ` · ${v.contractor_name}`}
-                      </div>
-                    </td>
-                    <td>{v.seats}</td>
-                    <td>{campusName.get(v.campus_id) ?? "—"}</td>
-                    <td>
-                      {doc ? (
-                        <span className="row" style={{ gap: 6, alignItems: "center" }}>
-                          {doc.label} {formatDate(doc.date)}
-                          <DocBadge date={doc.date} today={today} />
-                        </span>
-                      ) : (
-                        <span className="mut">none entered</span>
-                      )}
-                    </td>
-                    <td>
-                      <span className={`bd ${STATUS[v.status].cls}`}>{STATUS[v.status].label}</span>
-                    </td>
-                    {canEdit && (
+              </thead>
+              <tbody>
+                {vehicles.data?.map((v) => {
+                  const doc = soonestDoc(v);
+                  return (
+                    <tr key={v.id}>
+                      <td className="b m5 nowrap">{v.reg_no}</td>
                       <td>
-                        <button
-                          className="btn btn-sm btn-outline"
-                          type="button"
-                          onClick={() => setEditing(v)}
-                        >
-                          Edit
-                        </button>
+                        <div className="sb6">{v.label}</div>
+                        <div className="mut fs12">
+                          {v.make_model || "—"}
+                          {v.ownership === "contractor" && ` · ${v.contractor_name}`}
+                        </div>
                       </td>
-                    )}
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </section>
-      )}
+                      <td className="num">{v.seats}</td>
+                      <td>{campusName.get(v.campus_id) ?? "—"}</td>
+                      <td>
+                        {doc ? (
+                          <span className="row nowrap" style={{ gap: 6 }}>
+                            <span>
+                              {doc.label} {formatDate(doc.date)}
+                            </span>
+                            <DocBadge date={doc.date} today={today} />
+                          </span>
+                        ) : (
+                          <span className="mut">none entered</span>
+                        )}
+                      </td>
+                      <td>
+                        <span className={`bd ${STATUS[v.status].cls}`}>
+                          {STATUS[v.status].label}
+                        </span>
+                      </td>
+                      {canEdit && (
+                        <td style={{ textAlign: "right" }}>
+                          <button
+                            className="btn btn-sm btn-outline"
+                            type="button"
+                            onClick={() => setEditing(v)}
+                          >
+                            Edit
+                          </button>
+                        </td>
+                      )}
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </TableWrap>
+        )}
+      </section>
     </>
   );
 }
@@ -211,7 +224,7 @@ function VehicleForm({ vehicle, onDone }: { vehicle: Vehicle | null; onDone: () 
 
   return (
     <form
-      className="card mb12"
+      className="card mb16"
       onSubmit={(e) => {
         e.preventDefault();
         const done = { onSuccess: onDone };
@@ -223,8 +236,8 @@ function VehicleForm({ vehicle, onDone }: { vehicle: Vehicle | null; onDone: () 
       <div className="card-h">
         <span className="card-t">{vehicle ? `Edit ${vehicle.reg_no}` : "Add vehicle"}</span>
       </div>
-      <div className="card-b">
-        <div className="row" style={{ gap: 12, flexWrap: "wrap" }}>
+      <div className="card-b" style={{ display: "grid", gap: 14 }}>
+        <div className="form-grid">
           <Field label="Registration no.">
             <input
               className="inp"
@@ -256,7 +269,7 @@ function VehicleForm({ vehicle, onDone }: { vehicle: Vehicle | null; onDone: () 
           </Field>
           <Field label="Seats">
             <input
-              className="inp"
+              className="inp num"
               type="number"
               required
               min={4}
@@ -282,7 +295,7 @@ function VehicleForm({ vehicle, onDone }: { vehicle: Vehicle | null; onDone: () 
             </select>
           </Field>
         </div>
-        <div className="row mt8" style={{ gap: 12, flexWrap: "wrap" }}>
+        <div className="form-grid">
           <Field label="Owned by">
             <select
               className="sel"
@@ -324,7 +337,7 @@ function VehicleForm({ vehicle, onDone }: { vehicle: Vehicle | null; onDone: () 
             </select>
           </Field>
         </div>
-        <div className="row mt8" style={{ gap: 12, flexWrap: "wrap" }}>
+        <div className="form-grid">
           {DOCS.map(([k, label]) => (
             <Field key={k} label={`${label} expiry`}>
               <input
@@ -336,12 +349,8 @@ function VehicleForm({ vehicle, onDone }: { vehicle: Vehicle | null; onDone: () 
             </Field>
           ))}
         </div>
-        {save.error && (
-          <p role="alert" className="mt8">
-            {save.error.message}
-          </p>
-        )}
-        <div className="row mt12" style={{ gap: 8 }}>
+        {save.error && <ErrorBanner message={save.error.message} />}
+        <div className="row" style={{ gap: 8 }}>
           <button className="btn btn-primary" type="submit" disabled={save.isPending}>
             {vehicle ? "Save" : "Add vehicle"}
           </button>

@@ -1,3 +1,4 @@
+import { Megaphone } from "lucide-react";
 import { useState } from "react";
 import { useMe } from "../api/auth";
 import { useCampuses } from "../api/campuses";
@@ -5,6 +6,7 @@ import { useAnnouncements, useCreateAnnouncement } from "../api/inbox";
 import { useRoutes } from "../api/routes";
 import { formatDate, formatTime } from "../lib/dates";
 import { Field } from "../shell/field";
+import { EmptyState, ErrorBanner, LoadingTable, PageHeader } from "../shell/ui";
 
 /** Who may post (human decision 2026-12-17): the owner and admins; a UI hint, the API enforces. */
 const POSTERS = new Set(["owner", "admin"]);
@@ -22,30 +24,46 @@ export function AnnouncementsPage() {
   const rows = list.data?.pages.flatMap((p) => p.items ?? []) ?? [];
   return (
     <>
-      <h1 className="fs20 b mb12">Announcements</h1>
+      <PageHeader
+        title="Announcements"
+        subtitle="Send push messages to parents across the school, a campus or a route."
+      />
       {canPost && <NewAnnouncementForm allCampus={me.data?.user?.campus_id == null} />}
-      {list.error && <p role="alert">{list.error.message}</p>}
+      {list.error && <ErrorBanner message={list.error.message} />}
       <section className="card">
-        <div className="card-b" style={{ display: "grid", gap: 12 }}>
-          {list.data && rows.length === 0 && <p className="mut">No announcements yet.</p>}
-          {rows.map((a) => (
-            <article
-              key={a.id}
-              style={{ borderBottom: "1px solid var(--line, #e5e7eb)", paddingBottom: 12 }}
-            >
-              <div className="b">{a.title}</div>
-              <div className="mut fs12">
-                {formatDate(a.created_at)} {formatTime(a.created_at)} · {a.created_by.label} · to{" "}
-                {a.route
-                  ? `route ${a.route.label}`
-                  : a.campus
-                    ? a.campus.label
-                    : "the whole school"}
-              </div>
-              <p style={{ margin: "6px 0 0", whiteSpace: "pre-wrap" }}>{a.body}</p>
-            </article>
-          ))}
-          {list.hasNextPage && (
+        <div className="card-h">
+          <span className="card-t">Sent announcements</span>
+        </div>
+        {list.isPending && !list.data ? (
+          <LoadingTable rows={3} cols={2} />
+        ) : list.data && rows.length === 0 ? (
+          <EmptyState
+            icon={<Megaphone size={22} />}
+            title="No announcements yet"
+            description="Messages sent to parents will be listed here."
+          />
+        ) : (
+          <div className="card-b feed-list">
+            {rows.map((a) => (
+              <article key={a.id} className="feed-item">
+                <div className="b fs14">{a.title}</div>
+                <div className="mut fs12 mt4 num">
+                  {formatDate(a.created_at)} {formatTime(a.created_at)} · {a.created_by.label} · to{" "}
+                  {a.route
+                    ? `route ${a.route.label}`
+                    : a.campus
+                      ? a.campus.label
+                      : "the whole school"}
+                </div>
+                <p style={{ margin: "8px 0 0", whiteSpace: "pre-wrap", color: "var(--ink-2)" }}>
+                  {a.body}
+                </p>
+              </article>
+            ))}
+          </div>
+        )}
+        {list.hasNextPage && (
+          <div className="card-b" style={{ borderTop: "1px solid var(--line)" }}>
             <button
               className="btn btn-outline"
               type="button"
@@ -54,8 +72,8 @@ export function AnnouncementsPage() {
             >
               Show older
             </button>
-          )}
-        </div>
+          </div>
+        )}
       </section>
     </>
   );
@@ -103,22 +121,22 @@ function NewAnnouncementForm({ allCampus }: { allCampus: boolean }) {
   };
 
   return (
-    <section className="card mb12">
+    <section className="card mb16">
       <div className="card-h">
         <span className="card-t">New announcement</span>
       </div>
       <form
         className="card-b"
-        style={{ display: "grid", gap: 10 }}
+        style={{ display: "grid", gap: 12 }}
         onSubmit={(e) => {
           e.preventDefault();
           if (ready) setConfirming(true);
         }}
       >
-        <div className="row" style={{ gap: 12, flexWrap: "wrap", alignItems: "flex-end" }}>
+        <div className="form-grid">
           <Field label="To">
             <select
-              className="inp"
+              className="sel"
               value={reach}
               onChange={(e) => {
                 setReach(e.target.value as Reach);
@@ -134,7 +152,7 @@ function NewAnnouncementForm({ allCampus }: { allCampus: boolean }) {
           {reach === "campus" && (
             <Field label="Campus">
               <select
-                className="inp"
+                className="sel"
                 required
                 value={target}
                 onChange={(e) => setTarget(e.target.value)}
@@ -151,7 +169,7 @@ function NewAnnouncementForm({ allCampus }: { allCampus: boolean }) {
           {reach === "route" && (
             <Field label="Route">
               <select
-                className="inp"
+                className="sel"
                 required
                 value={target}
                 onChange={(e) => setTarget(e.target.value)}
@@ -187,19 +205,27 @@ function NewAnnouncementForm({ allCampus }: { allCampus: boolean }) {
           />
         </Field>
         {confirming ? (
-          <div className="row" style={{ gap: 12, alignItems: "center", flexWrap: "wrap" }}>
-            <span className="b">Send to {reachText} now? A notification can't be taken back.</span>
-            <button
-              className="btn btn-primary"
-              type="button"
-              disabled={create.isPending}
-              onClick={send}
-            >
-              Send now
-            </button>
-            <button className="btn btn-outline" type="button" onClick={() => setConfirming(false)}>
-              Back
-            </button>
+          <div className="alert-box alert-warn" style={{ alignItems: "center", flexWrap: "wrap" }}>
+            <span className="sb6" style={{ flex: "1 1 240px" }}>
+              Send to {reachText} now? A notification can't be taken back.
+            </span>
+            <div className="row" style={{ gap: 8 }}>
+              <button
+                className="btn btn-primary btn-sm"
+                type="button"
+                disabled={create.isPending}
+                onClick={send}
+              >
+                Send now
+              </button>
+              <button
+                className="btn btn-outline btn-sm"
+                type="button"
+                onClick={() => setConfirming(false)}
+              >
+                Back
+              </button>
+            </div>
           </div>
         ) : (
           <div>
@@ -209,9 +235,9 @@ function NewAnnouncementForm({ allCampus }: { allCampus: boolean }) {
           </div>
         )}
         {create.isSuccess && (
-          <p className="mut fs12">Queued for {create.data.recipients ?? 0} parents.</p>
+          <ErrorBanner tone="ok" message={`Queued for ${create.data.recipients ?? 0} parents.`} />
         )}
-        {create.error && <p role="alert">{create.error.message}</p>}
+        {create.error && <ErrorBanner message={create.error.message} />}
       </form>
     </section>
   );

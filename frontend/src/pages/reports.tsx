@@ -1,8 +1,10 @@
+import { Download, History } from "lucide-react";
 import { useState } from "react";
 import { type AuditFilter, type ReportKind, useAudit, useDownloadReport } from "../api/reports";
 import { useRoutes } from "../api/routes";
 import { formatDate, formatTime, todayIST } from "../lib/dates";
 import { Field } from "../shell/field";
+import { EmptyState, ErrorBanner, LoadingTable, PageHeader, TableWrap } from "../shell/ui";
 
 const KINDS: [ReportKind, string, string][] = [
   ["boardings", "Boarding attendance", "Every tap and manual mark, voids included"],
@@ -30,9 +32,12 @@ export function ReportsPage() {
   const download = useDownloadReport();
   return (
     <>
-      <h1 className="fs20 b mb12">Reports</h1>
-      <section className="card mb12">
-        <div className="card-b row" style={{ gap: 12, flexWrap: "wrap", alignItems: "flex-end" }}>
+      <PageHeader
+        title="Reports"
+        subtitle="Download CSV exports over IST dates (up to 92 days at a time)."
+      />
+      <section className="card card-b mb16">
+        <div className="form-grid">
           <Field label="From">
             <input
               className="inp"
@@ -67,23 +72,29 @@ export function ReportsPage() {
           </Field>
         </div>
       </section>
-      {download.error && <p role="alert">{download.error.message}</p>}
-      <div
-        className="g rgrid"
-        style={{ gridTemplateColumns: "repeat(auto-fill, minmax(240px, 1fr))", gap: 12 }}
-      >
+      {download.error && <ErrorBanner message={download.error.message} />}
+      <div className="rgrid">
         {KINDS.map(([kind, title, about]) => (
-          <section key={kind} className="card" style={{ padding: 16 }}>
-            <div className="b fs15">{title}</div>
-            <div className="fs12 mut mt4">{about}</div>
-            <button
-              className="btn btn-primary btn-sm mt12"
-              type="button"
-              disabled={download.isPending || !from || !to}
-              onClick={() => download.mutate({ kind, from, to, route })}
-            >
-              Download CSV
-            </button>
+          <section
+            key={kind}
+            className="card card-pad"
+            style={{ display: "flex", flexDirection: "column", gap: 10 }}
+          >
+            <div>
+              <div className="b fs15">{title}</div>
+              <div className="fs13 mut mt4">{about}</div>
+            </div>
+            <div style={{ marginTop: "auto", paddingTop: 4 }}>
+              <button
+                className="btn btn-primary btn-sm"
+                type="button"
+                disabled={download.isPending || !from || !to}
+                onClick={() => download.mutate({ kind, from, to, route })}
+              >
+                <Download size={14} aria-hidden="true" />
+                Download CSV
+              </button>
+            </div>
           </section>
         ))}
       </div>
@@ -102,10 +113,12 @@ export function AuditPage() {
   const rows = list.data?.pages.flatMap((p) => p.items ?? []) ?? [];
   return (
     <>
-      <h1 className="fs20 b mb12">Audit trail</h1>
+      <PageHeader
+        title="Audit trail"
+        subtitle="Chronological record of changes and exports in your scope."
+      />
       <form
-        className="row mb12"
-        style={{ gap: 12, flexWrap: "wrap", alignItems: "flex-end" }}
+        className="filter-bar"
         onSubmit={(e) => {
           e.preventDefault();
           setFilter({ entity: draft.entity.trim(), action: draft.action.trim() });
@@ -133,43 +146,47 @@ export function AuditPage() {
           Filter
         </button>
       </form>
-      {list.error && <p role="alert">{list.error.message}</p>}
-      {/* The table scrolls sideways on a phone instead of widening the page. */}
-      <section className="card" style={{ overflowX: "auto" }}>
-        <table className="tbl">
-          <thead>
-            <tr>
-              <th>Time</th>
-              <th>Date</th>
-              <th>User</th>
-              <th>Action</th>
-              <th>Details</th>
-            </tr>
-          </thead>
-          <tbody>
-            {list.data && rows.length === 0 && (
-              <tr>
-                <td colSpan={5} className="mut">
-                  No entries here.
-                </td>
-              </tr>
-            )}
-            {rows.map((a) => (
-              <tr key={a.id}>
-                <td className="nowrap">{formatTime(a.at)}</td>
-                <td className="nowrap">{formatDate(a.at)}</td>
-                <td>
-                  {a.actor.name}
-                  {a.actor.kind === "guardian" && " (parent)"}
-                </td>
-                <td className="m5">{a.action}</td>
-                <td className="mut">{a.summary}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
+      {list.error && <ErrorBanner message={list.error.message} />}
+      <section className="card">
+        {list.isPending && !list.data ? (
+          <LoadingTable rows={6} cols={5} />
+        ) : list.data && rows.length === 0 ? (
+          <EmptyState
+            icon={<History size={22} />}
+            title="No entries here"
+            description="Audit events matching your filter will appear here."
+          />
+        ) : (
+          <TableWrap>
+            <table className="tbl">
+              <thead>
+                <tr>
+                  <th>Time</th>
+                  <th>Date</th>
+                  <th>User</th>
+                  <th>Action</th>
+                  <th>Details</th>
+                </tr>
+              </thead>
+              <tbody>
+                {rows.map((a) => (
+                  <tr key={a.id}>
+                    <td className="nowrap num">{formatTime(a.at)}</td>
+                    <td className="nowrap num">{formatDate(a.at)}</td>
+                    <td>
+                      {a.actor.name}
+                      {a.actor.kind === "guardian" && <span className="mut fs12"> (parent)</span>}
+                    </td>
+                    <td className="m5 nowrap">{a.action}</td>
+                    <td className="mut">{a.summary}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </TableWrap>
+        )}
         {list.hasNextPage && (
-          <div className="card-b">
+          <div className="card-b" style={{ borderTop: "1px solid var(--line)" }}>
             <button
               className="btn btn-outline"
               type="button"

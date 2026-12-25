@@ -280,5 +280,16 @@
   "alert.kind.unknown_card": "अनजान कार्ड",
   "alert.kind.inspection_failed": "सुरक्षा जाँच विफल",
   "alert.kind.left_on_bus": "बस में बच्चा या कार्ड छूटा",
-  "alert.kind.other": "बस अलर्ट"
+  "alert.kind.other": "बस अलर्ट",
+  "common.back": "पीछे",
+  "common.retry": "फिर कोशिश करें",
+  "more.appearance": "दिखावट",
+  "more.themeSystem": "सिस्टम",
+  "more.themeLight": "लाइट",
+  "more.themeDark": "डार्क",
+  "crew.inspectFirst": "ट्रिप शुरू करने से पहले पास सुरक्षा जाँच सहेजें।",
+  "auth.role.parent": "अभिभावक",
+  "auth.role.crew": "ड्राइवर और अटेंडेंट",
+  "auth.role.office": "स्कूल कार्यालय",
+  "auth.role.pin": "सुरक्षा सेटअप"
 }

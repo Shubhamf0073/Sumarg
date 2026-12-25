@@ -1,9 +1,12 @@
-import { Tabs } from "expo-router";
+import Ionicons from "@expo/vector-icons/Ionicons";
+import { router, Tabs } from "expo-router";
 import { useEffect } from "react";
+import { Pressable } from "react-native";
 import { registerPushToken } from "../../src/api/auth";
 import { useFeatures } from "../../src/features";
 import { t, useLang } from "../../src/i18n";
 import { tabIcon } from "../../src/ui/tabIcon";
+import { tabScreenOptions, useTheme } from "../../src/ui/theme";
 
 /** Detail screens live in the parent group but not in the tab bar. */
 const HIDDEN = ["child/[id]", "trip/[id]", "absence", "requests", "request-new"] as const;
@@ -19,14 +22,37 @@ const HIDDEN_TITLES = {
 export default function ParentLayout() {
   useLang(); // tab titles follow a language change
   const features = useFeatures();
+  const theme = useTheme();
 
   // After sign-in and on every start with a stored session: FCM rotates tokens, the server keeps the newest.
   useEffect(() => {
     void registerPushToken();
   }, []);
 
+  const backButton = () => (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={t("common.back")}
+      onPress={() =>
+        typeof router.canGoBack === "function" && router.canGoBack()
+          ? router.back()
+          : router.replace("/(parent)/parent-home")
+      }
+      style={({ pressed }) => ({
+        width: 48,
+        height: 48,
+        alignItems: "center",
+        justifyContent: "center",
+        marginLeft: 4,
+        opacity: pressed ? 0.65 : 1,
+      })}
+    >
+      <Ionicons name="chevron-back" size={24} color={theme.headerInk} />
+    </Pressable>
+  );
+
   return (
-    <Tabs screenOptions={{ headerShown: true, tabBarActiveTintColor: "#1463ff" }}>
+    <Tabs backBehavior="history" screenOptions={tabScreenOptions(theme)}>
       <Tabs.Screen
         name="parent-home"
         options={{ title: t("tab.home"), tabBarIcon: tabIcon("home") }}
@@ -55,7 +81,11 @@ export default function ParentLayout() {
         <Tabs.Screen
           key={name}
           name={name}
-          options={{ href: null, title: t(HIDDEN_TITLES[name]) }}
+          options={{
+            href: null,
+            title: t(HIDDEN_TITLES[name]),
+            headerLeft: backButton,
+          }}
         />
       ))}
     </Tabs>

@@ -1,18 +1,23 @@
+import { Bus, MapPin, RefreshCw } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { type BoardBus, type Position, useLiveBoard } from "../api/live";
 import { formatTime } from "../lib/dates";
 import { loadMaps } from "../lib/maps";
+import { EmptyState, ErrorBanner, LoadingTable, PageHeader, TableWrap } from "../shell/ui";
 
 /** A fix older than this shows as stale (units send every 10 s moving, every 60 s parked). */
 const STALE_MS = 3 * 60_000;
 
-function state(b: BoardBus, now: number): { text: string; color: string } {
+type BusStateKey = "on_trip" | "online" | "stale" | "offline" | "no_fix";
+
+function state(b: BoardBus, now: number): { key: BusStateKey; text: string; dotCls: string } {
   const pos: Position = b.position;
-  if (!b.online) return { text: "Offline", color: "#94a3b8" };
-  if (!pos) return { text: "No fix yet", color: "#94a3b8" };
-  if (now - new Date(pos.at).getTime() > STALE_MS) return { text: "Stale", color: "#f59e0b" };
-  if (b.trip) return { text: "On trip", color: "#16a34a" };
-  return { text: "Online", color: "#2563eb" };
+  if (!b.online) return { key: "offline", text: "Offline", dotCls: "dotc dotc-muted" };
+  if (!pos) return { key: "no_fix", text: "No fix yet", dotCls: "dotc dotc-muted" };
+  if (now - new Date(pos.at).getTime() > STALE_MS)
+    return { key: "stale", text: "Stale", dotCls: "dotc dotc-amber" };
+  if (b.trip) return { key: "on_trip", text: "On trip", dotCls: "dotc dotc-green live-pulse" };
+  return { key: "online", text: "Online", dotCls: "dotc dotc-blue live-pulse" };
 }
 
 /**
@@ -26,89 +31,143 @@ export function LivePage() {
   const now = board.dataUpdatedAt || 0;
   const [focus, setFocus] = useState<number | null>(null);
 
+  const counts = { on_trip: 0, online: 0, stale: 0, offline: 0 };
+  for (const b of buses) {
+    const k = state(b, now).key;
+    if (k === "on_trip") counts.on_trip++;
+    else if (k === "online") counts.online++;
+    else if (k === "stale") counts.stale++;
+    else counts.offline++;
+  }
+
   return (
     <>
-      <h1 className="fs20 b mb12">Live</h1>
-      {board.error && <p role="alert">{board.error.message}</p>}
+      <PageHeader
+        title="Live"
+        subtitle="Positions of buses in your scope, refreshed every 10 seconds."
+        actions={
+          <button
+            className="btn btn-outline"
+            type="button"
+            disabled={board.isFetching}
+            onClick={() => board.refetch()}
+          >
+            <RefreshCw size={15} aria-hidden="true" />
+            Refresh
+          </button>
+        }
+      />
+      {board.error && <ErrorBanner message={board.error.message} />}
+      {board.data && buses.length > 0 && (
+        <div className="status-pills">
+          <span className="status-pill">
+            <span className="dotc dotc-green" />
+            On trip: {counts.on_trip}
+          </span>
+          <span className="status-pill">
+            <span className="dotc dotc-blue" />
+            Online: {counts.online}
+          </span>
+          <span className="status-pill">
+            <span className="dotc dotc-amber" />
+            Stale: {counts.stale}
+          </span>
+          <span className="status-pill">
+            <span className="dotc dotc-muted" />
+            Offline / no fix: {counts.offline}
+          </span>
+        </div>
+      )}
       {board.data?.maps_key ? (
         <BusMap mapsKey={board.data.maps_key} buses={buses} focus={focus} />
       ) : (
-        board.data && <p className="mut mb12">The map isn't configured here (no Maps key).</p>
+        board.data && (
+          <ErrorBanner tone="info" message="The map isn't configured here (no Maps key)." />
+        )
       )}
       <section className="card mt12">
         <div className="card-h">
-          <span className="card-t">
-            {buses.filter((b) => b.trip).length} of {buses.length} buses on a trip
+          <span className="card-t num">
+            {counts.on_trip} of {buses.length} buses on a trip
           </span>
           {board.dataUpdatedAt > 0 && (
-            <span className="mut fs12" style={{ marginLeft: "auto" }}>
+            <span className="mut fs12 num">
               Updated {formatTime(new Date(board.dataUpdatedAt).toISOString())}
             </span>
           )}
         </div>
-        <table className="tbl">
-          <thead>
-            <tr>
-              <th>Bus</th>
-              <th>Trip</th>
-              <th>Status</th>
-              <th>Speed</th>
-              <th>Last fix</th>
-            </tr>
-          </thead>
-          <tbody>
-            {buses.map((b) => {
-              const s = state(b, now);
-              const pos: Position = b.position;
-              return (
-                <tr key={b.bus.id}>
-                  <td>
-                    {pos ? (
-                      <button
-                        className="btn btn-outline btn-sm"
-                        type="button"
-                        onClick={() => setFocus(b.bus.id)}
-                      >
-                        {b.bus.label}
-                      </button>
-                    ) : (
-                      b.bus.label
-                    )}{" "}
-                    <span className="mut fs12">{b.bus.reg_no}</span>
-                  </td>
-                  <td>
-                    {b.trip ? (
-                      <>
-                        {b.trip.route.code} {b.trip.route.name}
-                        <span className="mut fs12">
-                          {" "}
-                          {b.trip.route.direction === "to_school" ? "to school" : "from school"}
-                        </span>
-                      </>
-                    ) : (
-                      <span className="mut">—</span>
-                    )}
-                  </td>
-                  <td>
-                    <span className="row" style={{ gap: 6 }}>
-                      <span className="dotc" style={{ background: s.color }} />
-                      {s.text}
-                    </span>
-                  </td>
-                  <td>{pos?.speed_kmh != null ? `${Math.round(pos.speed_kmh)} km/h` : "—"}</td>
-                  <td>{pos ? formatTime(pos.at) : "—"}</td>
+        {board.isPending && !board.data ? (
+          <LoadingTable rows={5} cols={5} />
+        ) : board.isSuccess && buses.length === 0 ? (
+          <EmptyState
+            icon={<Bus size={22} />}
+            title="No buses yet"
+            description="Buses appear here once added to your fleet."
+          />
+        ) : (
+          <TableWrap>
+            <table className="tbl">
+              <thead>
+                <tr>
+                  <th>Bus</th>
+                  <th>Trip</th>
+                  <th>Status</th>
+                  <th>Speed</th>
+                  <th>Last fix</th>
                 </tr>
-              );
-            })}
-            {board.isSuccess && buses.length === 0 && (
-              <tr>
-                <td colSpan={5} className="mut">
-                  No buses yet.
-                </td>
-              </tr>
-            )}
-          </tbody>
-        </table>
+              </thead>
+              <tbody>
+                {buses.map((b) => {
+                  const s = state(b, now);
+                  const pos: Position = b.position;
+                  return (
+                    <tr key={b.bus.id}>
+                      <td>
+                        <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
+                          {pos ? (
+                            <button
+                              className="btn btn-outline btn-sm"
+                              type="button"
+                              onClick={() => setFocus(b.bus.id)}
+                            >
+                              <MapPin size={13} aria-hidden="true" />
+                              {b.bus.label}
+                            </button>
+                          ) : (
+                            <span className="b">{b.bus.label}</span>
+                          )}
+                          <span className="mut fs12 m5">{b.bus.reg_no}</span>
+                        </div>
+                      </td>
+                      <td>
+                        {b.trip ? (
+                          <>
+                            <span className="sb6">{b.trip.route.code}</span> {b.trip.route.name}{" "}
+                            <span className="mut fs12">
+                              {b.trip.route.direction === "to_school" ? "to school" : "from school"}
+                            </span>
+                          </>
+                        ) : (
+                          <span className="mut">—</span>
+                        )}
+                      </td>
+                      <td>
+                        <span className="row nowrap" style={{ gap: 6 }}>
+                          <span className={s.dotCls} />
+                          {s.text}
+                        </span>
+                      </td>
+                      <td className="num nowrap">
+                        {pos?.speed_kmh != null ? `${Math.round(pos.speed_kmh)} km/h` : "—"}
+                      </td>
+                      <td className="num nowrap">{pos ? formatTime(pos.at) : "—"}</td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </TableWrap>
+        )}
       </section>
     </>
   );
@@ -200,12 +259,12 @@ function BusMap(props: { mapsKey: string; buses: BoardBus[]; focus: number | nul
     }
   }, [ready, props.focus]);
 
-  if (loadError) return <p role="alert">{loadError}</p>;
+  if (loadError) return <ErrorBanner tone="warn" message={loadError} />;
   return (
     <div
       ref={el}
       className="card"
-      style={{ height: 460 }}
+      style={{ height: "clamp(300px, 48vh, 460px)", overflow: "hidden" }}
       role="application"
       aria-label="Live bus map"
     />

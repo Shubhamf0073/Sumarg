@@ -1,3 +1,4 @@
+import { Building2, Plus } from "lucide-react";
 import { useState } from "react";
 import { useMe } from "../api/auth";
 import {
@@ -9,6 +10,7 @@ import {
 } from "../api/campuses";
 import { can } from "../lib/perms";
 import { Field } from "../shell/field";
+import { EmptyState, ErrorBanner, LoadingTable, PageHeader, TableWrap } from "../shell/ui";
 
 const EMPTY: CampusFields = { code: "", name: "", address: "", lat: 0, lon: 0, geofence_m: 150 };
 
@@ -22,15 +24,19 @@ export function CampusesPage() {
 
   return (
     <>
-      <div className="row" style={{ alignItems: "center", marginBottom: 16 }}>
-        <h1 className="fs20 b">Campuses</h1>
-        <span className="sp" style={{ flex: 1 }} />
-        {canEdit && editing === null && (
-          <button className="btn btn-primary" type="button" onClick={() => setEditing("new")}>
-            Add campus
-          </button>
-        )}
-      </div>
+      <PageHeader
+        title="Campuses"
+        subtitle="Locations and arrival geofence radii for your school."
+        actions={
+          canEdit &&
+          editing === null && (
+            <button className="btn btn-primary" type="button" onClick={() => setEditing("new")}>
+              <Plus size={16} aria-hidden="true" />
+              Add campus
+            </button>
+          )
+        }
+      />
       {editing !== null && (
         <CampusForm
           key={editing === "new" ? "new" : `${editing.id}.${editing.version}`}
@@ -38,49 +44,59 @@ export function CampusesPage() {
           onDone={() => setEditing(null)}
         />
       )}
-      {campuses.error && <p role="alert">{campuses.error.message}</p>}
-      {campuses.data && (
-        <section className="card">
-          <table className="tbl">
-            <thead>
-              <tr>
-                <th>Code</th>
-                <th>Name</th>
-                <th>Address</th>
-                <th>Arrival radius</th>
-                <th>Status</th>
-                {canEdit && <th />}
-              </tr>
-            </thead>
-            <tbody>
-              {campuses.data.map((c) => (
-                <tr key={c.id}>
-                  <td className="b">{c.code}</td>
-                  <td>{c.name}</td>
-                  <td className="mut">{c.address || "—"}</td>
-                  <td>{c.geofence_m} m</td>
-                  <td>
-                    <span className={`bd ${c.is_active ? "bd-green" : "bd-gray"}`}>
-                      {c.is_active ? "active" : "inactive"}
-                    </span>
-                  </td>
-                  {canEdit && (
-                    <td>
-                      <button
-                        className="btn btn-sm btn-outline"
-                        type="button"
-                        onClick={() => setEditing(c)}
-                      >
-                        Edit
-                      </button>
-                    </td>
-                  )}
+      {campuses.error && <ErrorBanner message={campuses.error.message} />}
+      <section className="card">
+        {campuses.isPending && !campuses.data ? (
+          <LoadingTable rows={3} cols={5} />
+        ) : campuses.data && campuses.data.length === 0 ? (
+          <EmptyState
+            icon={<Building2 size={22} />}
+            title="No campuses yet"
+            description="Add a campus to organize routes, vehicles and students."
+          />
+        ) : (
+          <TableWrap>
+            <table className="tbl">
+              <thead>
+                <tr>
+                  <th>Code</th>
+                  <th>Name</th>
+                  <th>Address</th>
+                  <th>Arrival radius</th>
+                  <th>Status</th>
+                  {canEdit && <th />}
                 </tr>
-              ))}
-            </tbody>
-          </table>
-        </section>
-      )}
+              </thead>
+              <tbody>
+                {campuses.data?.map((c) => (
+                  <tr key={c.id}>
+                    <td className="b m5">{c.code}</td>
+                    <td className="sb6">{c.name}</td>
+                    <td className="mut">{c.address || "—"}</td>
+                    <td className="num nowrap">{c.geofence_m} m</td>
+                    <td>
+                      <span className={`bd ${c.is_active ? "bd-green" : "bd-gray"}`}>
+                        {c.is_active ? "active" : "inactive"}
+                      </span>
+                    </td>
+                    {canEdit && (
+                      <td style={{ textAlign: "right" }}>
+                        <button
+                          className="btn btn-sm btn-outline"
+                          type="button"
+                          onClick={() => setEditing(c)}
+                        >
+                          Edit
+                        </button>
+                      </td>
+                    )}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </TableWrap>
+        )}
+      </section>
     </>
   );
 }
@@ -106,7 +122,7 @@ function CampusForm({ campus, onDone }: { campus: Campus | null; onDone: () => v
 
   return (
     <form
-      className="card mb12"
+      className="card mb16"
       onSubmit={(e) => {
         e.preventDefault();
         const done = { onSuccess: onDone };
@@ -117,8 +133,8 @@ function CampusForm({ campus, onDone }: { campus: Campus | null; onDone: () => v
       <div className="card-h">
         <span className="card-t">{campus ? `Edit ${campus.code}` : "Add campus"}</span>
       </div>
-      <div className="card-b">
-        <div className="row" style={{ gap: 12, flexWrap: "wrap" }}>
+      <div className="card-b" style={{ display: "grid", gap: 14 }}>
+        <div className="form-grid">
           <Field label="Code (A–Z, 0–9)">
             <input
               className="inp"
@@ -147,10 +163,10 @@ function CampusForm({ campus, onDone }: { campus: Campus | null; onDone: () => v
             />
           </Field>
         </div>
-        <div className="row mt8" style={{ gap: 12, flexWrap: "wrap" }}>
+        <div className="form-grid">
           <Field label="Latitude">
             <input
-              className="inp"
+              className="inp num"
               type="number"
               required
               step="any"
@@ -162,7 +178,7 @@ function CampusForm({ campus, onDone }: { campus: Campus | null; onDone: () => v
           </Field>
           <Field label="Longitude">
             <input
-              className="inp"
+              className="inp num"
               type="number"
               required
               step="any"
@@ -174,7 +190,7 @@ function CampusForm({ campus, onDone }: { campus: Campus | null; onDone: () => v
           </Field>
           <Field label="Arrival radius (m)">
             <input
-              className="inp"
+              className="inp num"
               type="number"
               required
               min={30}
@@ -184,7 +200,7 @@ function CampusForm({ campus, onDone }: { campus: Campus | null; onDone: () => v
             />
           </Field>
           {campus && (
-            <label className="row" style={{ gap: 6, alignItems: "center" }}>
+            <label className="chkrow" style={{ alignSelf: "end" }}>
               <input
                 type="checkbox"
                 checked={active}
@@ -195,16 +211,13 @@ function CampusForm({ campus, onDone }: { campus: Campus | null; onDone: () => v
           )}
         </div>
         {campus && campus.code !== f.code && (
-          <p className="mut fs12 mt8">
-            Use the new code in later onboarding sheets (students, routes, staff).
-          </p>
+          <ErrorBanner
+            tone="info"
+            message="Use the new code in later onboarding sheets (students, routes, staff)."
+          />
         )}
-        {save.error && (
-          <p role="alert" className="mt8">
-            {save.error.message}
-          </p>
-        )}
-        <div className="row mt12" style={{ gap: 8 }}>
+        {save.error && <ErrorBanner message={save.error.message} />}
+        <div className="row" style={{ gap: 8 }}>
           <button className="btn btn-primary" type="submit" disabled={save.isPending}>
             {campus ? "Save" : "Add campus"}
           </button>

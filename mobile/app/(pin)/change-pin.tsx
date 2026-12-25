@@ -1,23 +1,19 @@
 import { useState } from "react";
-import {
-  ActivityIndicator,
-  KeyboardAvoidingView,
-  Platform,
-  Pressable,
-  TextInput,
-  View,
-} from "react-native";
+import { ActivityIndicator, Pressable, TextInput, View } from "react-native";
 import { PIN_RE, SignInError, useChangePin } from "../../src/api/auth";
 import { t } from "../../src/i18n";
 import { useSignOut } from "../../src/session/signOut";
-import { ui } from "../../src/ui/form";
+import { AuthShell, useFormStyles } from "../../src/ui/form";
 import { Text } from "../../src/ui/text";
+import { useTheme } from "../../src/ui/theme";
 
 const digits = (v: string) => v.replace(/\D/g, "").slice(0, 6);
 
 /** Forced while the PIN is the one the school set: current PIN + a new one twice. On success the root layout moves to
  * the driver tabs; this session stays, any other ends. */
 export default function ChangePin() {
+  const theme = useTheme();
+  const f = useFormStyles(theme);
   const [current, setCurrent] = useState("");
   const [next, setNext] = useState("");
   const [confirm, setConfirm] = useState("");
@@ -34,15 +30,17 @@ export default function ChangePin() {
 
   const field = (label: string, value: string, set: (v: string) => void, done?: () => void) => (
     <>
-      <Text style={ui.label}>{label}</Text>
+      <Text style={f.label}>{label}</Text>
       <TextInput
-        style={[ui.input, ui.code]}
+        style={[f.input, f.code]}
         value={value}
         onChangeText={(v) => set(digits(v))}
         keyboardType="number-pad"
         secureTextEntry
         autoComplete="off"
         maxLength={6}
+        placeholder="••••••"
+        placeholderTextColor={theme.placeholder}
         accessibilityLabel={label}
         onSubmitEditing={done}
       />
@@ -50,38 +48,44 @@ export default function ChangePin() {
   );
 
   return (
-    <KeyboardAvoidingView
-      style={ui.screen}
-      behavior={Platform.OS === "ios" ? "padding" : undefined}
-    >
-      <View style={ui.card}>
-        <Text style={ui.title}>{t("pin.title")}</Text>
-        <Text style={ui.sub}>{t("pin.sub")}</Text>
+    <AuthShell roleLabel={t("auth.role.pin")}>
+      <Text style={f.title}>{t("pin.title")}</Text>
+      <Text style={f.sub}>{t("pin.sub")}</Text>
 
-        {field(t("pin.current"), current, setCurrent)}
-        {field(t("pin.new"), next, setNext)}
-        {field(t("pin.confirm"), confirm, setConfirm, submit)}
+      {field(t("pin.current"), current, setCurrent)}
+      {field(t("pin.new"), next, setNext)}
+      {field(t("pin.confirm"), confirm, setConfirm, submit)}
 
-        {mismatch && <Text style={ui.error}>{t("pin.mismatch")}</Text>}
-        {err && <Text style={ui.error}>{t(err)}</Text>}
+      {mismatch && <Text style={f.error}>{t("pin.mismatch")}</Text>}
+      {err && <Text style={f.error}>{t(err)}</Text>}
 
-        <Pressable
-          style={[ui.button, (!valid || change.isPending) && ui.buttonOff]}
-          onPress={submit}
-          disabled={!valid || change.isPending}
-          accessibilityRole="button"
-        >
-          {change.isPending ? (
-            <ActivityIndicator color="#fff" />
-          ) : (
-            <Text style={ui.buttonText}>{t("pin.save")}</Text>
-          )}
-        </Pressable>
+      <Pressable
+        style={({ pressed }) => [
+          f.button,
+          (!valid || change.isPending) && f.buttonOff,
+          pressed && valid && !change.isPending && { opacity: 0.86 },
+        ]}
+        onPress={submit}
+        disabled={!valid || change.isPending}
+        accessibilityRole="button"
+      >
+        {change.isPending ? (
+          <ActivityIndicator color={theme.primaryOnFill} />
+        ) : (
+          <Text style={f.buttonText}>{t("pin.save")}</Text>
+        )}
+      </Pressable>
 
-        <Pressable style={ui.link} onPress={signOut} disabled={leaving} accessibilityRole="button">
-          <Text style={[ui.linkText, leaving && ui.linkOff]}>{t("pin.signOut")}</Text>
-        </Pressable>
-      </View>
-    </KeyboardAvoidingView>
+      <View style={f.divider} />
+
+      <Pressable
+        style={f.linkCenter}
+        onPress={signOut}
+        disabled={leaving}
+        accessibilityRole="button"
+      >
+        <Text style={[f.linkText, leaving && f.linkOff]}>{t("pin.signOut")}</Text>
+      </Pressable>
+    </AuthShell>
   );
 }

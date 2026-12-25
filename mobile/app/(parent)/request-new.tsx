@@ -13,6 +13,7 @@ import { errorKey } from "../../src/parent/format";
 import { requestDetails } from "../../src/parent/request";
 import { Button, Card, Chips, s } from "../../src/ui/kit";
 import { Text } from "../../src/ui/text";
+import { useTheme } from "../../src/ui/theme";
 
 type Kind = RequestFields["kind"];
 type Relation = NonNullable<RequestFields["details"]["relation"]>;
@@ -28,6 +29,7 @@ const RELATIONS: readonly Relation[] = [
 
 /** New request to the school: one open per child per kind (the server says if one is already open). */
 export default function RequestNew() {
+  const theme = useTheme();
   const home = useHome();
   const children = home.data?.children ?? [];
   const send = useSendRequest();
@@ -47,6 +49,15 @@ export default function RequestNew() {
   const details = requestDetails(kind, { direction, name, mobile, relation, note, stopId });
   const code = send.error instanceof ApiError ? send.error.code : undefined;
 
+  const inputStyle = [
+    s.input,
+    {
+      backgroundColor: theme.surfaceSubtle,
+      borderColor: theme.border,
+      color: theme.ink,
+    },
+  ];
+
   const submit = () => {
     if (!child || !details) return;
     send.mutate({ student_id: child, kind, details }, { onSuccess: () => router.back() });
@@ -54,14 +65,14 @@ export default function RequestNew() {
 
   return (
     <ScrollView
-      style={s.page}
+      style={[s.page, { backgroundColor: theme.bg }]}
       contentContainerStyle={s.pageBody}
       keyboardShouldPersistTaps="handled"
     >
       <Card>
         {children.length > 1 ? (
           <>
-            <Text style={s.label}>{t("requests.child")}</Text>
+            <Text style={[s.label, { color: theme.sub }]}>{t("requests.child")}</Text>
             <Chips
               options={children.map((c) => ({ value: String(c.id), label: c.name }))}
               value={child ? String(child) : null}
@@ -72,7 +83,7 @@ export default function RequestNew() {
             />
           </>
         ) : null}
-        <Text style={s.label}>{t("requests.kind")}</Text>
+        <Text style={[s.label, { color: theme.sub }]}>{t("requests.kind")}</Text>
         <Chips
           options={KINDS.map((k) => ({ value: k, label: t(`reqKind.${k}`) }))}
           value={kind}
@@ -81,7 +92,7 @@ export default function RequestNew() {
 
         {kind === "stop_change" ? (
           <>
-            <Text style={s.label}>{t("absence.which")}</Text>
+            <Text style={[s.label, { color: theme.sub }]}>{t("absence.which")}</Text>
             <Chips
               options={(["to_school", "from_school"] as const).map((d) => ({
                 value: d,
@@ -93,15 +104,17 @@ export default function RequestNew() {
                 setStopId(null);
               }}
             />
-            <Text style={s.label}>{t("requests.stop")}</Text>
-            {stops.isPending ? <ActivityIndicator /> : null}
-            {stops.isError ? <Text style={s.error}>{t("auth.err.network")}</Text> : null}
+            <Text style={[s.label, { color: theme.sub }]}>{t("requests.stop")}</Text>
+            {stops.isPending ? <ActivityIndicator color={theme.primaryInk} /> : null}
+            {stops.isError ? (
+              <Text style={[s.error, { color: theme.red }]}>{t("auth.err.network")}</Text>
+            ) : null}
             {stops.data && routes.length === 0 ? (
-              <Text style={{ color: "#475569" }}>{t("requests.noStops")}</Text>
+              <Text style={{ color: theme.sub }}>{t("requests.noStops")}</Text>
             ) : null}
             {routes.map((r) => (
               <View key={r.route.id} style={{ gap: 6 }}>
-                <Text style={{ color: "#475569", fontSize: 13 }}>
+                <Text style={{ color: theme.sub, fontSize: 13 }}>
                   {r.route.code} {r.route.name}
                 </Text>
                 <Chips
@@ -116,9 +129,15 @@ export default function RequestNew() {
 
         {kind === "pickup_person" ? (
           <>
-            <Text style={s.label}>{t("requests.name")}</Text>
-            <TextInput style={s.input} value={name} onChangeText={setName} maxLength={100} />
-            <Text style={s.label}>{t("requests.relation")}</Text>
+            <Text style={[s.label, { color: theme.sub }]}>{t("requests.name")}</Text>
+            <TextInput
+              style={inputStyle}
+              value={name}
+              onChangeText={setName}
+              maxLength={100}
+              placeholderTextColor={theme.placeholder}
+            />
+            <Text style={[s.label, { color: theme.sub }]}>{t("requests.relation")}</Text>
             <Chips
               options={RELATIONS.map((r) => ({ value: r, label: t(`relation.${r}`) }))}
               value={relation}
@@ -129,18 +148,19 @@ export default function RequestNew() {
 
         {kind === "pickup_person" || kind === "contact" ? (
           <>
-            <Text style={s.label}>{t("auth.mobile")}</Text>
+            <Text style={[s.label, { color: theme.sub }]}>{t("auth.mobile")}</Text>
             <TextInput
-              style={s.input}
+              style={inputStyle}
               value={mobile}
               onChangeText={setMobile}
               keyboardType="phone-pad"
               maxLength={13}
+              placeholderTextColor={theme.placeholder}
             />
           </>
         ) : null}
 
-        <Text style={s.label}>
+        <Text style={[s.label, { color: theme.sub }]}>
           {t(
             kind === "stop_change"
               ? stopId === null
@@ -150,14 +170,18 @@ export default function RequestNew() {
           )}
         </Text>
         <TextInput
-          style={[s.input, { minHeight: 90, textAlignVertical: "top" }]}
+          style={[inputStyle, { minHeight: 96, textAlignVertical: "top" }]}
           value={note}
           onChangeText={setNote}
           maxLength={500}
           multiline
+          placeholderTextColor={theme.placeholder}
         />
-        {send.isError ? <Text style={s.error}>{t(errorKey(code))}</Text> : null}
+        {send.isError ? (
+          <Text style={[s.error, { color: theme.red }]}>{t(errorKey(code))}</Text>
+        ) : null}
         <Button
+          icon="send-outline"
           label="requests.send"
           busy={send.isPending}
           disabled={!child || !details}

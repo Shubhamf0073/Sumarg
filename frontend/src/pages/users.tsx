@@ -1,3 +1,4 @@
+import { Plus, Users } from "lucide-react";
 import { useState } from "react";
 import { useMe } from "../api/auth";
 import { useCampuses } from "../api/campuses";
@@ -12,6 +13,7 @@ import {
 } from "../api/users";
 import { can } from "../lib/perms";
 import { Field } from "../shell/field";
+import { EmptyState, ErrorBanner, LoadingTable, PageHeader, TableWrap } from "../shell/ui";
 
 type Role = UserFields["role"];
 
@@ -55,15 +57,19 @@ export function UsersPage() {
 
   return (
     <>
-      <div className="row" style={{ alignItems: "center", marginBottom: 16 }}>
-        <h1 className="fs20 b">Users</h1>
-        <span className="sp" style={{ flex: 1 }} />
-        {canEdit && editing === null && (
-          <button className="btn btn-primary" type="button" onClick={() => setEditing("new")}>
-            Add user
-          </button>
-        )}
-      </div>
+      <PageHeader
+        title="Users"
+        subtitle="Manage portal staff and crew app accounts."
+        actions={
+          canEdit &&
+          editing === null && (
+            <button className="btn btn-primary" type="button" onClick={() => setEditing("new")}>
+              <Plus size={16} aria-hidden="true" />
+              Add user
+            </button>
+          )
+        }
+      />
       {shown && <SecretCard shown={shown} onClose={() => setShown(null)} />}
       {editing !== null && (
         <UserForm
@@ -75,89 +81,104 @@ export function UsersPage() {
           }}
         />
       )}
-      {users.error && <p role="alert">{users.error.message}</p>}
-      {(link.error || pin.error) && <p role="alert">{(link.error ?? pin.error)?.message}</p>}
-      {users.data && (
-        <section className="card">
-          <table className="tbl">
-            <thead>
-              <tr>
-                <th>Name</th>
-                <th>Mobile</th>
-                <th>Role</th>
-                <th>Campus</th>
-                <th>Sign-in</th>
-                {canEdit && <th />}
-              </tr>
-            </thead>
-            <tbody>
-              {users.data.map((u) => (
-                <tr key={u.id}>
-                  <td className="b">
-                    {u.name}
-                    {u.id === myId && <span className="mut fs12"> (you)</span>}
-                  </td>
-                  <td>{u.mobile}</td>
-                  <td>{ROLES[u.role]}</td>
-                  <td>{u.campus_id ? (campusName.get(u.campus_id) ?? "—") : "All campuses"}</td>
-                  <td>
-                    {!u.is_active ? (
-                      <span className="bd bd-gray">deactivated</span>
-                    ) : u.secret_set ? (
-                      <span className="bd bd-green">active</span>
-                    ) : (
-                      <span className="bd bd-yellow">
-                        {isCrew(u.role) ? "PIN not changed yet" : "password not set"}
-                      </span>
-                    )}
-                  </td>
-                  {canEdit && (
-                    <td className="row" style={{ gap: 6 }}>
-                      {reaches(u) && (
-                        <button
-                          className="btn btn-sm btn-outline"
-                          type="button"
-                          onClick={() => setEditing(u)}
-                        >
-                          Edit
-                        </button>
-                      )}
-                      {reaches(u) && u.is_active && !isCrew(u.role) && (
-                        <button
-                          className="btn btn-sm btn-outline"
-                          type="button"
-                          disabled={link.isPending}
-                          onClick={() =>
-                            link.mutate(u.id, {
-                              onSuccess: (l) => setShown({ name: u.name, url: l.url }),
-                            })
-                          }
-                        >
-                          New password link
-                        </button>
-                      )}
-                      {u.is_active && isCrew(u.role) && (
-                        <button
-                          className="btn btn-sm btn-outline"
-                          type="button"
-                          disabled={pin.isPending}
-                          onClick={() =>
-                            pin.mutate(u.id, {
-                              onSuccess: (p) => setShown({ name: u.name, pin: p.pin }),
-                            })
-                          }
-                        >
-                          Reset PIN
-                        </button>
+      {users.error && <ErrorBanner message={users.error.message} />}
+      {(link.error || pin.error) && <ErrorBanner message={(link.error ?? pin.error)?.message} />}
+      <section className="card">
+        {users.isPending && !users.data ? (
+          <LoadingTable rows={5} cols={6} />
+        ) : users.data && users.data.length === 0 ? (
+          <EmptyState icon={<Users size={22} />} title="No users yet" />
+        ) : (
+          <TableWrap>
+            <table className="tbl">
+              <thead>
+                <tr>
+                  <th>Name</th>
+                  <th>Mobile</th>
+                  <th>Role</th>
+                  <th>Campus</th>
+                  <th>Sign-in</th>
+                  {canEdit && <th />}
+                </tr>
+              </thead>
+              <tbody>
+                {users.data?.map((u) => (
+                  <tr key={u.id}>
+                    <td className="sb6">
+                      {u.name}
+                      {u.id === myId && (
+                        <span className="mut fs12" style={{ fontWeight: 400 }}>
+                          {" "}
+                          (you)
+                        </span>
                       )}
                     </td>
-                  )}
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </section>
-      )}
+                    <td className="num nowrap">{u.mobile}</td>
+                    <td className="nowrap">{ROLES[u.role]}</td>
+                    <td className="nowrap">
+                      {u.campus_id ? (campusName.get(u.campus_id) ?? "—") : "All campuses"}
+                    </td>
+                    <td>
+                      {!u.is_active ? (
+                        <span className="bd bd-gray">deactivated</span>
+                      ) : u.secret_set ? (
+                        <span className="bd bd-green">active</span>
+                      ) : (
+                        <span className="bd bd-yellow">
+                          {isCrew(u.role) ? "PIN not changed yet" : "password not set"}
+                        </span>
+                      )}
+                    </td>
+                    {canEdit && (
+                      <td>
+                        <div className="row nowrap" style={{ gap: 6, justifyContent: "flex-end" }}>
+                          {reaches(u) && (
+                            <button
+                              className="btn btn-sm btn-outline"
+                              type="button"
+                              onClick={() => setEditing(u)}
+                            >
+                              Edit
+                            </button>
+                          )}
+                          {reaches(u) && u.is_active && !isCrew(u.role) && (
+                            <button
+                              className="btn btn-sm btn-outline"
+                              type="button"
+                              disabled={link.isPending}
+                              onClick={() =>
+                                link.mutate(u.id, {
+                                  onSuccess: (l) => setShown({ name: u.name, url: l.url }),
+                                })
+                              }
+                            >
+                              New password link
+                            </button>
+                          )}
+                          {u.is_active && isCrew(u.role) && (
+                            <button
+                              className="btn btn-sm btn-outline"
+                              type="button"
+                              disabled={pin.isPending}
+                              onClick={() =>
+                                pin.mutate(u.id, {
+                                  onSuccess: (p) => setShown({ name: u.name, pin: p.pin }),
+                                })
+                              }
+                            >
+                              Reset PIN
+                            </button>
+                          )}
+                        </div>
+                      </td>
+                    )}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </TableWrap>
+        )}
+      </section>
     </>
   );
 }
@@ -165,26 +186,32 @@ export function UsersPage() {
 /** The one-time link or PIN, shown once. Hand it to the person directly (their own WhatsApp/SMS), never a group. */
 function SecretCard({ shown, onClose }: { shown: Shown; onClose: () => void }) {
   return (
-    <section className="card mb12" role="status">
-      <div className="card-h">
+    <section
+      className="card mb16"
+      role="status"
+      style={{ borderColor: "var(--brand-border)", background: "var(--brand-soft)" }}
+    >
+      <div className="card-h" style={{ borderBottomColor: "var(--brand-border)" }}>
         <span className="card-t">
           {shown.url ? `Set-password link for ${shown.name}` : `New PIN for ${shown.name}`}
         </span>
       </div>
-      <div className="card-b">
+      <div className="card-b" style={{ display: "grid", gap: 10 }}>
         {shown.url ? (
-          <input className="inp" readOnly value={shown.url} onFocus={(e) => e.target.select()} />
+          <input className="inp m5" readOnly value={shown.url} onFocus={(e) => e.target.select()} />
         ) : (
-          <p className="fs20 b">{shown.pin}</p>
+          <p className="fs22 b m5 num">{shown.pin}</p>
         )}
-        <p className="mut fs12 mt8">
+        <p className="mut fs12">
           Shown only now. {shown.url ? "Works once, for 72 hours. " : ""}
           {shown.pin ? "The app asks them to change it when they sign in. " : ""}
           Send it to the person directly, never to a group.
         </p>
-        <button className="btn btn-outline mt8" type="button" onClick={onClose}>
-          Done
-        </button>
+        <div>
+          <button className="btn btn-outline" type="button" onClick={onClose}>
+            Done
+          </button>
+        </div>
       </div>
     </section>
   );
@@ -241,7 +268,7 @@ function UserForm({ user, onDone }: { user: User | null; onDone: (issued?: Shown
 
   return (
     <form
-      className="card mb12"
+      className="card mb16"
       onSubmit={(e) => {
         e.preventDefault();
         const body = clean(f);
@@ -253,8 +280,8 @@ function UserForm({ user, onDone }: { user: User | null; onDone: (issued?: Shown
       <div className="card-h">
         <span className="card-t">{user ? `Edit ${user.name}` : "Add user"}</span>
       </div>
-      <div className="card-b">
-        <div className="row" style={{ gap: 12, flexWrap: "wrap" }}>
+      <div className="card-b" style={{ display: "grid", gap: 14 }}>
+        <div className="form-grid">
           <Field label="Name">
             <input
               className="inp"
@@ -266,7 +293,7 @@ function UserForm({ user, onDone }: { user: User | null; onDone: (issued?: Shown
           </Field>
           <Field label="Mobile">
             <input
-              className="inp"
+              className="inp num"
               required
               inputMode="numeric"
               placeholder="98XXXXXXXX"
@@ -286,7 +313,7 @@ function UserForm({ user, onDone }: { user: User | null; onDone: (issued?: Shown
             />
           </Field>
         </div>
-        <div className="row mt8" style={{ gap: 12, flexWrap: "wrap" }}>
+        <div className="form-grid">
           <Field label="Role">
             <select
               className="sel"
@@ -335,18 +362,14 @@ function UserForm({ user, onDone }: { user: User | null; onDone: (issued?: Shown
           )}
         </div>
         {!user && (
-          <p className="mut fs12 mt8">
+          <p className="mut fs12">
             {isCrew(f.role)
               ? "A 6-digit PIN for the driver app is shown once after saving."
               : "A one-time set-password link is shown once after saving."}
           </p>
         )}
-        {save.error && (
-          <p role="alert" className="mt8">
-            {save.error.message}
-          </p>
-        )}
-        <div className="row mt12" style={{ gap: 8 }}>
+        {save.error && <ErrorBanner message={save.error.message} />}
+        <div className="row" style={{ gap: 8 }}>
           <button className="btn btn-primary" type="submit" disabled={save.isPending}>
             {user ? "Save" : "Add user"}
           </button>

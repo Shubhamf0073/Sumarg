@@ -1,3 +1,4 @@
+import { ArrowLeft, Check, Cpu, Plus, X } from "lucide-react";
 import { type ReactNode, useState } from "react";
 import { Link, useParams } from "react-router";
 import { useAdminMe } from "../api/admin";
@@ -20,6 +21,7 @@ import {
 } from "../api/units";
 import { formatDate, formatTime } from "../lib/dates";
 import { Field } from "../shell/field";
+import { EmptyState, ErrorBanner, LoadingTable, PageHeader, TableWrap } from "../shell/ui";
 
 const STATUS: Record<UnitStatus, [string, string]> = {
   stock: ["Stock", "bd bd-gray"],
@@ -62,11 +64,24 @@ function okText(v: boolean | null): string {
   return v ? "OK" : "Not OK";
 }
 
-/** Rev R antennas D, C1, C2, C3 from status.rdr.ant ("1101" → "D ✓  C1 ✓  C2 ✗  C3 ✓"). */
-function antennas(ant: string | null): string {
-  if (!ant) return "—";
+/** Rev R antennas D, C1, C2, C3 from status.rdr.ant ("1101" → pill badges with Lucide Check/X). */
+function Antennas({ ant }: { ant: string | null }) {
+  if (!ant) return <span className="mut">—</span>;
   const names = ["D", "C1", "C2", "C3"];
-  return [...ant].map((c, i) => `${names[i] ?? i + 1} ${c === "1" ? "✓" : "✗"}`).join("  ");
+  return (
+    <div className="row" style={{ gap: 6, flexWrap: "wrap" }}>
+      {[...ant].map((c, i) => {
+        const ok = c === "1";
+        const label = names[i] ?? String(i + 1);
+        return (
+          <span key={label} className={ok ? "bd bd-green" : "bd bd-red"}>
+            {label}
+            {ok ? <Check size={12} aria-hidden="true" /> : <X size={12} aria-hidden="true" />}
+          </span>
+        );
+      })}
+    </div>
+  );
 }
 
 /** Who may do what (docs/04 "Admin" units); a UI hint, the API enforces. */
@@ -90,26 +105,35 @@ export function UnitsList() {
   const rows = list.data?.pages.flatMap((p) => p.items ?? []) ?? [];
   return (
     <>
-      <div className="row" style={{ alignItems: "center", marginBottom: 16 }}>
-        <h1 className="fs20 b">Units</h1>
-        <span className="sp" style={{ flex: 1 }} />
-        {can.install && !adding && (
-          <button className="btn btn-primary" type="button" onClick={() => setAdding(true)}>
-            Register unit
-          </button>
-        )}
-      </div>
+      <PageHeader
+        title="Units"
+        subtitle="Provisioned hardware units, fleet assignments and live status health."
+        actions={
+          can.install &&
+          !adding && (
+            <button className="btn btn-primary" type="button" onClick={() => setAdding(true)}>
+              <Plus size={16} aria-hidden="true" />
+              Register unit
+            </button>
+          )
+        }
+      />
       {adding && <ProvisionForm onDone={() => setAdding(false)} />}
-      <div className="row mb12" style={{ gap: 12, flexWrap: "wrap" }}>
-        <input
-          className="inp"
-          placeholder="uid, IMEI or ICCID"
-          maxLength={22}
-          value={filter.q}
-          onChange={(e) => setFilter({ ...filter, q: e.target.value.trim().toUpperCase() })}
-        />
+      <div className="filter-bar">
+        <div className="filter-bar-search">
+          <input
+            className="inp"
+            placeholder="Search uid, IMEI or ICCID"
+            aria-label="Search uid, IMEI or ICCID"
+            maxLength={22}
+            value={filter.q}
+            onChange={(e) => setFilter({ ...filter, q: e.target.value.trim().toUpperCase() })}
+          />
+        </div>
         <select
           className="sel"
+          aria-label="Status filter"
+          style={{ width: "auto", minWidth: 150 }}
           value={filter.status}
           onChange={(e) => setFilter({ ...filter, status: e.target.value as UnitFilter["status"] })}
         >
@@ -121,58 +145,63 @@ export function UnitsList() {
           ))}
         </select>
       </div>
-      {list.error && <p role="alert">{list.error.message}</p>}
-      <section className="card" style={{ overflowX: "auto" }}>
-        <table className="tbl">
-          <thead>
-            <tr>
-              <th>Unit</th>
-              <th>Status</th>
-              <th>School</th>
-              <th>Bus</th>
-              <th>Firmware</th>
-              <th>Online</th>
-              <th>Health</th>
-              <th>Last seen</th>
-            </tr>
-          </thead>
-          <tbody>
-            {list.data && rows.length === 0 && (
-              <tr>
-                <td colSpan={8} className="mut">
-                  No units here.
-                </td>
-              </tr>
-            )}
-            {rows.map((u) => (
-              <tr key={u.id}>
-                <td>
-                  <Link className="b" to={`/admin/units/${u.id}`}>
-                    {u.uid}
-                  </Link>
-                  <div className="fs12 mut">hw {u.hw_rev}</div>
-                </td>
-                <td>
-                  <span className={STATUS[u.status][1]}>{STATUS[u.status][0]}</span>
-                </td>
-                <td>{u.school?.label ?? "—"}</td>
-                <td>{u.bus?.label ?? "—"}</td>
-                <td>
-                  {u.fw_version ?? "—"} <span className="mut fs12">{u.fw_channel}</span>
-                </td>
-                <td>
-                  <Online unit={u} />
-                </td>
-                <td>
-                  <Problems unit={u} />
-                </td>
-                <td className="nowrap">{when(u.last_seen_at)}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
+      {list.error && <ErrorBanner message={list.error.message} />}
+      <section className="card">
+        {list.isPending && !list.data ? (
+          <LoadingTable rows={5} cols={8} />
+        ) : list.data && rows.length === 0 ? (
+          <EmptyState
+            icon={<Cpu size={22} />}
+            title="No units here"
+            description="Register a unit from the provisioning station or adjust your filters."
+          />
+        ) : (
+          <TableWrap>
+            <table className="tbl">
+              <thead>
+                <tr>
+                  <th>Unit</th>
+                  <th>Status</th>
+                  <th>School</th>
+                  <th>Bus</th>
+                  <th>Firmware</th>
+                  <th>Online</th>
+                  <th>Health</th>
+                  <th>Last seen</th>
+                </tr>
+              </thead>
+              <tbody>
+                {rows.map((u) => (
+                  <tr key={u.id}>
+                    <td>
+                      <Link className="link m5 b" to={`/admin/units/${u.id}`}>
+                        {u.uid}
+                      </Link>
+                      <div className="fs12 mut">hw {u.hw_rev}</div>
+                    </td>
+                    <td>
+                      <span className={STATUS[u.status][1]}>{STATUS[u.status][0]}</span>
+                    </td>
+                    <td>{u.school?.label ?? "—"}</td>
+                    <td>{u.bus?.label ?? "—"}</td>
+                    <td className="nowrap">
+                      {u.fw_version ?? "—"} <span className="mut fs12">{u.fw_channel}</span>
+                    </td>
+                    <td>
+                      <Online unit={u} />
+                    </td>
+                    <td>
+                      <Problems unit={u} />
+                    </td>
+                    <td className="nowrap num">{when(u.last_seen_at)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </TableWrap>
+        )}
         {list.hasNextPage && (
-          <div className="card-b">
+          <div className="card-b" style={{ borderTop: "1px solid var(--line)" }}>
             <button
               className="btn btn-outline"
               type="button"
@@ -193,10 +222,13 @@ function ProvisionForm({ onDone }: { onDone: () => void }) {
   const save = useProvisionUnit();
   const [f, setF] = useState({ uid: "", hw_rev: "R", imei: "", iccid: "", secret: "" });
   return (
-    <section className="card mb12">
+    <section className="card mb16">
+      <div className="card-h">
+        <span className="card-t">Register unit</span>
+      </div>
       <form
-        className="card-b row"
-        style={{ gap: 12, flexWrap: "wrap", alignItems: "flex-end" }}
+        className="card-b"
+        style={{ display: "grid", gap: 14 }}
         onSubmit={(e) => {
           e.preventDefault();
           save.mutate(
@@ -211,61 +243,65 @@ function ProvisionForm({ onDone }: { onDone: () => void }) {
           );
         }}
       >
-        <Field label="Unit id">
-          <input
-            className="inp"
-            required
-            pattern="SB-[0-9A-F]{6}"
-            placeholder="SB-1A2B3C"
-            value={f.uid}
-            onChange={(e) => setF({ ...f, uid: e.target.value.trim().toUpperCase() })}
-          />
-        </Field>
-        <Field label="Hardware rev">
-          <input
-            className="inp"
-            required
-            pattern="[A-Z0-9]{1,4}"
-            value={f.hw_rev}
-            onChange={(e) => setF({ ...f, hw_rev: e.target.value.trim().toUpperCase() })}
-          />
-        </Field>
-        <Field label="IMEI">
-          <input
-            className="inp"
-            inputMode="numeric"
-            pattern="[0-9]{15}"
-            value={f.imei}
-            onChange={(e) => setF({ ...f, imei: e.target.value.trim() })}
-          />
-        </Field>
-        <Field label="SIM ICCID">
-          <input
-            className="inp"
-            inputMode="numeric"
-            pattern="[0-9]{18,22}"
-            value={f.iccid}
-            onChange={(e) => setF({ ...f, iccid: e.target.value.trim() })}
-          />
-        </Field>
-        <Field label="Secret from the station">
-          <input
-            className="inp"
-            type="password"
-            autoComplete="off"
-            required
-            pattern="[A-Za-z0-9_\-]{32}"
-            value={f.secret}
-            onChange={(e) => setF({ ...f, secret: e.target.value.trim() })}
-          />
-        </Field>
-        <button className="btn btn-primary" type="submit" disabled={save.isPending}>
-          Register
-        </button>
-        <button className="btn btn-outline" type="button" onClick={onDone}>
-          Cancel
-        </button>
-        {save.error && <p role="alert">{save.error.message}</p>}
+        <div className="form-grid">
+          <Field label="Unit id">
+            <input
+              className="inp m5"
+              required
+              pattern="SB-[0-9A-F]{6}"
+              placeholder="SB-1A2B3C"
+              value={f.uid}
+              onChange={(e) => setF({ ...f, uid: e.target.value.trim().toUpperCase() })}
+            />
+          </Field>
+          <Field label="Hardware rev">
+            <input
+              className="inp"
+              required
+              pattern="[A-Z0-9]{1,4}"
+              value={f.hw_rev}
+              onChange={(e) => setF({ ...f, hw_rev: e.target.value.trim().toUpperCase() })}
+            />
+          </Field>
+          <Field label="IMEI">
+            <input
+              className="inp num"
+              inputMode="numeric"
+              pattern="[0-9]{15}"
+              value={f.imei}
+              onChange={(e) => setF({ ...f, imei: e.target.value.trim() })}
+            />
+          </Field>
+          <Field label="SIM ICCID">
+            <input
+              className="inp num"
+              inputMode="numeric"
+              pattern="[0-9]{18,22}"
+              value={f.iccid}
+              onChange={(e) => setF({ ...f, iccid: e.target.value.trim() })}
+            />
+          </Field>
+          <Field label="Secret from the station">
+            <input
+              className="inp"
+              type="password"
+              autoComplete="off"
+              required
+              pattern="[A-Za-z0-9_\-]{32}"
+              value={f.secret}
+              onChange={(e) => setF({ ...f, secret: e.target.value.trim() })}
+            />
+          </Field>
+        </div>
+        {save.error && <ErrorBanner message={save.error.message} />}
+        <div className="row" style={{ gap: 8 }}>
+          <button className="btn btn-primary" type="submit" disabled={save.isPending}>
+            Register
+          </button>
+          <button className="btn btn-outline" type="button" onClick={onDone}>
+            Cancel
+          </button>
+        </div>
       </form>
     </section>
   );
@@ -278,66 +314,78 @@ export function UnitPage() {
   const u = unit.data;
   return (
     <>
-      <p className="mb12">
-        <Link to="/admin/units">← Units</Link>
-      </p>
-      {unit.error && <p role="alert">{unit.error.message}</p>}
+      <PageHeader
+        title={u ? <span className="m5">{u.uid}</span> : "Unit"}
+        subtitle={
+          u && (
+            <span className="row" style={{ gap: 8, flexWrap: "wrap", marginTop: 4 }}>
+              <span className={STATUS[u.status][1]}>{STATUS[u.status][0]}</span>
+              <Online unit={u} />
+            </span>
+          )
+        }
+        back={
+          <Link className="page-back" to="/admin/units">
+            <ArrowLeft size={14} aria-hidden="true" />
+            Units
+          </Link>
+        }
+      />
+      {unit.error && <ErrorBanner message={unit.error.message} />}
+      {unit.isPending && !u && (
+        <section className="card">
+          <LoadingTable rows={4} cols={4} />
+        </section>
+      )}
       {u && (
         <>
-          <div className="row mb12" style={{ gap: 12, alignItems: "center", flexWrap: "wrap" }}>
-            <h1 className="fs20 b">{u.uid}</h1>
-            <span className={STATUS[u.status][1]}>{STATUS[u.status][0]}</span>
-            <Online unit={u} />
-          </div>
           <section className="card mb12">
-            <div
-              className="card-b"
-              style={{
-                display: "grid",
-                gridTemplateColumns: "repeat(auto-fill, minmax(200px, 1fr))",
-                gap: 12,
-              }}
-            >
+            <div className="card-b info-grid">
               <Info label="School">{u.school?.label ?? "—"}</Info>
               <Info label="Bus">{u.bus?.label ?? "—"}</Info>
               <Info label="Hardware">{u.hw_rev}</Info>
               <Info label="Firmware">
                 {u.fw_version ?? "—"} ({u.fw_channel})
               </Info>
-              <Info label="IMEI">{u.imei ?? "—"}</Info>
-              <Info label="SIM ICCID">{u.iccid ?? "—"}</Info>
-              <Info label="Last seen">{when(u.last_seen_at)}</Info>
-              <Info label="Installed">{when(u.installed_at)}</Info>
+              <Info label="IMEI">
+                <span className="m5">{u.imei ?? "—"}</span>
+              </Info>
+              <Info label="SIM ICCID">
+                <span className="m5">{u.iccid ?? "—"}</span>
+              </Info>
+              <Info label="Last seen">
+                <span className="num">{when(u.last_seen_at)}</span>
+              </Info>
+              <Info label="Installed">
+                <span className="num">{when(u.installed_at)}</span>
+              </Info>
             </div>
           </section>
           <section className="card mb12">
             <div className="card-h">
               <span className="card-t">Health as of the last status</span>
-              <span className="mut fs12">
+              <span className="mut fs12 num">
                 kept while offline · last seen {when(u.last_seen_at)}
               </span>
             </div>
-            <div
-              className="card-b"
-              style={{
-                display: "grid",
-                gridTemplateColumns: "repeat(auto-fill, minmax(200px, 1fr))",
-                gap: 12,
-              }}
-            >
+            <div className="card-b info-grid">
               <Info label="Problems">
                 <Problems unit={u} />
               </Info>
               <Info label="Reader">{okText(u.health.reader_ok)}</Info>
-              <Info label="Antennas">{antennas(u.health.antennas)}</Info>
+              <Info label="Antennas">
+                <Antennas ant={u.health.antennas} />
+              </Info>
               <Info label="4G modem">
                 {okText(u.health.modem_ok)}
                 {u.health.modem_resets !== null && (
-                  <span className="mut fs12"> · {u.health.modem_resets} resets since boot</span>
+                  <span className="mut fs12 num"> · {u.health.modem_resets} resets since boot</span>
                 )}
               </Info>
               <Info label="Signal">
-                {u.health.csq === null ? "—" : `CSQ ${u.health.csq}`} {u.health.rat ?? ""}
+                <span className="num">
+                  {u.health.csq === null ? "—" : `CSQ ${u.health.csq}`} {u.health.rat ?? ""}
+                </span>
               </Info>
               {u.health.camera_ok !== null && (
                 <Info label="Camera">{okText(u.health.camera_ok)}</Info>
@@ -356,8 +404,8 @@ export function UnitPage() {
 function Info({ label, children }: { label: string; children: ReactNode }) {
   return (
     <div>
-      <div className="fs12 mut">{label}</div>
-      <div>{children}</div>
+      <div className="info-label">{label}</div>
+      <div className="fs13">{children}</div>
     </div>
   );
 }
@@ -378,9 +426,12 @@ function Actions({ unit: u }: { unit: UnitDetail }) {
   if (u.status === "retired") return null;
   return (
     <section className="card mb12">
-      <div className="card-b" style={{ display: "grid", gap: 12 }}>
+      <div className="card-h">
+        <span className="card-t">Lifecycle actions</span>
+      </div>
+      <div className="card-b" style={{ display: "grid", gap: 14 }}>
         {can.install && u.status === "stock" && (
-          <Row
+          <ActionRow
             label="Allocate to school"
             onGo={() => allocate.mutate(pick)}
             busy={allocate.isPending}
@@ -396,10 +447,10 @@ function Actions({ unit: u }: { unit: UnitDetail }) {
                   </option>
                 ))}
             </select>
-          </Row>
+          </ActionRow>
         )}
         {can.install && u.status === "allocated" && (
-          <Row
+          <ActionRow
             label="Install on bus"
             onGo={() => install.mutate(pick)}
             busy={install.isPending}
@@ -414,10 +465,10 @@ function Actions({ unit: u }: { unit: UnitDetail }) {
                 </option>
               ))}
             </select>
-          </Row>
+          </ActionRow>
         )}
         {can.install && u.status === "installed" && (
-          <Row
+          <ActionRow
             label="Replace with spare (this unit goes to repair; a running trip ends)"
             onGo={() => replace.mutate(pick)}
             busy={replace.isPending}
@@ -431,10 +482,10 @@ function Actions({ unit: u }: { unit: UnitDetail }) {
                 </option>
               ))}
             </select>
-          </Row>
+          </ActionRow>
         )}
         {can.install && (u.status === "allocated" || u.status === "repair") && (
-          <Row
+          <ActionRow
             label="Return to stock (re-provisioned)"
             onGo={() => ret.mutate(secret)}
             busy={ret.isPending}
@@ -449,10 +500,10 @@ function Actions({ unit: u }: { unit: UnitDetail }) {
               value={secret}
               onChange={(e) => setSecret(e.target.value.trim())}
             />
-          </Row>
+          </ActionRow>
         )}
         {can.superadmin && (
-          <Row
+          <ActionRow
             label="Retire (final: the unit can't connect again)"
             onGo={() => retire.mutate(reason)}
             busy={retire.isPending || reason.trim() === ""}
@@ -466,15 +517,15 @@ function Actions({ unit: u }: { unit: UnitDetail }) {
               value={reason}
               onChange={(e) => setReason(e.target.value)}
             />
-          </Row>
+          </ActionRow>
         )}
-        {error && <p role="alert">{error.message}</p>}
+        {error && <ErrorBanner message={error.message} />}
       </div>
     </section>
   );
 }
 
-function Row(props: {
+function ActionRow(props: {
   label: string;
   go: string;
   busy: boolean;
@@ -484,16 +535,17 @@ function Row(props: {
 }) {
   return (
     <form
-      className="row"
-      style={{ gap: 12, flexWrap: "wrap", alignItems: "flex-end" }}
+      className="inline-form"
       onSubmit={(e) => {
         e.preventDefault();
         props.onGo();
       }}
     >
-      <Field label={props.label}>{props.children}</Field>
+      <div style={{ flex: "1 1 240px", minWidth: 0 }}>
+        <Field label={props.label}>{props.children}</Field>
+      </div>
       <button
-        className={props.danger ? "btn btn-outline" : "btn btn-primary"}
+        className={props.danger ? "btn btn-danger" : "btn btn-primary"}
         type="submit"
         disabled={props.busy}
       >
@@ -508,12 +560,15 @@ function Commands({ unit: u }: { unit: UnitDetail }) {
   const send = useSendCommand(u.id);
   const [armed, setArmed] = useState(false);
   return (
-    <section className="card mb12" style={{ overflowX: "auto" }}>
+    <section className="card mb12">
       <div className="card-h">
         <span className="card-t">Commands</span>
       </div>
       {can.command && u.status !== "retired" && (
-        <div className="card-b row" style={{ gap: 8, flexWrap: "wrap" }}>
+        <div
+          className="card-b row"
+          style={{ gap: 8, flexWrap: "wrap", borderBottom: "1px solid var(--line)" }}
+        >
           {COMMANDS.map(([type, label]) => (
             <button
               key={type}
@@ -527,7 +582,7 @@ function Commands({ unit: u }: { unit: UnitDetail }) {
           ))}
           {can.superadmin && (
             <button
-              className="btn btn-sm btn-outline"
+              className={armed ? "btn btn-sm btn-danger" : "btn btn-sm btn-outline"}
               type="button"
               disabled={send.isPending}
               onClick={() => {
@@ -543,64 +598,72 @@ function Commands({ unit: u }: { unit: UnitDetail }) {
             </button>
           )}
           <span className="fs12 mut">Sent while the unit is online; dropped after 24 h.</span>
-          {send.error && <p role="alert">{send.error.message}</p>}
+          {send.error && (
+            <div style={{ flexBasis: "100%" }}>
+              <ErrorBanner message={send.error.message} />
+            </div>
+          )}
         </div>
       )}
-      <table className="tbl">
-        <thead>
-          <tr>
-            <th>Queued</th>
-            <th>Command</th>
-            <th>Status</th>
-            <th>Acked</th>
-          </tr>
-        </thead>
-        <tbody>
-          {(u.commands ?? []).length === 0 && (
+      <TableWrap>
+        <table className="tbl">
+          <thead>
             <tr>
-              <td colSpan={4} className="mut">
-                No commands yet.
-              </td>
+              <th>Queued</th>
+              <th>Command</th>
+              <th>Status</th>
+              <th>Acked</th>
             </tr>
-          )}
-          {(u.commands ?? []).map((c) => (
-            <tr key={c.id}>
-              <td className="nowrap">{when(c.created_at)}</td>
-              <td>{c.type}</td>
-              <td>{c.status}</td>
-              <td className="nowrap">{when(c.acked_at)}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
+          </thead>
+          <tbody>
+            {(u.commands ?? []).length === 0 && (
+              <tr>
+                <td colSpan={4} className="mut">
+                  No commands yet.
+                </td>
+              </tr>
+            )}
+            {(u.commands ?? []).map((c) => (
+              <tr key={c.id}>
+                <td className="nowrap num">{when(c.created_at)}</td>
+                <td className="m5">{c.type}</td>
+                <td>{c.status}</td>
+                <td className="nowrap num">{when(c.acked_at)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </TableWrap>
     </section>
   );
 }
 
 function History({ unit: u }: { unit: UnitDetail }) {
   return (
-    <section className="card" style={{ overflowX: "auto" }}>
+    <section className="card">
       <div className="card-h">
         <span className="card-t">History</span>
       </div>
-      <table className="tbl">
-        <thead>
-          <tr>
-            <th>When</th>
-            <th>By</th>
-            <th>What</th>
-          </tr>
-        </thead>
-        <tbody>
-          {(u.history ?? []).map((h) => (
-            <tr key={`${h.at}${h.action}`}>
-              <td className="nowrap">{when(h.at)}</td>
-              <td>{h.actor}</td>
-              <td>{h.summary}</td>
+      <TableWrap>
+        <table className="tbl">
+          <thead>
+            <tr>
+              <th>When</th>
+              <th>By</th>
+              <th>What</th>
             </tr>
-          ))}
-        </tbody>
-      </table>
+          </thead>
+          <tbody>
+            {(u.history ?? []).map((h) => (
+              <tr key={`${h.at}${h.action}`}>
+                <td className="nowrap num">{when(h.at)}</td>
+                <td>{h.actor}</td>
+                <td>{h.summary}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </TableWrap>
     </section>
   );
 }

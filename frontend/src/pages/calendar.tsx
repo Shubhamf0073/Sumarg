@@ -1,8 +1,10 @@
+import { CalendarDays } from "lucide-react";
 import { useState } from "react";
 import { useMe } from "../api/auth";
 import { useAddHoliday, useCalendar, useRemoveHoliday, useSetSchoolDays } from "../api/calendar";
 import { can } from "../lib/perms";
 import { Field } from "../shell/field";
+import { EmptyState, ErrorBanner, LoadingTable, PageHeader, TableWrap } from "../shell/ui";
 
 const DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 
@@ -34,8 +36,16 @@ export function CalendarPage() {
 
   return (
     <>
-      <h1 className="fs20 b mb12">School calendar</h1>
-      {cal.error && <p role="alert">{cal.error.message}</p>}
+      <PageHeader
+        title="School calendar"
+        subtitle="Configure active school days and upcoming holidays for automatic trip scheduling."
+      />
+      {cal.error && <ErrorBanner message={cal.error.message} />}
+      {cal.isPending && !cal.data && (
+        <section className="card">
+          <LoadingTable rows={4} cols={3} />
+        </section>
+      )}
       {cal.data && (
         <>
           <SchoolDays days={cal.data.school_days ?? []} canEdit={canEdit} />
@@ -54,14 +64,14 @@ function SchoolDays({ days, canEdit }: { days: number[]; canEdit: boolean }) {
     setSel((s) => (s.includes(d) ? s.filter((x) => x !== d) : [...s, d].sort((a, b) => a - b)));
 
   return (
-    <section className="card mb12">
+    <section className="card mb16">
       <div className="card-h">
         <span className="card-t">Days the buses run</span>
       </div>
-      <div className="card-b">
-        <div className="row" style={{ gap: 12, flexWrap: "wrap" }}>
+      <div className="card-b" style={{ display: "grid", gap: 10 }}>
+        <div className="row" style={{ gap: 14, flexWrap: "wrap" }}>
           {DAYS.map((name, i) => (
-            <label key={name} className="row" style={{ gap: 6, alignItems: "center" }}>
+            <label key={name} className="chkrow">
               <input
                 type="checkbox"
                 disabled={!canEdit}
@@ -72,21 +82,19 @@ function SchoolDays({ days, canEdit }: { days: number[]; canEdit: boolean }) {
             </label>
           ))}
         </div>
-        <p className="mut fs12 mt8">A change applies from tomorrow's trips.</p>
-        {save.error && (
-          <p role="alert" className="mt8">
-            {save.error.message}
-          </p>
-        )}
+        <p className="mut fs12">A change applies from tomorrow's trips.</p>
+        {save.error && <ErrorBanner message={save.error.message} />}
         {canEdit && (
-          <button
-            className="btn btn-primary mt12"
-            type="button"
-            disabled={!changed || sel.length === 0 || save.isPending}
-            onClick={() => save.mutate(sel)}
-          >
-            Save days
-          </button>
+          <div>
+            <button
+              className="btn btn-primary"
+              type="button"
+              disabled={!changed || sel.length === 0 || save.isPending}
+              onClick={() => save.mutate(sel)}
+            >
+              Save days
+            </button>
+          </div>
         )}
       </div>
     </section>
@@ -113,11 +121,10 @@ function Holidays({
       <div className="card-h">
         <span className="card-t">Holidays</span>
       </div>
-      <div className="card-b">
+      <div className="card-b" style={{ display: "grid", gap: 12 }}>
         {canEdit && (
           <form
-            className="row mb12"
-            style={{ gap: 12, flexWrap: "wrap", alignItems: "flex-end" }}
+            className="inline-form"
             onSubmit={(e) => {
               e.preventDefault();
               if (date === today && !confirmToday) {
@@ -152,63 +159,76 @@ function Holidays({
                 }}
               />
             </Field>
-            <Field label="Name">
-              <input
-                className="inp"
-                required
-                maxLength={80}
-                placeholder="Diwali"
-                value={name}
-                onChange={(e) => setName(e.target.value)}
-              />
-            </Field>
-            <button className="btn btn-primary" type="submit" disabled={add.isPending}>
+            <div style={{ flex: "1 1 200px", minWidth: 0 }}>
+              <Field label="Name">
+                <input
+                  className="inp"
+                  required
+                  maxLength={80}
+                  placeholder="Diwali"
+                  value={name}
+                  onChange={(e) => setName(e.target.value)}
+                />
+              </Field>
+            </div>
+            <button
+              className={confirmToday ? "btn btn-danger" : "btn btn-primary"}
+              type="submit"
+              disabled={add.isPending}
+            >
               {confirmToday ? "Cancel today's trips and add" : "Add holiday"}
             </button>
           </form>
         )}
         {confirmToday && (
-          <p role="alert" className="mb12">
-            A holiday today cancels today's trips that haven't started (started ones run on).
-          </p>
+          <ErrorBanner
+            tone="warn"
+            message="A holiday today cancels today's trips that haven't started (started ones run on)."
+          />
         )}
-        {add.error && <p role="alert">{add.error.message}</p>}
-        {remove.error && <p role="alert">{remove.error.message}</p>}
-        {note && <p className="mut">{note}</p>}
+        {add.error && <ErrorBanner message={add.error.message} />}
+        {remove.error && <ErrorBanner message={remove.error.message} />}
+        {note && <ErrorBanner tone="ok" message={note} />}
         {holidays.length === 0 ? (
-          <p className="mut">No holidays ahead.</p>
+          <EmptyState
+            icon={<CalendarDays size={22} />}
+            title="No holidays ahead"
+            description="Add a holiday date to skip automatic trip scheduling for that day."
+          />
         ) : (
-          <table className="tbl">
-            <thead>
-              <tr>
-                <th>Date</th>
-                <th>Name</th>
-                {canEdit && <th />}
-              </tr>
-            </thead>
-            <tbody>
-              {holidays.map((h) => (
-                <tr key={h.id}>
-                  <td className="b">{showDate(h.on_date)}</td>
-                  <td>{h.name}</td>
-                  {canEdit && (
-                    <td>
-                      <button
-                        className="btn btn-sm btn-outline"
-                        type="button"
-                        disabled={remove.isPending}
-                        onClick={() => remove.mutate(h.id)}
-                      >
-                        Remove
-                      </button>
-                    </td>
-                  )}
+          <TableWrap>
+            <table className="tbl">
+              <thead>
+                <tr>
+                  <th>Date</th>
+                  <th>Name</th>
+                  {canEdit && <th />}
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody>
+                {holidays.map((h) => (
+                  <tr key={h.id}>
+                    <td className="b nowrap num">{showDate(h.on_date)}</td>
+                    <td>{h.name}</td>
+                    {canEdit && (
+                      <td style={{ textAlign: "right" }}>
+                        <button
+                          className="btn btn-sm btn-outline"
+                          type="button"
+                          disabled={remove.isPending}
+                          onClick={() => remove.mutate(h.id)}
+                        >
+                          Remove
+                        </button>
+                      </td>
+                    )}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </TableWrap>
         )}
-        <p className="mut fs12 mt8">
+        <p className="mut fs12">
           Removing a holiday doesn't bring back trips it cancelled. Half-day and activity routes get
           no automatic trips.
         </p>
