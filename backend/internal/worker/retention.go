@@ -85,7 +85,7 @@ func (w Retention) Run(ctx context.Context) error {
 
 // retentionCounts is what one round removed (logged once).
 type retentionCounts struct {
-	partitions, positions, events, files, rejects int64
+	partitions, positions, events, crewPositions, files, rejects int64
 }
 
 // Round is one retention pass: one statement per table for every school (each with its own cutoff), so the cost
@@ -141,7 +141,8 @@ func (w Retention) Round(ctx context.Context) error {
 	}))
 	if c != (retentionCounts{}) {
 		w.Log.InfoContext(ctx, "retention", slog.Int64("partitions_dropped", c.partitions),
-			slog.Int64("positions", c.positions), slog.Int64("unit_events", c.events), slog.Int64("files", c.files),
+			slog.Int64("positions", c.positions), slog.Int64("unit_events", c.events),
+			slog.Int64("trip_crew_positions", c.crewPositions), slog.Int64("files", c.files),
 			slog.Int64("unit_rejects", c.rejects))
 	}
 	return first
@@ -185,7 +186,11 @@ func (w Retention) purgeRows(ctx context.Context, schools []RetentionSchool, now
 		if err != nil {
 			return fmt.Errorf("unit events: %w", err)
 		}
-		c.positions, c.events = n, e
+		cp, err := q.PurgeTripCrewPositions(ctx, b, latest)
+		if err != nil {
+			return fmt.Errorf("trip crew positions: %w", err)
+		}
+		c.positions, c.events, c.crewPositions = n, e, cp
 		return nil
 	})
 	if err != nil {

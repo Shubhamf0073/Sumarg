@@ -45,6 +45,7 @@ npm @vitejs/plugin-react
 npm @biomejs/biome
 npm @playwright/test
 npm qrcode-generator                         # school QR for /i/<code> in the portal (M2.3c), verified by Shubham, 2026-11-28
+npm expo-task-manager                        # crew background GPS during a running trip (M8R.30, V39), verified by Shubham, 2026-12-26
 
 # ---------- npm (app: mobile/) — versions via `npx expo install` ----------
 npm expo

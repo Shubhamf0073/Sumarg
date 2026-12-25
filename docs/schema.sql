@@ -891,6 +891,26 @@ CREATE TABLE vehicle_live (                        -- latest state per bus (writ
     FOREIGN KEY (tenant_id, vehicle_id) REFERENCES vehicles (tenant_id, id)
 );
 
+CREATE TABLE trip_crew_positions (                 -- driver/attendant phone GPS during a running trip (docs/02 A38,
+                                                   -- M8R.30): used only for the M8R.29 campus-return trip-end check,
+                                                   -- never for live maps; expires with positions (docs/05 §9)
+    id           bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    tenant_id    bigint  NOT NULL REFERENCES tenants(id),
+    trip_id      bigint  NOT NULL,
+    crew_id      bigint  NOT NULL,
+    at           timestamptz NOT NULL,
+    received_at  timestamptz NOT NULL DEFAULT now(),
+    lat          double precision NOT NULL CHECK (lat BETWEEN -90 AND 90),
+    lon          double precision NOT NULL CHECK (lon BETWEEN -180 AND 180),
+    accuracy_m   real CHECK (accuracy_m IS NULL OR accuracy_m >= 0),
+    UNIQUE (tenant_id, id),
+    UNIQUE (tenant_id, trip_id, crew_id, at),
+    FOREIGN KEY (tenant_id, trip_id) REFERENCES trips (tenant_id, id),
+    FOREIGN KEY (tenant_id, crew_id) REFERENCES crew (tenant_id, id)
+);
+CREATE INDEX trip_crew_positions_trip_at ON trip_crew_positions (tenant_id, trip_id, at DESC);
+CREATE INDEX trip_crew_positions_at ON trip_crew_positions (at); -- retention purge (M8R.30)
+
 -- ═══════════════════════════════ Safety, notifications, requests ═══════════════════════════════
 
 CREATE TABLE alerts (
@@ -1129,7 +1149,7 @@ GRANT SELECT, UPDATE (cleared_at, cleared_vehicle_id, cleared_trip_id) ON trip_n
 -- bus_units: column grant, never secret_hash (the MQTT secret's argon2id hash is read by ingest only).
 GRANT SELECT (id, uid, hw_rev, imei, iccid, fw_version, fw_channel, tenant_id, vehicle_id, status,
               installed_at, last_seen_at, last_status, created_at) ON bus_units TO sf_app;
-GRANT SELECT, INSERT ON audit_log, announcement_reads TO sf_app;   -- append-only
+GRANT SELECT, INSERT ON audit_log, announcement_reads, trip_crew_positions TO sf_app;   -- append-only
 GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO sf_app;
 -- Deliberately NOT granted to sf_app: platform_*, agents, agent_commissions, firmware_releases, unit_commands, unit_rejects,
 -- system_state.

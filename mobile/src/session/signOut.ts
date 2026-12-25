@@ -1,6 +1,7 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { api } from "../api/client";
+import { stopCrewTripLocation } from "../driver/tripLocation";
 import { resetFeatures } from "../features";
 import { clearSession } from "./store";
 
@@ -11,6 +12,7 @@ type Deps = {
   logout: () => Promise<unknown>;
   clearCache: () => void;
   clearSession: () => Promise<void>;
+  stopLocation?: () => Promise<void>;
   waitMs?: number;
 };
 
@@ -23,6 +25,7 @@ export async function signOut({
   logout,
   clearCache,
   clearSession,
+  stopLocation = stopCrewTripLocation,
   waitMs = SIGN_OUT_WAIT_MS,
 }: Deps) {
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -34,6 +37,7 @@ export async function signOut({
   } finally {
     clearTimeout(timer);
   }
+  await stopLocation().catch(() => undefined);
   clearCache();
   await clearSession();
 }

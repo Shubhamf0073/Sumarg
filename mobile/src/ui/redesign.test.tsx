@@ -51,6 +51,7 @@ jest.mock("expo-camera", () => ({
   useCameraPermissions: () => [null, jest.fn()],
 }));
 jest.mock("expo-location", () => ({}));
+jest.mock("expo-task-manager", () => ({ defineTask: jest.fn() }));
 jest.mock("../parent/useScreenActive", () => ({ useScreenActive: () => true }));
 jest.mock("../api/client", () => ({
   api: { GET: jest.fn(), POST: jest.fn() },

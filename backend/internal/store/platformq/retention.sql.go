@@ -101,6 +101,21 @@ func (q *Queries) PurgePositions(ctx context.Context, schools []byte, latestCuto
 	return result.RowsAffected(), nil
 }
 
+const purgeTripCrewPositions = `-- name: PurgeTripCrewPositions :execrows
+DELETE FROM trip_crew_positions p
+USING jsonb_to_recordset($1::jsonb) AS r(tenant_id bigint, cutoff timestamptz)
+WHERE p.tenant_id = r.tenant_id AND p.at < r.cutoff AND p.at < $2::timestamptz
+`
+
+// Worker → retention round (M8R.30, docs/07 §3): crew phone fixes expire with their school's raw positions.
+func (q *Queries) PurgeTripCrewPositions(ctx context.Context, schools []byte, latestCutoff time.Time) (int64, error) {
+	result, err := q.db.Exec(ctx, purgeTripCrewPositions, schools, latestCutoff)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const purgeUnitEvents = `-- name: PurgeUnitEvents :execrows
 DELETE FROM unit_events e
 USING jsonb_to_recordset($1::jsonb) AS r(tenant_id bigint, cutoff timestamptz)

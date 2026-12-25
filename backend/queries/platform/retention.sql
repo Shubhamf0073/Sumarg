@@ -31,6 +31,12 @@ DELETE FROM unit_events e
 USING jsonb_to_recordset(@schools::jsonb) AS r(tenant_id bigint, cutoff timestamptz)
 WHERE e.tenant_id = r.tenant_id AND e.at < r.cutoff AND e.at < @latest_cutoff::timestamptz;
 
+-- name: PurgeTripCrewPositions :execrows
+-- Worker → retention round (M8R.30, docs/07 §3): crew phone fixes expire with their school's raw positions.
+DELETE FROM trip_crew_positions p
+USING jsonb_to_recordset(@schools::jsonb) AS r(tenant_id bigint, cutoff timestamptz)
+WHERE p.tenant_id = r.tenant_id AND p.at < r.cutoff AND p.at < @latest_cutoff::timestamptz;
+
 -- name: ExpiredFiles :many
 -- Worker → retention round: files past their expiry, and boarding and incident photos (M5.2) older than their
 -- school's current photo_retention_days (a school that shortens it gets the shorter one for the photos it already has); a page

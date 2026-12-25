@@ -1,4 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { stopCrewTripLocation } from "../driver/tripLocation";
 import { installId } from "../session/install";
 import { currentToken } from "../session/store";
 import { api, BASE_URL } from "./client";
@@ -95,7 +96,10 @@ export function useEndTrip(tripId: number) {
   return useMutation({
     mutationFn: () =>
       call(api.POST("/api/crew/trips/{id}/end", { params: { path: { id: tripId } } })),
-    onSuccess: (s) => patchTrip(qc, tripId, (t) => applyState(t, s)),
+    onSuccess: (s) => {
+      patchTrip(qc, tripId, (t) => applyState(t, s));
+      void stopCrewTripLocation();
+    },
   });
 }
 

@@ -46,9 +46,11 @@ Every account below checks the **legal name exactly as on the PAN/GST/incorporat
 - **Google Play Console, organization:** US$25 once; organization accounts need the D-U-N-S number and identity
   verification. Choose **organization**, not personal: the "12 testers for 14 days" closed-testing rule applies to
   personal accounts created after 13 Nov 2023, and organization accounts are exempt. Then: app with package
-  `com.previasoftwares.sumarg`, Play App Signing, Data safety form (location while a child's trip runs,
-  phone number, boarding photos viewed by the school — docs/07 §3), target audience **adults** (parents and school
-  staff; the app is not directed at children), a service-account key for EAS Submit (secret → EAS).
+  `com.previasoftwares.sumarg`, Play App Signing, Data safety form (crew-only precise location while a trip runs —
+  including background `ACCESS_BACKGROUND_LOCATION` with in-app prominent disclosure solely to detect campus return
+  for automatic trip end, never for parents or live maps — phone number, and incident photos; docs/07 §3), target
+  audience **adults** (parents and school staff; the app is not directed at children), a service-account key for EAS
+  Submit (secret → EAS).
 
 ## 3. Expo / EAS (R4)
 Organization `previasoftwares-in` on expo.dev (`previasoftwares` was taken); project linked to `mobile/app.json`. Build credentials are managed by

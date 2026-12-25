@@ -2,7 +2,7 @@
   "schema_version": 1,
   "project": "Sumarg",
   "milestone": "M8R",
-  "active_task": "M8R.30",
+  "active_task": "M8R.29",
   "active_task_tags": [
     "opus",
     "review"
@@ -14,8 +14,8 @@
   "last_surface": "cli",
   "last_agent": "mgr-eng-lead",
   "last_model": "gemini-4-neon",
-  "last_updated_utc": "2026-12-26T02:55:00Z",
-  "base_commit": "4540d5b",
+  "last_updated_utc": "2026-12-26T04:10:30Z",
+  "base_commit": "ff12967",
   "step_limits": {
     "jr-repo-scout": 10,
     "exec-cto": 15,
@@ -48,7 +48,7 @@
     "agent": "exec-cpo",
     "model": "gemini-4-carbon",
     "effort": "high",
-    "prompt": "/decide Resolve M8R.30 open architecture & dependency decisions (driver phone GPS storage/retention schema, crew endpoint contract & rate limits, and expo-task-manager /add-dependency + store background-location declarations)."
+    "prompt": "/decide Resolve M8R.29 open edge cases (V37 automatic trip end: qualifying 0-card known cabin scans vs from_school departure guard, scan-to-phone-GPS time/geofence pairing window, and evaluation in both ingest and crew positions)."
   },
   "last_stop_verification": "CLEAN"
 }

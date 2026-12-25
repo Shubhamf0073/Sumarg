@@ -293,5 +293,13 @@
   "auth.role.parent": "Parent",
   "auth.role.crew": "Driver & Attendant",
   "auth.role.office": "School Office",
-  "auth.role.pin": "Security Setup"
+  "auth.role.pin": "Security Setup",
+  "crew.loc.notifTitle": "Sumarg trip active",
+  "crew.loc.notifBody": "Detecting return to school campus to end the trip automatically.",
+  "crew.loc.title": "Allow location to auto-end trips",
+  "crew.loc.body": "Sumarg collects your phone's precise location only while your bus trip is running — including in the background when the screen is locked — strictly to detect when the bus returns to the school campus and end the trip automatically.",
+  "crew.loc.bulletActive": "Stops automatically as soon as the trip ends or you sign out.",
+  "crew.loc.bulletPrivate": "Never shown on a live map and never used outside your trip.",
+  "crew.loc.allow": "Continue",
+  "crew.loc.notNow": "Not now"
 }

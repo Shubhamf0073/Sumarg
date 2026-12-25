@@ -78,18 +78,25 @@ has a field for that split, so the answers describe the app's behaviour.
 
 | Data type | Collected | Purpose | Optional | Notes |
 |---|---|---|---|---|
-| Location — precise | yes | App functionality | yes | Crew only, only while a trip is running (`expo-location`, when in use) |
-| Personal info — name | yes | App functionality, account management | no | parent, crew |
+| Location — precise | yes | App functionality | yes | Crew only, only while a trip is running — including background when screen is locked (`ACCESS_BACKGROUND_LOCATION` + in-app prominent disclosure) solely to detect return to the school campus to end the trip automatically; never shown on a live map, never collected for parents or school staff |
+| Personal info — name | yes | App functionality, account management | no | parent, crew, staff |
 | Personal info — phone number | yes | Account management (OTP sign-in) | no | |
-| Photos | yes | App functionality | yes | crew incident photos; boarding photos come from the bus unit, not the app |
+| Photos | yes | App functionality | yes | crew incident photos (Rev R takes no child boarding photos) |
 | App activity — other user-generated content | yes | App functionality | yes | absences, requests, incidents |
-| Device or other IDs | yes | App functionality (push) | no | FCM token; crew phone binding |
+| Device or other IDs | yes | App functionality (push) | no | FCM token; crew/staff phone binding |
 | Analytics, crash logs, advertising ID | **no** | — | — | no SDKs (docs/02 A30) |
+
+### Google Play — Background Location Declaration (`ACCESS_BACKGROUND_LOCATION`, M8R.30)
+- **Feature**: Automatic school-bus trip completion when the bus returns to the school campus while the driver's phone is locked in their pocket.
+- **Who**: Authenticated bus crew (driver / attendant) only — parents and school desk staff are never prompted and never run background location.
+- **Prominent Disclosure**: Shown in-app in `en`/`gu`/`hi` before requesting location permission, explaining background collection during a running trip only; declining `"Allow all the time"` never blocks starting a trip or taking attendance.
+- **Stop Guarantee**: Foreground service and background location updates stop automatically as soon as the trip ends, the server answers `409 trip_not_started`, or the user signs out.
 
 ### Apple — App privacy ("nutrition" labels)
 - Tracking: **no** (no data is linked to third-party data for ads, and no data broker sharing). No ATT prompt.
 - Data linked to the user, used for **App Functionality** only: Contact Info (name, phone number), Location (precise,
-  crew during a trip), User Content (photos, other user content), Identifiers (device ID: push token).
+  crew only while a trip is running, with `Always` background support for locked-screen campus-return trip end;
+  `UIBackgroundModes: ["location"]`), User Content (photos, other user content), Identifiers (device ID: push token).
 - Not collected: Health, Financial, Browsing/Search History, Purchases, Diagnostics, Usage Data.
 
 ## 3. Release runbook

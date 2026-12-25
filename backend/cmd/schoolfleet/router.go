@@ -12,6 +12,7 @@ import (
 	"github.com/Shubhamf0073/previa-school-fleet/backend/internal/admin/units"
 	crewincidents "github.com/Shubhamf0073/previa-school-fleet/backend/internal/driver/incidents"
 	crewmarks "github.com/Shubhamf0073/previa-school-fleet/backend/internal/driver/marks"
+	crewpositions "github.com/Shubhamf0073/previa-school-fleet/backend/internal/driver/positions"
 	crewsos "github.com/Shubhamf0073/previa-school-fleet/backend/internal/driver/sos"
 	crewtoday "github.com/Shubhamf0073/previa-school-fleet/backend/internal/driver/today"
 	crewtrips "github.com/Shubhamf0073/previa-school-fleet/backend/internal/driver/trips"
@@ -61,6 +62,7 @@ func registerAPI(api huma.API) {
 	crewsos.Register(api)
 	crewtoday.Register(api)
 	crewmarks.Register(api)
+	crewpositions.Register(api)
 	crewincidents.Register(api)
 	alerts.Register(api)
 	dashboard.Register(api)
@@ -85,7 +87,7 @@ func registerAPI(api huma.API) {
 // /api/admin/me report them, and POST /api/crew/sos refuses while SOS is off.
 func mountAPI(r chi.Router, d auth.Deps, a adminauth.Deps, rt routes.Deps, lm *live.Map, files string, sw features.Switches) {
 	r.Group(func(r chi.Router) {
-		r.Use(auth.Provide(d), routes.Provide(rt), livesvc.Provide(lm), crewincidents.Provide(files), crewsos.Provide(sw.SOS), features.Provide(sw), gate(d, d.DB.RequestTx(d.Resolve), adminauth.Middleware(a)))
+		r.Use(auth.Provide(d), routes.Provide(rt), livesvc.Provide(lm), crewincidents.Provide(files), crewpositions.Provide(nil), crewsos.Provide(sw.SOS), features.Provide(sw), gate(d, d.DB.RequestTx(d.Resolve), adminauth.Middleware(a)))
 		registerAPI(httpx.NewAPI(r, apiTitle, apiVersion))
 	})
 }

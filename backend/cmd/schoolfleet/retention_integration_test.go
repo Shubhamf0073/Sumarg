@@ -44,13 +44,25 @@ func TestRetentionTwoSchools(t *testing.T) {
 	stock := unit(nil, nil, "stock", "0 seconds")
 
 	for _, s := range []struct {
-		tenant, unit, bus int64
-	}{{a.id, unitA, busA}, {b.id, unitB, busB}} {
+		tenant, unit, bus, driverUser int64
+	}{{a.id, unitA, busA, a.driverID}, {b.id, unitB, busB, b.driverID}} {
 		e.exec(t, `INSERT INTO positions (tenant_id, unit_id, vehicle_id, seq, at, lat, lon)
 			VALUES ($1, $2, $3, 1, now() - interval '20 hours', 23.0, 72.5)`, s.tenant, s.unit, s.bus)
 		e.exec(t, `INSERT INTO unit_events (tenant_id, unit_id, vehicle_id, seq, kind, at, d, source_key, received_at)
 			VALUES ($1, $2::bigint, $3, 2, 'TAP', now() - interval '20 hours', '{"uid":"04A1B2C3"}', $2::bigint || ':2', now())`,
 			s.tenant, s.unit, s.bus)
+		var crewID, routeID, tripID, campusID int64
+		e.q(t, `SELECT id FROM campuses WHERE tenant_id = $1 LIMIT 1`, &campusID, s.tenant)
+		e.q(t, `INSERT INTO crew (tenant_id, user_id, kind, licence_no, licence_expiry)
+			VALUES ($1, $2, 'driver', 'GJ01RT9999', current_date + 365) RETURNING id`, &crewID, s.tenant, s.driverUser)
+		e.q(t, `INSERT INTO routes (tenant_id, campus_id, code, name, direction, vehicle_id, driver_crew_id, planned_start)
+			VALUES ($1, $2, 'RT-01', 'RT-01', 'to_school', $3, $4, '07:00') RETURNING id`,
+			&routeID, s.tenant, campusID, s.bus, crewID)
+		e.q(t, `INSERT INTO trips (tenant_id, route_id, service_date, vehicle_id, driver_crew_id, status, started_at, started_by)
+			VALUES ($1, $2, current_date, $3, $4, 'started', now() - interval '21 hours', 'auto') RETURNING id`,
+			&tripID, s.tenant, routeID, s.bus, crewID)
+		e.exec(t, `INSERT INTO trip_crew_positions (tenant_id, trip_id, crew_id, at, received_at, lat, lon, accuracy_m)
+			VALUES ($1, $2, $3, now() - interval '20 hours', now(), 23.0, 72.5, 12)`, s.tenant, tripID, crewID)
 	}
 
 	// Files: A's photo (5 days old, made when its retention was 30), B's photo (new), B's document expiring
@@ -116,6 +128,8 @@ func TestRetentionTwoSchools(t *testing.T) {
 			{"B positions", `SELECT count(*) FROM positions WHERE tenant_id = $1 AND at > now() - interval '2 days'`, b.id, 1},
 			{"A unit events", `SELECT count(*) FROM unit_events WHERE tenant_id = $1`, a.id, 0},
 			{"B unit events", `SELECT count(*) FROM unit_events WHERE tenant_id = $1`, b.id, 1},
+			{"A crew positions", `SELECT count(*) FROM trip_crew_positions WHERE tenant_id = $1`, a.id, 0},
+			{"B crew positions", `SELECT count(*) FROM trip_crew_positions WHERE tenant_id = $1`, b.id, 1},
 			{"A photo deleted", `SELECT count(*) FROM files WHERE id = $1 AND deleted_at IS NOT NULL`, photoA, 1},
 			{"A gone file deleted", `SELECT count(*) FROM files WHERE id = $1 AND deleted_at IS NOT NULL`, goneA, 1},
 			{"B photo kept", `SELECT count(*) FROM files WHERE id = $1 AND deleted_at IS NULL`, photoB, 1},

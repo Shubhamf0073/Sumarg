@@ -604,6 +604,18 @@ type Trip struct {
 	NotOnBusJudgedAt         *time.Time
 }
 
+type TripCrewPosition struct {
+	ID         int64
+	TenantID   int64
+	TripID     int64
+	CrewID     int64
+	At         time.Time
+	ReceivedAt time.Time
+	Lat        float64
+	Lon        float64
+	AccuracyM  *float32
+}
+
 type TripNotBoarded struct {
 	ID               int64
 	TenantID         int64
