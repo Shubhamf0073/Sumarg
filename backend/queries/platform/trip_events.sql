@@ -36,6 +36,132 @@ UPDATE trips SET status = 'started', started_at = @at::timestamptz, started_by =
 WHERE tenant_id = @tenant_id::bigint AND id = @id::bigint AND status = 'scheduled'
 RETURNING id;
 
+-- name: ExistingUnitEventSourceKeys :many
+-- M8R.26 pre-insert guard: source_keys already stored in unit_events for this tenant, so prepareAutoStartsForBatch
+-- skips resent/duplicate events identically to InsertUnitEvent (invariant 5).
+SELECT source_key FROM unit_events
+WHERE tenant_id = @tenant_id::bigint AND source_key = ANY(@source_keys::text[]);
+
+-- name: StartTripByAuto :one
+-- M8R.26 automatic trip start: the scheduled trip runs from @at (started_by auto), refreshing unit_id to the bus's
+-- currently installed unit so a mid-day swap stays linked to the trip. No inspection gate (V37).
+UPDATE trips SET status = 'started', started_at = @at::timestamptz, started_by = 'auto',
+                 unit_id = coalesce((SELECT bu.id FROM bus_units bu
+                                     WHERE bu.tenant_id = trips.tenant_id AND bu.vehicle_id = trips.vehicle_id
+                                       AND bu.status = 'installed' LIMIT 1), unit_id),
+                 version = version + 1
+WHERE tenant_id = @tenant_id::bigint AND id = @id::bigint AND status = 'scheduled'
+RETURNING id;
+
+-- name: UpcomingScheduledTripWindow :one
+-- M8R.26 pre-window check: locks an upcoming scheduled trip whose pre-start window [planned_start - 30m,
+-- planned_start) holds @at, so an older still-running trip on a phone-less bus is auto-ended before the new reads.
+SELECT t.id,
+       (((t.service_date + r.planned_start) AT TIME ZONE 'Asia/Kolkata') - interval '30 minutes')::timestamptz AS window_start
+FROM trips t
+JOIN routes r ON r.tenant_id = t.tenant_id AND r.id = t.route_id
+WHERE t.tenant_id = @tenant_id::bigint AND t.vehicle_id = @vehicle_id::bigint
+  AND t.service_date = @day::date AND t.status = 'scheduled'
+  AND @at::timestamptz >= ((t.service_date + r.planned_start) AT TIME ZONE 'Asia/Kolkata') - interval '30 minutes'
+  AND @at::timestamptz < ((t.service_date + r.planned_start) AT TIME ZONE 'Asia/Kolkata')
+ORDER BY r.planned_start ASC, t.id ASC
+LIMIT 1
+FOR UPDATE OF t SKIP LOCKED;
+
+-- name: ScheduledTripDueForAutoStart :one
+-- M8R.26 inline auto-start on a qualifying active-school card read at @at on (@tenant_id, @vehicle_id):
+-- locks the scheduled trip due now (planned_start <= @at <= planned_start + 2h, no newer non-cancelled trip window
+-- already active at @at). SKIP LOCKED avoids stalling live ingest against a concurrent start.
+SELECT t.id, ((t.service_date + r.planned_start) AT TIME ZONE 'Asia/Kolkata')::timestamptz AS planned_start_at
+FROM trips t
+JOIN routes r ON r.tenant_id = t.tenant_id AND r.id = t.route_id
+WHERE t.tenant_id = @tenant_id::bigint AND t.vehicle_id = @vehicle_id::bigint
+  AND t.service_date = @day::date AND t.status = 'scheduled'
+  AND @at::timestamptz >= ((t.service_date + r.planned_start) AT TIME ZONE 'Asia/Kolkata')
+  AND @at::timestamptz <= ((t.service_date + r.planned_start) AT TIME ZONE 'Asia/Kolkata') + interval '2 hours'
+  AND NOT EXISTS (
+      SELECT 1 FROM trips nt
+      JOIN routes nr ON nr.tenant_id = nt.tenant_id AND nr.id = nt.route_id
+      WHERE nt.tenant_id = t.tenant_id AND nt.vehicle_id = t.vehicle_id
+        AND nt.service_date = t.service_date AND nt.id <> t.id AND nt.status <> 'cancelled'
+        AND nr.planned_start > r.planned_start
+        AND @at::timestamptz >= ((nt.service_date + nr.planned_start) AT TIME ZONE 'Asia/Kolkata') - interval '30 minutes'
+  )
+ORDER BY r.planned_start DESC, t.id DESC
+LIMIT 1
+FOR UPDATE OF t SKIP LOCKED;
+
+-- name: ScheduledTripsToAutoStart :many
+-- M8R.26 periodic auto-start (TripFollowUp every 10 s): scheduled trips of @day whose planned_start has arrived
+-- (up to +2 h, no newer non-cancelled trip window already active at @now) with a pre-start Rev R active-school card
+-- read (DOOR or non-empty SCAN; v1 TAP units keep TRIP_START) in [planned_start - 30m, @now]. Uses unit_events_no_trip_reads.
+SELECT t.tenant_id, t.id, t.vehicle_id,
+       GREATEST(((t.service_date + r.planned_start) AT TIME ZONE 'Asia/Kolkata'), rd.first_at)::timestamptz AS start_at
+FROM trips t
+JOIN routes r ON r.tenant_id = t.tenant_id AND r.id = t.route_id
+JOIN LATERAL (
+    SELECT min(e.at)::timestamptz AS first_at
+    FROM unit_events e
+    WHERE e.tenant_id = t.tenant_id AND e.vehicle_id = t.vehicle_id
+      AND e.trip_id IS NULL AND e.kind IN ('DOOR', 'SCAN')
+      AND e.at >= ((t.service_date + r.planned_start) AT TIME ZONE 'Asia/Kolkata') - interval '30 minutes'
+      AND e.at <= @now::timestamptz
+      AND EXISTS (
+          SELECT 1 FROM rfid_cards rc
+          WHERE rc.tenant_id = e.tenant_id
+            AND rc.issued_at <= e.at AND (rc.revoked_at IS NULL OR rc.revoked_at > e.at)
+            AND (
+                (e.kind = 'DOOR' AND e.result = 'no_trip' AND rc.uid = e.d->>'uid')
+                OR (e.kind = 'SCAN' AND coalesce(e.d->>'why', '') <> 'empty'
+                    AND rc.uid = ANY(coalesce(e.scan_cards,
+                        CASE WHEN jsonb_typeof(e.d->'in') = 'array'
+                             THEN ARRAY(SELECT jsonb_array_elements_text(e.d->'in'))
+                             ELSE '{}'::text[] END)))
+            )
+      )
+      AND NOT EXISTS (
+          SELECT 1 FROM trips p
+          WHERE p.tenant_id = t.tenant_id AND p.vehicle_id = t.vehicle_id AND p.id <> t.id
+            AND p.status IN ('started', 'completed')
+            AND p.started_at < ((t.service_date + r.planned_start) AT TIME ZONE 'Asia/Kolkata')
+            AND coalesce(p.ended_at, 'infinity'::timestamptz) > e.at
+      )
+) rd ON rd.first_at IS NOT NULL
+WHERE t.status = 'scheduled' AND t.service_date = @day::date
+  AND @now::timestamptz >= ((t.service_date + r.planned_start) AT TIME ZONE 'Asia/Kolkata')
+  AND @now::timestamptz <= ((t.service_date + r.planned_start) AT TIME ZONE 'Asia/Kolkata') + interval '2 hours'
+  AND NOT EXISTS (
+      SELECT 1 FROM trips nt
+      JOIN routes nr ON nr.tenant_id = nt.tenant_id AND nr.id = nt.route_id
+      WHERE nt.tenant_id = t.tenant_id AND nt.vehicle_id = t.vehicle_id
+        AND nt.service_date = t.service_date AND nt.id <> t.id AND nt.status <> 'cancelled'
+        AND nr.planned_start > r.planned_start
+        AND @now::timestamptz >= ((nt.service_date + nr.planned_start) AT TIME ZONE 'Asia/Kolkata') - interval '30 minutes'
+  )
+ORDER BY t.tenant_id, t.id
+LIMIT 200;
+
+-- name: LockScheduledTripForAutoStart :one
+-- M8R.26 periodic auto-start: locks the scheduled trip before taking LockBusTripsPlatform (matching driver/unit
+-- order) and re-verifies vehicle_id, service_date, the [planned_start, planned_start + 2h] due window, and newer-trip
+-- disambiguation under FOR UPDATE OF t so a concurrent cancel/route-swap/restore or planned_start edit skips cleanly.
+SELECT t.id, t.status
+FROM trips t
+JOIN routes r ON r.tenant_id = t.tenant_id AND r.id = t.route_id
+WHERE t.tenant_id = @tenant_id::bigint AND t.id = @id::bigint AND t.vehicle_id = @vehicle_id::bigint
+  AND t.service_date = @day::date AND t.status = 'scheduled'
+  AND @now::timestamptz >= ((t.service_date + r.planned_start) AT TIME ZONE 'Asia/Kolkata')
+  AND @now::timestamptz <= ((t.service_date + r.planned_start) AT TIME ZONE 'Asia/Kolkata') + interval '2 hours'
+  AND NOT EXISTS (
+      SELECT 1 FROM trips nt
+      JOIN routes nr ON nr.tenant_id = nt.tenant_id AND nr.id = nt.route_id
+      WHERE nt.tenant_id = t.tenant_id AND nt.vehicle_id = t.vehicle_id
+        AND nt.service_date = t.service_date AND nt.id <> t.id AND nt.status <> 'cancelled'
+        AND nr.planned_start > r.planned_start
+        AND @now::timestamptz >= ((nt.service_date + nr.planned_start) AT TIME ZONE 'Asia/Kolkata') - interval '30 minutes'
+  )
+FOR UPDATE OF t;
+
 -- name: NotifyTripsPlatform :exec
 -- A trip started or ended in this tx: wakes ingest's trip follow-up (commands, no_trip re-check) on commit.
 SELECT pg_notify('sf_trips', '');
@@ -117,16 +243,17 @@ VALUES (@unit_id::bigint, @cmd::jsonb)
 ON CONFLICT (unit_id, (cmd->>'type'), (cmd->'p'->>'trip')) WHERE cmd->>'type' IN ('TRIP_START','TRIP_END')
 DO NOTHING;
 
--- name: NoTripTapsToRecheck :many
--- Ingest → trip follow-up: TAPs stored as no_trip since @since that a started trip now takes (docs/05 §3): the
--- bus's trip of the tap's IST day (or the day before) whose window holds the tap — from 30 min before the route's
--- planned start (or the start, if earlier) to the trip's end — and no earlier trip of the bus ended after the tap.
+-- name: NoTripEventsToRecheck :many
+-- Ingest → trip follow-up (M4.2, M8R.26): TAP/DOOR stored as no_trip, and non-campus/non-empty SCAN stored with
+-- trip_id null, since @since that a started trip now takes (docs/05 §3): the bus's trip of the event's IST day (or
+-- the day before) whose window holds it — from 30 min before the route's planned start (or the start, if earlier) to
+-- the trip's end — and no earlier trip of the bus ended after it. Campus scans (camp/dep) stay in AttachCampusScans.
 -- Oldest first.
-SELECT e.id, e.tenant_id, e.unit_id, e.vehicle_id::bigint AS vehicle_id, e.seq, e.at, e.lat, e.lon, e.d,
-       e.source_key, tr.id AS trip_id, tr.route_id
+SELECT e.id, e.tenant_id, e.unit_id, e.vehicle_id::bigint AS vehicle_id, e.seq, e.kind, e.at, e.lat, e.lon, e.d,
+       e.scan_cards, e.source_key, tr.id AS trip_id, tr.route_id, tr.direction, tr.started_at
 FROM unit_events e
 JOIN LATERAL (
-    SELECT t.id, t.route_id
+    SELECT t.id, t.route_id, r.direction, t.started_at
     FROM trips t
     JOIN routes r ON r.tenant_id = t.tenant_id AND r.id = t.route_id
     WHERE t.tenant_id = e.tenant_id AND t.vehicle_id = e.vehicle_id AND t.status IN ('started', 'completed')
@@ -136,11 +263,16 @@ JOIN LATERAL (
       AND (t.ended_at IS NULL OR e.at <= t.ended_at)
       AND NOT EXISTS (SELECT 1 FROM trips p
                       WHERE p.tenant_id = t.tenant_id AND p.vehicle_id = t.vehicle_id AND p.id <> t.id
-                        AND p.started_at < t.started_at AND p.ended_at >= e.at)
+                        AND p.started_at < t.started_at AND p.ended_at > e.at)
     ORDER BY t.started_at DESC, t.id DESC
     LIMIT 1
 ) tr ON true
-WHERE e.kind = 'TAP' AND e.result = 'no_trip' AND e.at >= @since::timestamptz AND e.vehicle_id IS NOT NULL
+WHERE e.at >= @since::timestamptz AND e.vehicle_id IS NOT NULL
+  AND (
+      (e.kind IN ('TAP', 'DOOR') AND e.result = 'no_trip')
+      OR (e.kind = 'SCAN' AND e.trip_id IS NULL AND e.result = 'scan'
+          AND coalesce(e.d->>'why', '') NOT IN ('camp', 'dep', 'empty'))
+  )
 ORDER BY e.at, e.id
 LIMIT 200;
 
@@ -166,7 +298,7 @@ WITH c AS (
           AND (t.ended_at IS NULL OR e.at <= t.ended_at)
           AND NOT EXISTS (SELECT 1 FROM trips p
                           WHERE p.tenant_id = t.tenant_id AND p.vehicle_id = t.vehicle_id AND p.id <> t.id
-                            AND p.started_at < t.started_at AND p.ended_at >= e.at)
+                            AND p.started_at < t.started_at AND p.ended_at > e.at)
         ORDER BY t.started_at DESC, t.id DESC
         LIMIT 1
     ) tr ON true
@@ -193,10 +325,15 @@ UPDATE unit_events u SET trip_id = c.trip_id
 FROM c
 WHERE u.tenant_id = c.tenant_id AND u.id = c.event_id AND u.trip_id IS NULL;
 
--- name: LockNoTripTap :one
--- Ingest → re-check, one tx per tap: the tap is still no_trip (a second ingest or tick did nothing to it yet).
+-- name: LockNoTripEvent :one
+-- Ingest → re-check, one tx per event: the event is still undecided (a second ingest or tick did nothing to it yet).
 SELECT id FROM unit_events
-WHERE tenant_id = @tenant_id::bigint AND id = @id::bigint AND result = 'no_trip'
+WHERE tenant_id = @tenant_id::bigint AND id = @id::bigint
+  AND (
+      (kind IN ('TAP', 'DOOR') AND result = 'no_trip')
+      OR (kind = 'SCAN' AND trip_id IS NULL AND result = 'scan'
+          AND coalesce(d->>'why', '') NOT IN ('camp', 'dep', 'empty'))
+  )
 FOR UPDATE;
 
 -- name: EndStaleTrips :many

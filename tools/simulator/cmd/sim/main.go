@@ -341,6 +341,9 @@ func drive(ctx context.Context, o opts, tlsCfg *tls.Config, sc *scenario.Scenari
 	if sc.UnitStart != nil {
 		// Scheduled: the unit starts it during the run, with the id the config gives the route (routes[].trip).
 		wantTrip, routeTrip = 0, s.Trip
+	} else if sc.AutoStart {
+		// Scheduled (M8R.26): no trip running yet; the server starts it automatically on the first card read.
+		wantTrip, routeTrip = 0, 0
 	}
 	pc, err := u.waitConfig(ctx, o.configWait, len(sc.Students), wantTrip, s.Route, routeTrip)
 	if err != nil {

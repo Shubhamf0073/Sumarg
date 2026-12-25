@@ -100,13 +100,19 @@ func door(ctx context.Context, q *platformq.Queries, ev storedEvent, res *EventR
 	if err != nil {
 		return err
 	}
+	return doorOnTrip(ctx, q, ev, d.UID, t, res, nb)
+}
+
+// doorOnTrip decides a DOOR on trip (nil = none at its time): shared with TripFollowUp.recheck (M8R.26).
+func doorOnTrip(ctx context.Context, q *platformq.Queries, ev storedEvent, uid string, t *platformq.TripAtTapRow,
+	res *EventResult, nb *notOnBusBatch) error {
 	var tripID *int64
 	if t != nil {
 		tripID = &t.ID
 	}
-	student, err := q.CardAtTap(ctx, ev.tenant, d.UID, ev.At)
+	student, err := q.CardAtTap(ctx, ev.tenant, uid, ev.At)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return unknownCard(ctx, q, ev, d.UID, tripID, res)
+		return unknownCard(ctx, q, ev, uid, tripID, res)
 	}
 	if err != nil {
 		return err
@@ -244,6 +250,16 @@ func scan(ctx context.Context, q *platformq.Queries, ev storedEvent, res *EventR
 		}
 		trip = t
 	}
+	return scanOnTrip(ctx, q, ev, d, cards, known, trip, res, nb)
+}
+
+// scanOnTrip applies a cabin scan on trip (nil = none at its time): updates unit_events.trip_id/scan_cards, settles
+// pending doors, raises/updates left_on_bus (if empty), records trip_scan_lists, and runs rows 2/4/5 + M8R.14.
+// Shared between live SCAN ingest and TripFollowUp.recheck (M8R.26).
+func scanOnTrip(ctx context.Context, q *platformq.Queries, ev storedEvent, d scanIn, cards []string, known bool,
+	trip *platformq.TripAtTapRow, res *EventResult, nb *notOnBusBatch) error {
+	since := ev.At.Add(-lookback)
+	empty := d.Why == protocol.ScanEmpty
 	var tripID *int64
 	if trip != nil {
 		tripID = &trip.ID
@@ -303,8 +319,10 @@ func scan(ctx context.Context, q *platformq.Queries, ev storedEvent, res *EventR
 		}
 	}
 	students := make([]int64, 0, len(found)+len(pending)+len(riders))
-	for s := range found {
-		students = append(students, s)
+	if trip != nil {
+		for s := range found {
+			students = append(students, s)
+		}
 	}
 	for _, p := range pending {
 		students = append(students, p.StudentID)
@@ -371,7 +389,7 @@ func scan(ctx context.Context, q *platformq.Queries, ev storedEvent, res *EventR
 	after := since
 	if prev != nil {
 		after = prev.At
-	} else if trip.StartedAt != nil {
+	} else if trip.StartedAt != nil && trip.StartedAt.Before(ev.At) {
 		after = *trip.StartedAt
 	}
 	switch t, err := q.LastStopBefore(ctx, ev.tenant, ev.bus, after, ev.At); {

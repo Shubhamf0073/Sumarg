@@ -28,7 +28,7 @@ WITH c AS (
           AND (t.ended_at IS NULL OR e.at <= t.ended_at)
           AND NOT EXISTS (SELECT 1 FROM trips p
                           WHERE p.tenant_id = t.tenant_id AND p.vehicle_id = t.vehicle_id AND p.id <> t.id
-                            AND p.started_at < t.started_at AND p.ended_at >= e.at)
+                            AND p.started_at < t.started_at AND p.ended_at > e.at)
         ORDER BY t.started_at DESC, t.id DESC
         LIMIT 1
     ) tr ON true
@@ -145,6 +145,33 @@ func (q *Queries) EnqueueTripCommand(ctx context.Context, unitID int64, cmd []by
 	return result.RowsAffected(), nil
 }
 
+const existingUnitEventSourceKeys = `-- name: ExistingUnitEventSourceKeys :many
+SELECT source_key FROM unit_events
+WHERE tenant_id = $1::bigint AND source_key = ANY($2::text[])
+`
+
+// M8R.26 pre-insert guard: source_keys already stored in unit_events for this tenant, so prepareAutoStartsForBatch
+// skips resent/duplicate events identically to InsertUnitEvent (invariant 5).
+func (q *Queries) ExistingUnitEventSourceKeys(ctx context.Context, tenantID int64, sourceKeys []string) ([]string, error) {
+	rows, err := q.db.Query(ctx, existingUnitEventSourceKeys, tenantID, sourceKeys)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var source_key string
+		if err := rows.Scan(&source_key); err != nil {
+			return nil, err
+		}
+		items = append(items, source_key)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const lockBusTripsPlatform = `-- name: LockBusTripsPlatform :exec
 
 SELECT pg_advisory_xact_lock(2, $1::int)
@@ -161,26 +188,79 @@ func (q *Queries) LockBusTripsPlatform(ctx context.Context, lockKey int32) error
 	return err
 }
 
-const lockNoTripTap = `-- name: LockNoTripTap :one
+const lockNoTripEvent = `-- name: LockNoTripEvent :one
 SELECT id FROM unit_events
-WHERE tenant_id = $1::bigint AND id = $2::bigint AND result = 'no_trip'
+WHERE tenant_id = $1::bigint AND id = $2::bigint
+  AND (
+      (kind IN ('TAP', 'DOOR') AND result = 'no_trip')
+      OR (kind = 'SCAN' AND trip_id IS NULL AND result = 'scan'
+          AND coalesce(d->>'why', '') NOT IN ('camp', 'dep', 'empty'))
+  )
 FOR UPDATE
 `
 
-// Ingest → re-check, one tx per tap: the tap is still no_trip (a second ingest or tick did nothing to it yet).
-func (q *Queries) LockNoTripTap(ctx context.Context, tenantID int64, iD int64) (int64, error) {
-	row := q.db.QueryRow(ctx, lockNoTripTap, tenantID, iD)
+// Ingest → re-check, one tx per event: the event is still undecided (a second ingest or tick did nothing to it yet).
+func (q *Queries) LockNoTripEvent(ctx context.Context, tenantID int64, iD int64) (int64, error) {
+	row := q.db.QueryRow(ctx, lockNoTripEvent, tenantID, iD)
 	var id int64
 	err := row.Scan(&id)
 	return id, err
 }
 
-const noTripTapsToRecheck = `-- name: NoTripTapsToRecheck :many
-SELECT e.id, e.tenant_id, e.unit_id, e.vehicle_id::bigint AS vehicle_id, e.seq, e.at, e.lat, e.lon, e.d,
-       e.source_key, tr.id AS trip_id, tr.route_id
+const lockScheduledTripForAutoStart = `-- name: LockScheduledTripForAutoStart :one
+SELECT t.id, t.status
+FROM trips t
+JOIN routes r ON r.tenant_id = t.tenant_id AND r.id = t.route_id
+WHERE t.tenant_id = $1::bigint AND t.id = $2::bigint AND t.vehicle_id = $3::bigint
+  AND t.service_date = $4::date AND t.status = 'scheduled'
+  AND $5::timestamptz >= ((t.service_date + r.planned_start) AT TIME ZONE 'Asia/Kolkata')
+  AND $5::timestamptz <= ((t.service_date + r.planned_start) AT TIME ZONE 'Asia/Kolkata') + interval '2 hours'
+  AND NOT EXISTS (
+      SELECT 1 FROM trips nt
+      JOIN routes nr ON nr.tenant_id = nt.tenant_id AND nr.id = nt.route_id
+      WHERE nt.tenant_id = t.tenant_id AND nt.vehicle_id = t.vehicle_id
+        AND nt.service_date = t.service_date AND nt.id <> t.id AND nt.status <> 'cancelled'
+        AND nr.planned_start > r.planned_start
+        AND $5::timestamptz >= ((nt.service_date + nr.planned_start) AT TIME ZONE 'Asia/Kolkata') - interval '30 minutes'
+  )
+FOR UPDATE OF t
+`
+
+type LockScheduledTripForAutoStartParams struct {
+	TenantID  int64
+	ID        int64
+	VehicleID int64
+	Day       pgtype.Date
+	Now       time.Time
+}
+
+type LockScheduledTripForAutoStartRow struct {
+	ID     int64
+	Status string
+}
+
+// M8R.26 periodic auto-start: locks the scheduled trip before taking LockBusTripsPlatform (matching driver/unit
+// order) and re-verifies vehicle_id, service_date, the [planned_start, planned_start + 2h] due window, and newer-trip
+// disambiguation under FOR UPDATE OF t so a concurrent cancel/route-swap/restore or planned_start edit skips cleanly.
+func (q *Queries) LockScheduledTripForAutoStart(ctx context.Context, arg LockScheduledTripForAutoStartParams) (LockScheduledTripForAutoStartRow, error) {
+	row := q.db.QueryRow(ctx, lockScheduledTripForAutoStart,
+		arg.TenantID,
+		arg.ID,
+		arg.VehicleID,
+		arg.Day,
+		arg.Now,
+	)
+	var i LockScheduledTripForAutoStartRow
+	err := row.Scan(&i.ID, &i.Status)
+	return i, err
+}
+
+const noTripEventsToRecheck = `-- name: NoTripEventsToRecheck :many
+SELECT e.id, e.tenant_id, e.unit_id, e.vehicle_id::bigint AS vehicle_id, e.seq, e.kind, e.at, e.lat, e.lon, e.d,
+       e.scan_cards, e.source_key, tr.id AS trip_id, tr.route_id, tr.direction, tr.started_at
 FROM unit_events e
 JOIN LATERAL (
-    SELECT t.id, t.route_id
+    SELECT t.id, t.route_id, r.direction, t.started_at
     FROM trips t
     JOIN routes r ON r.tenant_id = t.tenant_id AND r.id = t.route_id
     WHERE t.tenant_id = e.tenant_id AND t.vehicle_id = e.vehicle_id AND t.status IN ('started', 'completed')
@@ -190,56 +270,70 @@ JOIN LATERAL (
       AND (t.ended_at IS NULL OR e.at <= t.ended_at)
       AND NOT EXISTS (SELECT 1 FROM trips p
                       WHERE p.tenant_id = t.tenant_id AND p.vehicle_id = t.vehicle_id AND p.id <> t.id
-                        AND p.started_at < t.started_at AND p.ended_at >= e.at)
+                        AND p.started_at < t.started_at AND p.ended_at > e.at)
     ORDER BY t.started_at DESC, t.id DESC
     LIMIT 1
 ) tr ON true
-WHERE e.kind = 'TAP' AND e.result = 'no_trip' AND e.at >= $1::timestamptz AND e.vehicle_id IS NOT NULL
+WHERE e.at >= $1::timestamptz AND e.vehicle_id IS NOT NULL
+  AND (
+      (e.kind IN ('TAP', 'DOOR') AND e.result = 'no_trip')
+      OR (e.kind = 'SCAN' AND e.trip_id IS NULL AND e.result = 'scan'
+          AND coalesce(e.d->>'why', '') NOT IN ('camp', 'dep', 'empty'))
+  )
 ORDER BY e.at, e.id
 LIMIT 200
 `
 
-type NoTripTapsToRecheckRow struct {
+type NoTripEventsToRecheckRow struct {
 	ID        int64
 	TenantID  int64
 	UnitID    int64
 	VehicleID int64
 	Seq       int64
+	Kind      string
 	At        time.Time
 	Lat       *float64
 	Lon       *float64
 	D         []byte
+	ScanCards []string
 	SourceKey string
 	TripID    int64
 	RouteID   int64
+	Direction string
+	StartedAt *time.Time
 }
 
-// Ingest → trip follow-up: TAPs stored as no_trip since @since that a started trip now takes (docs/05 §3): the
-// bus's trip of the tap's IST day (or the day before) whose window holds the tap — from 30 min before the route's
-// planned start (or the start, if earlier) to the trip's end — and no earlier trip of the bus ended after the tap.
+// Ingest → trip follow-up (M4.2, M8R.26): TAP/DOOR stored as no_trip, and non-campus/non-empty SCAN stored with
+// trip_id null, since @since that a started trip now takes (docs/05 §3): the bus's trip of the event's IST day (or
+// the day before) whose window holds it — from 30 min before the route's planned start (or the start, if earlier) to
+// the trip's end — and no earlier trip of the bus ended after it. Campus scans (camp/dep) stay in AttachCampusScans.
 // Oldest first.
-func (q *Queries) NoTripTapsToRecheck(ctx context.Context, since time.Time) ([]NoTripTapsToRecheckRow, error) {
-	rows, err := q.db.Query(ctx, noTripTapsToRecheck, since)
+func (q *Queries) NoTripEventsToRecheck(ctx context.Context, since time.Time) ([]NoTripEventsToRecheckRow, error) {
+	rows, err := q.db.Query(ctx, noTripEventsToRecheck, since)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	items := []NoTripTapsToRecheckRow{}
+	items := []NoTripEventsToRecheckRow{}
 	for rows.Next() {
-		var i NoTripTapsToRecheckRow
+		var i NoTripEventsToRecheckRow
 		if err := rows.Scan(
 			&i.ID,
 			&i.TenantID,
 			&i.UnitID,
 			&i.VehicleID,
 			&i.Seq,
+			&i.Kind,
 			&i.At,
 			&i.Lat,
 			&i.Lon,
 			&i.D,
+			&i.ScanCards,
 			&i.SourceKey,
 			&i.TripID,
 			&i.RouteID,
+			&i.Direction,
+			&i.StartedAt,
 		); err != nil {
 			return nil, err
 		}
@@ -352,6 +446,149 @@ func (q *Queries) RunningTripOnBusPlatform(ctx context.Context, tenantID int64, 
 	return i, err
 }
 
+const scheduledTripDueForAutoStart = `-- name: ScheduledTripDueForAutoStart :one
+SELECT t.id, ((t.service_date + r.planned_start) AT TIME ZONE 'Asia/Kolkata')::timestamptz AS planned_start_at
+FROM trips t
+JOIN routes r ON r.tenant_id = t.tenant_id AND r.id = t.route_id
+WHERE t.tenant_id = $1::bigint AND t.vehicle_id = $2::bigint
+  AND t.service_date = $3::date AND t.status = 'scheduled'
+  AND $4::timestamptz >= ((t.service_date + r.planned_start) AT TIME ZONE 'Asia/Kolkata')
+  AND $4::timestamptz <= ((t.service_date + r.planned_start) AT TIME ZONE 'Asia/Kolkata') + interval '2 hours'
+  AND NOT EXISTS (
+      SELECT 1 FROM trips nt
+      JOIN routes nr ON nr.tenant_id = nt.tenant_id AND nr.id = nt.route_id
+      WHERE nt.tenant_id = t.tenant_id AND nt.vehicle_id = t.vehicle_id
+        AND nt.service_date = t.service_date AND nt.id <> t.id AND nt.status <> 'cancelled'
+        AND nr.planned_start > r.planned_start
+        AND $4::timestamptz >= ((nt.service_date + nr.planned_start) AT TIME ZONE 'Asia/Kolkata') - interval '30 minutes'
+  )
+ORDER BY r.planned_start DESC, t.id DESC
+LIMIT 1
+FOR UPDATE OF t SKIP LOCKED
+`
+
+type ScheduledTripDueForAutoStartRow struct {
+	ID             int64
+	PlannedStartAt time.Time
+}
+
+// M8R.26 inline auto-start on a qualifying active-school card read at @at on (@tenant_id, @vehicle_id):
+// locks the scheduled trip due now (planned_start <= @at <= planned_start + 2h, no newer non-cancelled trip window
+// already active at @at). SKIP LOCKED avoids stalling live ingest against a concurrent start.
+func (q *Queries) ScheduledTripDueForAutoStart(ctx context.Context, tenantID int64, vehicleID int64, day pgtype.Date, at time.Time) (ScheduledTripDueForAutoStartRow, error) {
+	row := q.db.QueryRow(ctx, scheduledTripDueForAutoStart,
+		tenantID,
+		vehicleID,
+		day,
+		at,
+	)
+	var i ScheduledTripDueForAutoStartRow
+	err := row.Scan(&i.ID, &i.PlannedStartAt)
+	return i, err
+}
+
+const scheduledTripsToAutoStart = `-- name: ScheduledTripsToAutoStart :many
+SELECT t.tenant_id, t.id, t.vehicle_id,
+       GREATEST(((t.service_date + r.planned_start) AT TIME ZONE 'Asia/Kolkata'), rd.first_at)::timestamptz AS start_at
+FROM trips t
+JOIN routes r ON r.tenant_id = t.tenant_id AND r.id = t.route_id
+JOIN LATERAL (
+    SELECT min(e.at)::timestamptz AS first_at
+    FROM unit_events e
+    WHERE e.tenant_id = t.tenant_id AND e.vehicle_id = t.vehicle_id
+      AND e.trip_id IS NULL AND e.kind IN ('DOOR', 'SCAN')
+      AND e.at >= ((t.service_date + r.planned_start) AT TIME ZONE 'Asia/Kolkata') - interval '30 minutes'
+      AND e.at <= $1::timestamptz
+      AND EXISTS (
+          SELECT 1 FROM rfid_cards rc
+          WHERE rc.tenant_id = e.tenant_id
+            AND rc.issued_at <= e.at AND (rc.revoked_at IS NULL OR rc.revoked_at > e.at)
+            AND (
+                (e.kind = 'DOOR' AND e.result = 'no_trip' AND rc.uid = e.d->>'uid')
+                OR (e.kind = 'SCAN' AND coalesce(e.d->>'why', '') <> 'empty'
+                    AND rc.uid = ANY(coalesce(e.scan_cards,
+                        CASE WHEN jsonb_typeof(e.d->'in') = 'array'
+                             THEN ARRAY(SELECT jsonb_array_elements_text(e.d->'in'))
+                             ELSE '{}'::text[] END)))
+            )
+      )
+      AND NOT EXISTS (
+          SELECT 1 FROM trips p
+          WHERE p.tenant_id = t.tenant_id AND p.vehicle_id = t.vehicle_id AND p.id <> t.id
+            AND p.status IN ('started', 'completed')
+            AND p.started_at < ((t.service_date + r.planned_start) AT TIME ZONE 'Asia/Kolkata')
+            AND coalesce(p.ended_at, 'infinity'::timestamptz) > e.at
+      )
+) rd ON rd.first_at IS NOT NULL
+WHERE t.status = 'scheduled' AND t.service_date = $2::date
+  AND $1::timestamptz >= ((t.service_date + r.planned_start) AT TIME ZONE 'Asia/Kolkata')
+  AND $1::timestamptz <= ((t.service_date + r.planned_start) AT TIME ZONE 'Asia/Kolkata') + interval '2 hours'
+  AND NOT EXISTS (
+      SELECT 1 FROM trips nt
+      JOIN routes nr ON nr.tenant_id = nt.tenant_id AND nr.id = nt.route_id
+      WHERE nt.tenant_id = t.tenant_id AND nt.vehicle_id = t.vehicle_id
+        AND nt.service_date = t.service_date AND nt.id <> t.id AND nt.status <> 'cancelled'
+        AND nr.planned_start > r.planned_start
+        AND $1::timestamptz >= ((nt.service_date + nr.planned_start) AT TIME ZONE 'Asia/Kolkata') - interval '30 minutes'
+  )
+ORDER BY t.tenant_id, t.id
+LIMIT 200
+`
+
+type ScheduledTripsToAutoStartRow struct {
+	TenantID  int64
+	ID        int64
+	VehicleID int64
+	StartAt   time.Time
+}
+
+// M8R.26 periodic auto-start (TripFollowUp every 10 s): scheduled trips of @day whose planned_start has arrived
+// (up to +2 h, no newer non-cancelled trip window already active at @now) with a pre-start Rev R active-school card
+// read (DOOR or non-empty SCAN; v1 TAP units keep TRIP_START) in [planned_start - 30m, @now]. Uses unit_events_no_trip_reads.
+func (q *Queries) ScheduledTripsToAutoStart(ctx context.Context, now time.Time, day pgtype.Date) ([]ScheduledTripsToAutoStartRow, error) {
+	rows, err := q.db.Query(ctx, scheduledTripsToAutoStart, now, day)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ScheduledTripsToAutoStartRow{}
+	for rows.Next() {
+		var i ScheduledTripsToAutoStartRow
+		if err := rows.Scan(
+			&i.TenantID,
+			&i.ID,
+			&i.VehicleID,
+			&i.StartAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const startTripByAuto = `-- name: StartTripByAuto :one
+UPDATE trips SET status = 'started', started_at = $1::timestamptz, started_by = 'auto',
+                 unit_id = coalesce((SELECT bu.id FROM bus_units bu
+                                     WHERE bu.tenant_id = trips.tenant_id AND bu.vehicle_id = trips.vehicle_id
+                                       AND bu.status = 'installed' LIMIT 1), unit_id),
+                 version = version + 1
+WHERE tenant_id = $2::bigint AND id = $3::bigint AND status = 'scheduled'
+RETURNING id
+`
+
+// M8R.26 automatic trip start: the scheduled trip runs from @at (started_by auto), refreshing unit_id to the bus's
+// currently installed unit so a mid-day swap stays linked to the trip. No inspection gate (V37).
+func (q *Queries) StartTripByAuto(ctx context.Context, at time.Time, tenantID int64, iD int64) (int64, error) {
+	row := q.db.QueryRow(ctx, startTripByAuto, at, tenantID, iD)
+	var id int64
+	err := row.Scan(&id)
+	return id, err
+}
+
 const startTripByUnit = `-- name: StartTripByUnit :one
 UPDATE trips SET status = 'started', started_at = $1::timestamptz, started_by = 'unit', version = version + 1
 WHERE tenant_id = $2::bigint AND id = $3::bigint AND status = 'scheduled'
@@ -456,5 +693,38 @@ func (q *Queries) UnitTrip(ctx context.Context, arg UnitTripParams) (UnitTripRow
 	)
 	var i UnitTripRow
 	err := row.Scan(&i.ID, &i.Status, &i.StartedAt)
+	return i, err
+}
+
+const upcomingScheduledTripWindow = `-- name: UpcomingScheduledTripWindow :one
+SELECT t.id,
+       (((t.service_date + r.planned_start) AT TIME ZONE 'Asia/Kolkata') - interval '30 minutes')::timestamptz AS window_start
+FROM trips t
+JOIN routes r ON r.tenant_id = t.tenant_id AND r.id = t.route_id
+WHERE t.tenant_id = $1::bigint AND t.vehicle_id = $2::bigint
+  AND t.service_date = $3::date AND t.status = 'scheduled'
+  AND $4::timestamptz >= ((t.service_date + r.planned_start) AT TIME ZONE 'Asia/Kolkata') - interval '30 minutes'
+  AND $4::timestamptz < ((t.service_date + r.planned_start) AT TIME ZONE 'Asia/Kolkata')
+ORDER BY r.planned_start ASC, t.id ASC
+LIMIT 1
+FOR UPDATE OF t SKIP LOCKED
+`
+
+type UpcomingScheduledTripWindowRow struct {
+	ID          int64
+	WindowStart time.Time
+}
+
+// M8R.26 pre-window check: locks an upcoming scheduled trip whose pre-start window [planned_start - 30m,
+// planned_start) holds @at, so an older still-running trip on a phone-less bus is auto-ended before the new reads.
+func (q *Queries) UpcomingScheduledTripWindow(ctx context.Context, tenantID int64, vehicleID int64, day pgtype.Date, at time.Time) (UpcomingScheduledTripWindowRow, error) {
+	row := q.db.QueryRow(ctx, upcomingScheduledTripWindow,
+		tenantID,
+		vehicleID,
+		day,
+		at,
+	)
+	var i UpcomingScheduledTripWindowRow
+	err := row.Scan(&i.ID, &i.WindowStart)
 	return i, err
 }

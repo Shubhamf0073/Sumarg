@@ -2,9 +2,9 @@
   "schema_version": 1,
   "project": "Sumarg",
   "milestone": "M8R",
-  "active_task": "M8R.26",
+  "active_task": "M8R.30",
   "active_task_tags": [
-    "carbon",
+    "opus",
     "review"
   ],
   "phase": "READY",
@@ -14,8 +14,8 @@
   "last_surface": "cli",
   "last_agent": "mgr-eng-lead",
   "last_model": "gemini-4-neon",
-  "last_updated_utc": "2026-12-25T10:35:25Z",
-  "base_commit": "f61382b",
+  "last_updated_utc": "2026-12-26T02:55:00Z",
+  "base_commit": "4540d5b",
   "step_limits": {
     "jr-repo-scout": 10,
     "exec-cto": 15,
@@ -48,7 +48,7 @@
     "agent": "exec-cpo",
     "model": "gemini-4-carbon",
     "effort": "high",
-    "prompt": "/decide Resolve M8R.26 open edge cases (V37: what card-read trigger starts a scheduled trip, inspection/earlier-running-trip guards, and replaying no_trip Rev R DOOR/SCAN reads on auto-start)."
+    "prompt": "/decide Resolve M8R.30 open architecture & dependency decisions (driver phone GPS storage/retention schema, crew endpoint contract & rate limits, and expo-task-manager /add-dependency + store background-location declarations)."
   },
   "last_stop_verification": "CLEAN"
 }

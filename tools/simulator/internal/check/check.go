@@ -188,6 +188,19 @@ func Run(ctx context.Context, pool *pgxpool.Pool, sc *scenario.Scenario, s seed.
 					te.StartedBy, te.EndedBy)
 			}
 		}
+		if sc.Expect.TripStartedBy != "" {
+			var status, startedBy string
+			if err := tx.QueryRow(ctx, `SELECT status, coalesce(started_by, '') FROM trips
+				WHERE tenant_id = $1 AND id = $2`, s.TenantID, s.Trip).Scan(&status, &startedBy); err != nil {
+				return fmt.Errorf("trip started_by: %w", err)
+			}
+			if status != "started" && status != "completed" {
+				fail("trip status: %s, want started or completed", status)
+			}
+			if startedBy != sc.Expect.TripStartedBy {
+				fail("trip started_by: %q, want %q", startedBy, sc.Expect.TripStartedBy)
+			}
+		}
 
 		// Trip pushes (M4.4b): trip_started / arrived_school per guardian, once per trip.
 		if want := sc.Expect.TripPushes; want != nil {

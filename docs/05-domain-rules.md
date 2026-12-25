@@ -29,6 +29,19 @@
     (`transport`, with a reason; resolves the alert). Any new inspection ends the override, and a new failure
     reopens the alert: the school decides again (human decision 2026-12-08, after the security review). The **unit's** `TRIP_START` is never gated: the bus is
     already moving with children on it.
+  - **Automatic trip start** (M8R.26; human decisions 2026-12-18 V21, 2026-12-26 V37): if nobody started today's
+    scheduled trip, the server starts it (`started_by` `auto`, not gated on `inspection_failed`) once its
+    `planned_start` has arrived (up to `+2 h`, and no newer non-cancelled trip window on the same bus is active at
+    `planned_start − 30 min`) and the bus has a qualifying Rev R active-school card read (`DOOR` or non-`empty`
+    `SCAN` matching an issued `rfid_cards` UID; v1 `TAP` units keep `TRIP_START`, and unknown cards, 0-card scans, and
+    `empty` scans never start a trip) in
+    `[planned_start − 30 min, planned_start + 2 h]`. Evaluated in a `StoreEvents` pre-pass before any boarding/alert
+    lock (`trips row → space 2 → 1 → 3 → 4`; `started_at` = the read's time) and in ingest's `TripFollowUp` every 10 s
+    (`started_at` = `GREATEST(planned_start, first_read_at)`). Reads in an upcoming trip's pre-start window
+    `[planned_start − 30 min, planned_start)` also auto-end an older still-running trip on the bus (`ended_by` `auto`).
+    Runs under `locks.BusTrips` (after locking the scheduled trip row), refreshing `trips.unit_id` to the currently
+    installed unit, auto-ending any older still-running trip on the bus (`ended_by` `auto`), queuing unit `TRIP_START`
+    and `trip_started` pushes (and `arrived_school` if a position matches).
   - The **school** (Trips page, `transport`; human decisions 2026-12-18 V21, 2026-12-21) starts today's scheduled
     trip or ends a started one (any day's) with the page's version, `started_by` / `ended_by admin`, under the
     driver's rules below (one running trip per bus — the user confirms ending it —, the trip pushes, the unit's
@@ -153,7 +166,8 @@ As built (M8R.13; human decisions 2026-12-22): an **empty-bus scan** (`why` empt
 student's or not — raises `left_on_bus` (high) on the bus, with the trip running at the scan or the bus's latest
 trip ended in the 2 h before it (none → no trip), `student_id` when the cards are one child's, and in its details
 `cards`, `student_ids`, `unknown_cards`, `scans`, `last_scan_at`, `ign_off_at`, `last_ign_off_at`. Pushed in the scan's transaction to the desk as
-any high alert (§4) and to the trip's attendant, or its driver when it has none (no trip → the desk only; kept until automatic trip start, M8R.26 — human decision 2026-12-23). The alert is
+any high alert (§4) and to the trip's attendant, or its driver when it has none (no trip → the desk only; once trips
+auto-start in M8R.26, `LeftOnBusTrip` links the alert to the auto-started trip and pushes the crew). The alert is
 keyed on the ignition-off the scan follows (the bus's `IGN_OFF` in the hour before it; none on record → the scan's
 own time): a later empty-bus scan of the bus while that alert is open — the same ignition-off's 10-min scan, or a
 second ignition-off within an hour of the alert's — updates its details: no second alert, no second push (M8R.13a).
@@ -202,7 +216,9 @@ always taken after key spaces 1–3). `GET /school/trips/{id}/scans` returns `no
   the same rule — boarding and parent notices (late) — if they fall in the trip's window: from 30 min before the
   route's planned start (or the start, if earlier) to the trip's end, and after the bus's previous trip ended (human
   decision 2026-12-08: covers a driver who starts late). Taps before the window stay `no_trip`. The card is
-  the one issued to the student at the tap's time (a replay may come after a revoke).
+  the one issued to the student at the tap's time (a replay may come after a revoke). On Rev R (M8R.26), the same
+  oldest-first re-check also re-decides pre-start `no_trip` `DOOR` events and non-campus/non-`empty` `SCAN` events
+  through the shared door/scan reconciliation logic (`camp`/`dep` scans stay list-only in `AttachCampusScans`).
 - Each boarding stores trip, student, kind, time, nearest stop within its radius (else null = "off-stop", shown in
   amber), photo, unit, `source_key` = `<uid>:<seq>` (idempotent replays).
 - Manual mark (driver app) needs a reason (card forgotten / reader fault / QR) and is audited; QR on the ID card

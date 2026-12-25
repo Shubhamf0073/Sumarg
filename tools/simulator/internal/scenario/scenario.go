@@ -33,8 +33,11 @@ type Scenario struct {
 	// changes since the previous scan, DOOR events from the door actions, and after the route IGN_OFF and empty-bus
 	// SCANs 2 and 10 min later. The server reconciles door events with the scans into boardings (M8R.4, docs/05 §3):
 	// they carry no stop (stop names come from the tracker, M8R.2), so a Rev R boarding's expected stop is "".
-	RevR   bool   `json:"rev_r,omitempty"`
-	Expect Expect `json:"expect"`
+	RevR bool `json:"rev_r,omitempty"`
+	// AutoStart: M8R.26 — the seeded trip starts scheduled with planned_start <= runStart (no driver app start and
+	// no unit TRIP_START); the server starts it automatically on the first active-school card read.
+	AutoStart bool   `json:"auto_start,omitempty"`
+	Expect    Expect `json:"expect"`
 }
 
 // UnitStart is where the unit starts its trip.
@@ -122,6 +125,8 @@ type Expect struct {
 	Live bool `json:"live"`
 	// Trip: who started and ended the run's trip (checked when given; the trip must be completed).
 	Trip *TripExpect `json:"trip,omitempty"`
+	// TripStartedBy checks trips.started_by (and status in started/completed) when the trip may still be running (Rev R).
+	TripStartedBy string `json:"trip_started_by,omitempty"`
 	// TripPushes counts the school's trip_started / arrived_school push rows (M4.4b), checked when given.
 	TripPushes map[string]int `json:"trip_pushes,omitempty"`
 	// SOS checks every SOS alert of the school (M4.5), when given.
@@ -350,6 +355,9 @@ func (sc *Scenario) validate() error {
 	if sc.RevR && (sc.UnitStart != nil || sc.Expect.Live || sc.Expect.Photos != 0) {
 		bad("rev_r: no unit_start (no trip button), no live position, no photos")
 	}
+	if sc.AutoStart && sc.UnitStart != nil {
+		bad("auto_start and unit_start cannot both be set")
+	}
 	for k, n := range sc.Expect.Events {
 		if !kindRE.MatchString(k) || n < 0 {
 			bad("expect.events: %q must be an event kind with a count ≥ 0", k)
@@ -370,6 +378,13 @@ func (sc *Scenario) validate() error {
 			default:
 				bad("expect.trip: started_by/ended_by must be driver_app, unit, auto or admin")
 			}
+		}
+	}
+	if by := sc.Expect.TripStartedBy; by != "" {
+		switch by {
+		case "driver_app", "unit", "auto", "admin":
+		default:
+			bad("expect.trip_started_by: must be driver_app, unit, auto or admin")
 		}
 	}
 	for i, b := range sc.Expect.Boardings {

@@ -272,7 +272,7 @@ func Seed(ctx context.Context, pool *pgxpool.Pool, sc *scenario.Scenario, plan *
 			s.Unit.UID, HWRev, hash, s.TenantID, s.Vehicle, allocated); err != nil {
 			return err
 		}
-		if sc.UnitStart != nil { // the unit starts it during the run (TRIP_START)
+		if sc.UnitStart != nil || sc.AutoStart { // scheduled: the unit starts it (TRIP_START) or M8R.26 auto-starts it
 			return q("trip", `INSERT INTO trips (tenant_id, route_id, service_date, vehicle_id, unit_id)
 				VALUES ($1, $2, ($3::timestamptz AT TIME ZONE 'Asia/Kolkata')::date, $4, $5) RETURNING id`,
 				&s.Trip, s.TenantID, s.Route, runStart, s.Vehicle, s.Unit.ID)

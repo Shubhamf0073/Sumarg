@@ -45,6 +45,9 @@ func (s DBPipeline) StoreEvents(ctx context.Context, u Unit, evs []Event, receiv
 		if err != nil {
 			return err
 		}
+		if err := prepareAutoStartsForBatch(ctx, q, u, pl, evs, &res); err != nil {
+			return err
+		}
 		var nb notOnBusBatch
 		for _, e := range evs {
 			if pl.AllocatedAt == nil || e.At.Before(*pl.AllocatedAt) {

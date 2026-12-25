@@ -86,22 +86,26 @@ func (f *TripFollowUp) Run(ctx context.Context) error {
 
 // FollowResult is what one round did.
 type FollowResult struct {
-	Commands   int         // TRIP_START/TRIP_END queued
-	Rechecked  int         // no_trip taps decided again
-	Skipped    int         // trip_stops marked skipped
-	NotDropped int         // not_dropped alerts raised (M4.3b)
-	NotOnBus   int         // not_on_bus alerts raised (M8R.14)
-	Campus     int         // campus scans read before their from-school trip started, attached to it (M8R.13)
-	Taps       EventResult // what they became
+	AutoStarted int         // scheduled trips started automatically (M8R.26)
+	Commands    int         // TRIP_START/TRIP_END queued
+	Rechecked   int         // no_trip reads (TAP, DOOR, moving SCAN) decided again
+	Skipped     int         // trip_stops marked skipped
+	NotDropped  int         // not_dropped alerts raised (M4.3b)
+	NotOnBus    int         // not_on_bus alerts raised (M8R.14)
+	Campus      int         // campus scans read before their from-school trip started, attached to it (M8R.13)
+	Taps        EventResult // what they became
 }
 
-// Round queues the due commands, then re-checks the taps (tests call it directly).
+// Round auto-starts due trips, queues due commands, re-checks no_trip reads, then follows completed trips, campus
+// scans, and M8R.14 not_on_bus checks (tests call it directly).
 func (f *TripFollowUp) Round(ctx context.Context) (FollowResult, error) {
 	var out FollowResult
+	var aerr error
+	out.AutoStarted, aerr = f.autoStart(ctx)
 	n, err := f.commands(ctx)
 	out.Commands = n
 	if err != nil {
-		return out, err
+		return out, errors.Join(aerr, err)
 	}
 	if n > 0 && f.sent != nil {
 		f.sent()
@@ -121,7 +125,60 @@ func (f *TripFollowUp) Round(ctx context.Context) (FollowResult, error) {
 			f.fullAt = now
 		}
 	}
-	return out, errors.Join(err, serr, cerr, nerr)
+	return out, errors.Join(aerr, err, serr, cerr, nerr)
+}
+
+// autoStart starts today's scheduled trips whose planned_start has arrived (up to +2 h, no newer trip window active)
+// when the bus already has an active-school card read in [planned_start - 30m, now] (M8R.26, docs/09 V37). Each trip
+// runs in its own tx locking the scheduled trip before locks.BusTrips (key space 2).
+func (f *TripFollowUp) autoStart(ctx context.Context) (int, error) {
+	now := f.clock.Now()
+	day := pgtype.Date{Time: serviceDate(now), Valid: true}
+	var rows []platformq.ScheduledTripsToAutoStartRow
+	err := f.db(ctx, func(tx pgx.Tx) error {
+		var err error
+		rows, err = platformq.New(tx).ScheduledTripsToAutoStart(ctx, now, day)
+		return err
+	})
+	if err != nil {
+		return 0, fmt.Errorf("auto-start candidates: %w", err)
+	}
+	started := 0
+	var errs []error
+	for _, r := range rows {
+		var ok bool
+		err := f.db(ctx, func(tx pgx.Tx) error {
+			q := platformq.New(tx)
+			if _, err := q.LockScheduledTripForAutoStart(ctx, platformq.LockScheduledTripForAutoStartParams{
+				TenantID:  r.TenantID,
+				ID:        r.ID,
+				VehicleID: r.VehicleID,
+				Day:       day,
+				Now:       now,
+			}); errors.Is(err, pgx.ErrNoRows) {
+				return nil
+			} else if err != nil {
+				return err
+			}
+			var err error
+			ok, err = autoStartTripLocked(ctx, q, r.TenantID, r.VehicleID, r.ID, r.StartAt, nil, nil, nil)
+			return err
+		})
+		if err != nil {
+			if ctx.Err() != nil {
+				return started, ctx.Err()
+			}
+			errs = append(errs, fmt.Errorf("trip %d: %w", r.ID, err))
+			continue
+		}
+		if ok {
+			started++
+		}
+	}
+	if len(errs) > 0 {
+		return started, fmt.Errorf("auto-start: %w", errors.Join(errs...))
+	}
+	return started, nil
 }
 
 // campusScans attaches to a started from-school trip the campus scans (camp, dep) its bus read before the start,
@@ -336,20 +393,19 @@ func sosClearCommand(exp time.Time) ([]byte, error) {
 	return body, nil
 }
 
-// recheck decides again, oldest first, the no_trip taps a started trip now takes — each in its own transaction
-// with its row locked, so a tap is decided once (a resend or a second round finds it decided). The boarding takes
-// the tap's photo already filed (InsertTapBoarding looks it up by source_key). A tap that fails is logged and
-// skipped this round.
+// recheck decides again, oldest first, the no_trip TAP, DOOR, and non-campus/non-empty SCAN events a started trip
+// now takes — each in its own transaction with its row locked, so each event is decided once (a resend or a second
+// round finds it decided). Campus scans (camp/dep) stay in AttachCampusScans (list-only, M8R.13a).
 func (f *TripFollowUp) recheck(ctx context.Context) (int, EventResult, error) {
 	var res EventResult
-	var rows []platformq.NoTripTapsToRecheckRow
+	var rows []platformq.NoTripEventsToRecheckRow
 	err := f.db(ctx, func(tx pgx.Tx) error {
 		var err error
-		rows, err = platformq.New(tx).NoTripTapsToRecheck(ctx, f.clock.Now().Add(-recheckSince))
+		rows, err = platformq.New(tx).NoTripEventsToRecheck(ctx, f.clock.Now().Add(-recheckSince))
 		return err
 	})
 	if err != nil {
-		return 0, res, fmt.Errorf("no_trip taps: %w", err)
+		return 0, res, fmt.Errorf("no_trip events: %w", err)
 	}
 	done := 0
 	for _, r := range rows {
@@ -357,21 +413,45 @@ func (f *TripFollowUp) recheck(ctx context.Context) (int, EventResult, error) {
 		err := f.db(ctx, func(tx pgx.Tx) error {
 			one = EventResult{}
 			q := platformq.New(tx)
-			if _, err := q.LockNoTripTap(ctx, r.TenantID, r.ID); err != nil {
+			if _, err := q.LockNoTripEvent(ctx, r.TenantID, r.ID); err != nil {
 				if errors.Is(err, pgx.ErrNoRows) {
 					return nil // decided meanwhile
 				}
 				return err
 			}
-			var d tapIn
-			if err := json.Unmarshal(r.D, &d); err != nil {
-				return fmt.Errorf("tap d: %w", err)
-			}
-			ev := storedEvent{Event: Event{Seq: r.Seq, At: r.At, Kind: protocol.KindTap, Lat: r.Lat, Lon: r.Lon,
+			ev := storedEvent{Event: Event{Seq: r.Seq, At: r.At, Kind: r.Kind, Lat: r.Lat, Lon: r.Lon,
 				D: r.D}, id: r.ID, key: r.SourceKey, tenant: r.TenantID, unit: r.UnitID, bus: r.VehicleID}
 			var nb notOnBusBatch
-			if err := tapOnTrip(ctx, q, ev, d.UID, &tapTrip{ID: r.TripID, RouteID: r.RouteID}, &one, &nb); err != nil {
-				return err
+			switch r.Kind {
+			case protocol.KindTap:
+				var d tapIn
+				if err := json.Unmarshal(r.D, &d); err != nil {
+					return fmt.Errorf("tap d: %w", err)
+				}
+				if err := tapOnTrip(ctx, q, ev, d.UID, &tapTrip{ID: r.TripID, RouteID: r.RouteID}, &one, &nb); err != nil {
+					return err
+				}
+			case protocol.KindDoor:
+				var d doorIn
+				if err := json.Unmarshal(r.D, &d); err != nil {
+					return fmt.Errorf("door d: %w", err)
+				}
+				t := platformq.TripAtTapRow{ID: r.TripID, RouteID: r.RouteID, Direction: r.Direction, StartedAt: r.StartedAt}
+				if err := doorOnTrip(ctx, q, ev, d.UID, &t, &one, &nb); err != nil {
+					return err
+				}
+			case protocol.KindScan:
+				var d scanIn
+				if err := json.Unmarshal(r.D, &d); err != nil {
+					return fmt.Errorf("scan d: %w", err)
+				}
+				cards, known := recheckScanCards(r.ScanCards, d)
+				t := platformq.TripAtTapRow{ID: r.TripID, RouteID: r.RouteID, Direction: r.Direction, StartedAt: r.StartedAt}
+				if err := scanOnTrip(ctx, q, ev, d, cards, known, &t, &one, &nb); err != nil {
+					return err
+				}
+			default:
+				return nil
 			}
 			if !nb.empty() {
 				raised, err := nb.flush(ctx, q, r.TenantID)
@@ -386,20 +466,23 @@ func (f *TripFollowUp) recheck(ctx context.Context) (int, EventResult, error) {
 			if ctx.Err() != nil {
 				return done, res, ctx.Err()
 			}
-			// one tap's failure must not hold back the others: logged, retried next round (until it ages out)
-			f.log.ErrorContext(ctx, "ingest: re-check of a no_trip tap failed", slog.Int64("event_id", r.ID),
-				slog.Int64("tenant_id", r.TenantID), slog.Any("error", err))
+			// one event's failure must not hold back the others: logged, retried next round (until it ages out)
+			f.log.ErrorContext(ctx, "ingest: re-check of a no_trip event failed", slog.Int64("event_id", r.ID),
+				slog.String("kind", r.Kind), slog.Int64("tenant_id", r.TenantID), slog.Any("error", err))
 			continue
 		}
 		done++
 		res.Boarded += one.Boarded
 		res.Alight += one.Alight
+		res.Pending += one.Pending
+		res.Withdrawn += one.Withdrawn
+		res.Waiting += one.Waiting
 		res.Duplicates += one.Duplicates
 		res.UnknownCards += one.UnknownCards
 		res.Alerts += one.Alerts
 	}
 	if done > 0 {
-		f.log.InfoContext(ctx, "ingest: no_trip taps taken by a started trip", slog.Int("taps", done),
+		f.log.InfoContext(ctx, "ingest: no_trip events taken by a started trip", slog.Int("events", done),
 			slog.Int("boarded", res.Boarded), slog.Int("alighted", res.Alight), slog.Int("duplicates", res.Duplicates))
 	}
 	return done, res, nil
