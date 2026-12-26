@@ -1,0 +1,48 @@
+{
+  "name": "rev-r-auto-end",
+  "description": "Rev R automatic trip end (M8R.29, docs/09 V37): a to_school trip auto-starts on Student-1's DOOR at Ghatlodia (started_by = auto); driver's phone reports GPS fixes outside campus at Ghatlodia and inside campus geofence at School gate; Student-1 and Student-2 board and get off at School gate; after IGN_OFF, the 2-min empty 0-card SCAN settles the pending got-offs and triggers automatic trip end (ended_by = auto, unit TRIP_END queued, arrived_school pushes queued, zero left_on_bus alerts).",
+  "rev_r": true,
+  "auto_start": true,
+  "route": {
+    "code": "R-29",
+    "direction": "to_school",
+    "speed_kmh": 25,
+    "dwell_s": 60,
+    "path": [
+      { "at": [23.03, 72.5], "stop": "Ghatlodia" },
+      { "at": [23.033, 72.504] },
+      { "at": [23.036, 72.508], "stop": "Sola" },
+      { "at": [23.039, 72.512] },
+      { "at": [23.042, 72.516], "stop": "School gate", "radius_m": 80 }
+    ]
+  },
+  "report_s": 30,
+  "students": [
+    { "name": "Student-1", "card": "E28011606000020800000291", "stop": "Ghatlodia", "guardians": 1 },
+    { "name": "Student-2", "card": "E28011606000020800000292", "stop": "Sola", "guardians": 1 }
+  ],
+  "actions": [
+    { "stop": "Ghatlodia", "offset_s": 10, "door": "Student-1", "dir": "in" },
+    { "stop": "Ghatlodia", "offset_s": 20, "crew_pos": true },
+    { "stop": "Sola", "offset_s": 10, "door": "Student-2", "dir": "in" },
+    { "stop": "School gate", "offset_s": 10, "door": "Student-1", "dir": "out" },
+    { "stop": "School gate", "offset_s": 20, "door": "Student-2", "dir": "out" },
+    { "stop": "School gate", "offset_s": 30, "crew_pos": true }
+  ],
+  "expect": {
+    "trip": { "started_by": "auto", "ended_by": "auto" },
+    "trip_end_command": true,
+    "trip_pushes": { "trip_started": 2, "arrived_school": 2 },
+    "boardings": [
+      { "student": "Student-1", "kind": "board", "stop": "", "method": "door" },
+      { "student": "Student-2", "kind": "board", "stop": "", "method": "door" },
+      { "student": "Student-1", "kind": "alight", "stop": "", "method": "door" },
+      { "student": "Student-2", "kind": "alight", "stop": "", "method": "door" }
+    ],
+    "tap_results": {},
+    "alerts": [],
+    "photos": 0,
+    "live": false,
+    "event_results": { "DOOR": { "board": 2, "alight": 2 }, "SCAN": { "scan": 4 } }
+  }
+}

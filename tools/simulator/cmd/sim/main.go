@@ -119,7 +119,7 @@ func dryRun(sc *scenario.Scenario, plan *motion.Plan, stdout, stderr io.Writer) 
 	}
 	for _, op := range res.Ops {
 		kind := map[device.OpKind]string{device.OpPublish: "publish", device.OpDrop: "drop",
-			device.OpReconnect: "reconnect"}[op.Kind]
+			device.OpReconnect: "reconnect", device.OpCrewPos: "crew_pos"}[op.Kind]
 		payload := string(op.Payload)
 		if strings.HasPrefix(op.Channel, "photo/") {
 			payload = fmt.Sprintf("<jpeg %d bytes>", len(op.Payload))
@@ -185,7 +185,7 @@ func live(ctx context.Context, o opts, sc *scenario.Scenario, plan *motion.Plan,
 					return check.Presence(wctx, pool, schools[i], online)
 				}
 			}
-			results[i], errs[i] = drive(ctx, o, tlsCfg, sc, plan, schools[i], runStart, watch, stdout)
+			results[i], errs[i] = drive(ctx, o, tlsCfg, sc, plan, schools[i], runStart, watch, pool, stdout)
 		})
 	}
 	wg.Wait()
@@ -198,6 +198,11 @@ func live(ctx context.Context, o opts, sc *scenario.Scenario, plan *motion.Plan,
 		if sc.UnitStart != nil { // the no_trip re-check runs in ingest after the unit's TRIP_START (NOTIFY sf_trips)
 			wctx, cancel := context.WithTimeout(ctx, 20*time.Second)
 			check.WaitTapResults(wctx, pool, sc, s)
+			cancel()
+		}
+		if sc.Expect.Trip != nil || sc.Expect.TripEndCommand {
+			wctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+			check.WaitTripEnd(wctx, pool, sc, s)
 			cancel()
 		}
 		if len(sc.Expect.Alerts) > 0 { // not_dropped comes from ingest's trip follow-up after the TRIP_END: the
@@ -330,7 +335,7 @@ func (u *unitConn) waitConfig(ctx context.Context, wait time.Duration, cards int
 type presenceWatch func(ctx context.Context, online bool) error
 
 func drive(ctx context.Context, o opts, tlsCfg *tls.Config, sc *scenario.Scenario, plan *motion.Plan, s seed.School,
-	runStart time.Time, watch presenceWatch, stdout io.Writer,
+	runStart time.Time, watch presenceWatch, pool *pgxpool.Pool, stdout io.Writer,
 ) (device.Result, error) {
 	u := &unitConn{o: o, tlsCfg: tlsCfg, s: s, tk: "_pool"}
 	if err := u.connect(ctx); err != nil {
@@ -400,6 +405,11 @@ func drive(ctx context.Context, o opts, tlsCfg *tls.Config, sc *scenario.Scenari
 				if err = watch(ctx, true); err == nil {
 					say(stdout, "school %s: unit shown online again\n", s.Label)
 				}
+			}
+		case device.OpCrewPos:
+			var fix device.CrewFix
+			if err = json.Unmarshal(op.Payload, &fix); err == nil {
+				err = seed.RecordCrewPosition(ctx, pool, s, fix.At, fix.Lat, fix.Lon, fix.AccuracyM)
 			}
 		}
 		if err != nil {
@@ -472,7 +482,7 @@ func attach(ctx context.Context, o opts, stdout io.Writer) error {
 	}()
 	say(stdout, "school %s (id %d): route %s, %d riders, unit %s, bus %d, trip %d\n", s.Code, s.TenantID, o.route,
 		len(sc.Students), s.Unit.UID, s.Vehicle, s.Trip)
-	res, err := drive(ctx, o, tlsCfg, sc, plan, s, runStart, nil, stdout)
+	res, err := drive(ctx, o, tlsCfg, sc, plan, s, runStart, nil, pool, stdout)
 	if err != nil {
 		return err
 	}

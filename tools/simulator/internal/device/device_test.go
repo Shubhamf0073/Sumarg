@@ -485,3 +485,50 @@ func TestRevRMissedAndGhost(t *testing.T) {
 		t.Fatalf("rev-r-not-on-bus scan whys = %v, want %v", whys, want)
 	}
 }
+
+// Rev R automatic trip end (M8R.29): emits OpCrewPos fixes outside and inside campus geofence without consuming seq,
+// and ends with 0-card empty-bus scans.
+func TestRevRAutoEnd(t *testing.T) {
+	sc, plan := load(t, "rev-r-auto-end")
+	if !sc.HasCrewPos() {
+		t.Fatal("HasCrewPos = false, want true")
+	}
+	res, err := Run(sc, plan, "SB-0A0A0D", testConfig(sc), start, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var fixes []CrewFix
+	for _, op := range res.Ops {
+		if op.Kind != OpCrewPos {
+			continue
+		}
+		var f CrewFix
+		if err := json.Unmarshal(op.Payload, &f); err != nil {
+			t.Fatal(err)
+		}
+		fixes = append(fixes, f)
+	}
+	if len(fixes) != 2 {
+		t.Fatalf("crew_pos ops = %d, want 2", len(fixes))
+	}
+	if fixes[0].Lat != 23.03 || fixes[0].Lon != 72.5 || fixes[1].Lat != 23.042 || fixes[1].Lon != 72.516 {
+		t.Fatalf("crew_pos coords = %+v, want [23.03,72.5] and [23.042,72.516]", fixes)
+	}
+	if int(res.LastSeq-res.FirstSeq+1) != res.Records+res.Events {
+		t.Fatalf("seq count mismatch with crew_pos: %d..%d vs %d+%d", res.FirstSeq, res.LastSeq, res.Records, res.Events)
+	}
+	var scans []protocol.ScanDetail
+	tels, _, _ := sent(t, res)
+	for _, tel := range tels {
+		for _, e := range tel.Evs {
+			if e.K == protocol.KindScan {
+				var d protocol.ScanDetail
+				_ = json.Unmarshal(e.D, &d)
+				scans = append(scans, d)
+			}
+		}
+	}
+	if len(scans) != 4 || scans[2].Why != protocol.ScanEmpty || scans[2].N != 0 || scans[3].N != 0 {
+		t.Fatalf("scans = %+v, want 4 scans ending with two 0-card empty scans", scans)
+	}
+}

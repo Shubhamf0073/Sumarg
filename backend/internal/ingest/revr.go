@@ -219,11 +219,12 @@ func uniq(s []string) []string {
 
 // scan settles a cabin scan (docs/05 §3): every pending door "got off" of the bus first (rows 3, 6; an empty-bus
 // scan too), then, on the trip running at the scan (empty-bus scans aside), the found and the on-board (rows 2,
-// 4, 5). Students are locked in key order (the manual-mark lock) before their boardings are read.
-func scan(ctx context.Context, q *platformq.Queries, ev storedEvent, res *EventResult, nb *notOnBusBatch) error {
+// 4, 5). Students are locked in key order (the manual-mark lock) before their boardings are read. Reports true when
+// this scan is a known 0-card stop/empty scan that may trigger M8R.29 auto-end post-commit.
+func scan(ctx context.Context, q *platformq.Queries, ev storedEvent, res *EventResult, nb *notOnBusBatch) (bool, error) {
 	var d scanIn
 	if err := json.Unmarshal(ev.D, &d); err != nil {
-		return fmt.Errorf("scan d: %w", err) // schema-validated; can't happen
+		return false, fmt.Errorf("scan d: %w", err) // schema-validated; can't happen
 	}
 	since := ev.At.Add(-lookback)
 	var prevCards []string
@@ -234,7 +235,7 @@ func scan(ctx context.Context, q *platformq.Queries, ev storedEvent, res *EventR
 		switch {
 		case errors.Is(err, pgx.ErrNoRows):
 		case err != nil:
-			return err
+			return false, err
 		default:
 			prevCards, prevKnown = r.ScanCards, r.Known
 		}
@@ -246,11 +247,14 @@ func scan(ctx context.Context, q *platformq.Queries, ev storedEvent, res *EventR
 	if !empty {
 		t, err := tripAt(ctx, q, ev, tripHint(d.Trip))
 		if err != nil {
-			return err
+			return false, err
 		}
 		trip = t
 	}
-	return scanOnTrip(ctx, q, ev, d, cards, known, trip, res, nb)
+	if err := scanOnTrip(ctx, q, ev, d, cards, known, trip, res, nb); err != nil {
+		return false, err
+	}
+	return known && len(cards) == 0 && (d.Why == protocol.ScanStop || d.Why == protocol.ScanEmpty), nil
 }
 
 // scanOnTrip applies a cabin scan on trip (nil = none at its time): updates unit_events.trip_id/scan_cards, settles

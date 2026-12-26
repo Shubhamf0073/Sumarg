@@ -70,6 +70,56 @@ func (q *Queries) AttachCampusScans(ctx context.Context, since time.Time) (int64
 	return result.RowsAffected(), nil
 }
 
+const busEventsForAutoEnd = `-- name: BusEventsForAutoEnd :many
+SELECT id, at, kind, coalesce(result, '')::text AS result, coalesce(d->>'why', '')::text AS why, scan_cards, trip_id
+FROM unit_events
+WHERE tenant_id = $1::bigint AND vehicle_id = $2::bigint
+  AND at >= $3::timestamptz
+  AND kind IN ('SCAN', 'DOOR', 'TAP', 'IGN_OFF', 'IGN_ON')
+ORDER BY at ASC, id ASC
+`
+
+type BusEventsForAutoEndRow struct {
+	ID        int64
+	At        time.Time
+	Kind      string
+	Result    string
+	Why       string
+	ScanCards []string
+	TripID    *int64
+}
+
+// M8R.29 automatic trip end: SCAN/DOOR/TAP/IGN_OFF/IGN_ON events on the bus since @since
+// (min(window_start, started_at - 30m) to include unsettled pre-start pending doors, no_trip recheck reads,
+// and pre-start ignition state), oldest first.
+func (q *Queries) BusEventsForAutoEnd(ctx context.Context, tenantID int64, vehicleID int64, since time.Time) ([]BusEventsForAutoEndRow, error) {
+	rows, err := q.db.Query(ctx, busEventsForAutoEnd, tenantID, vehicleID, since)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []BusEventsForAutoEndRow{}
+	for rows.Next() {
+		var i BusEventsForAutoEndRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.At,
+			&i.Kind,
+			&i.Result,
+			&i.Why,
+			&i.ScanCards,
+			&i.TripID,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const endStaleTrips = `-- name: EndStaleTrips :many
 UPDATE trips t
 SET status = 'completed', ended_by = 'auto', version = t.version + 1,
@@ -115,8 +165,8 @@ WHERE tenant_id = $3::bigint AND id = $4::bigint AND status = 'started' AND star
 RETURNING id
 `
 
-// Unit TRIP_END (by unit) / a new unit TRIP_START (by auto): the running trip ends at the event's time, never
-// before it started.
+// Unit TRIP_END (by unit) / a new unit TRIP_START or M8R.29 auto-end (by auto): the running trip ends at the
+// event's time, never before it started.
 func (q *Queries) EndTripAt(ctx context.Context, at time.Time, endedBy string, tenantID int64, iD int64) (int64, error) {
 	row := q.db.QueryRow(ctx, endTripAt,
 		at,
@@ -172,6 +222,23 @@ func (q *Queries) ExistingUnitEventSourceKeys(ctx context.Context, tenantID int6
 	return items, nil
 }
 
+const linkEmptyScanTrip = `-- name: LinkEmptyScanTrip :exec
+UPDATE unit_events SET trip_id = $1::bigint
+WHERE tenant_id = $2::bigint AND vehicle_id = $3::bigint AND id = $4::bigint
+  AND trip_id IS NULL AND kind = 'SCAN' AND d->>'why' = 'empty'
+`
+
+// M8R.29 automatic trip end: links the unattached empty-bus scan that ended the trip (scoped to tenant + vehicle).
+func (q *Queries) LinkEmptyScanTrip(ctx context.Context, tripID int64, tenantID int64, vehicleID int64, eventID int64) error {
+	_, err := q.db.Exec(ctx, linkEmptyScanTrip,
+		tripID,
+		tenantID,
+		vehicleID,
+		eventID,
+	)
+	return err
+}
+
 const lockBusTripsPlatform = `-- name: LockBusTripsPlatform :exec
 
 SELECT pg_advisory_xact_lock(2, $1::int)
@@ -205,6 +272,115 @@ func (q *Queries) LockNoTripEvent(ctx context.Context, tenantID int64, iD int64)
 	var id int64
 	err := row.Scan(&id)
 	return id, err
+}
+
+const lockRunningTripForAutoEnd = `-- name: LockRunningTripForAutoEnd :one
+SELECT t.id, t.tenant_id, t.route_id, t.vehicle_id, t.started_at, r.direction,
+       c.lat AS campus_lat, c.lon AS campus_lon, c.geofence_m AS campus_geofence_m,
+       GREATEST(
+           LEAST(t.started_at, ((t.service_date + r.planned_start) AT TIME ZONE 'Asia/Kolkata') - interval '30 minutes'),
+           coalesce((SELECT max(p.ended_at) FROM trips p
+                     WHERE p.tenant_id = t.tenant_id AND p.vehicle_id = t.vehicle_id AND p.id <> t.id
+                       AND p.started_at < t.started_at AND p.ended_at IS NOT NULL),
+                    '-infinity'::timestamptz)
+       )::timestamptz AS window_start,
+       coalesce((SELECT u.id FROM bus_units u
+                 WHERE u.tenant_id = t.tenant_id AND u.vehicle_id = t.vehicle_id AND u.status = 'installed'
+                 LIMIT 1), 0)::bigint AS installed_unit_id
+FROM trips t
+JOIN routes r ON r.tenant_id = t.tenant_id AND r.id = t.route_id
+JOIN campuses c ON c.tenant_id = r.tenant_id AND c.id = r.campus_id
+WHERE t.tenant_id = $1::bigint AND t.id = $2::bigint AND t.vehicle_id = $3::bigint
+  AND t.status = 'started'
+FOR UPDATE OF t SKIP LOCKED
+`
+
+type LockRunningTripForAutoEndRow struct {
+	ID              int64
+	TenantID        int64
+	RouteID         int64
+	VehicleID       int64
+	StartedAt       *time.Time
+	Direction       string
+	CampusLat       float64
+	CampusLon       float64
+	CampusGeofenceM int32
+	WindowStart     time.Time
+	InstalledUnitID int64
+}
+
+// M8R.29 automatic trip end (TripFollowUp): locks a running trip AFTER locks.BusTrips (key space 2).
+func (q *Queries) LockRunningTripForAutoEnd(ctx context.Context, tenantID int64, iD int64, vehicleID int64) (LockRunningTripForAutoEndRow, error) {
+	row := q.db.QueryRow(ctx, lockRunningTripForAutoEnd, tenantID, iD, vehicleID)
+	var i LockRunningTripForAutoEndRow
+	err := row.Scan(
+		&i.ID,
+		&i.TenantID,
+		&i.RouteID,
+		&i.VehicleID,
+		&i.StartedAt,
+		&i.Direction,
+		&i.CampusLat,
+		&i.CampusLon,
+		&i.CampusGeofenceM,
+		&i.WindowStart,
+		&i.InstalledUnitID,
+	)
+	return i, err
+}
+
+const lockRunningTripOnBusForAutoEnd = `-- name: LockRunningTripOnBusForAutoEnd :one
+SELECT t.id, t.tenant_id, t.route_id, t.vehicle_id, t.started_at, r.direction,
+       c.lat AS campus_lat, c.lon AS campus_lon, c.geofence_m AS campus_geofence_m,
+       GREATEST(
+           LEAST(t.started_at, ((t.service_date + r.planned_start) AT TIME ZONE 'Asia/Kolkata') - interval '30 minutes'),
+           coalesce((SELECT max(p.ended_at) FROM trips p
+                     WHERE p.tenant_id = t.tenant_id AND p.vehicle_id = t.vehicle_id AND p.id <> t.id
+                       AND p.started_at < t.started_at AND p.ended_at IS NOT NULL),
+                    '-infinity'::timestamptz)
+       )::timestamptz AS window_start,
+       coalesce((SELECT u.id FROM bus_units u
+                 WHERE u.tenant_id = t.tenant_id AND u.vehicle_id = t.vehicle_id AND u.status = 'installed'
+                 LIMIT 1), 0)::bigint AS installed_unit_id
+FROM trips t
+JOIN routes r ON r.tenant_id = t.tenant_id AND r.id = t.route_id
+JOIN campuses c ON c.tenant_id = r.tenant_id AND c.id = r.campus_id
+WHERE t.tenant_id = $1::bigint AND t.vehicle_id = $2::bigint AND t.status = 'started'
+FOR UPDATE OF t SKIP LOCKED
+`
+
+type LockRunningTripOnBusForAutoEndRow struct {
+	ID              int64
+	TenantID        int64
+	RouteID         int64
+	VehicleID       int64
+	StartedAt       *time.Time
+	Direction       string
+	CampusLat       float64
+	CampusLon       float64
+	CampusGeofenceM int32
+	WindowStart     time.Time
+	InstalledUnitID int64
+}
+
+// M8R.29 automatic trip end (StoreEvents post-commit pass): locks the bus's running trip AFTER locks.BusTrips.
+func (q *Queries) LockRunningTripOnBusForAutoEnd(ctx context.Context, tenantID int64, vehicleID int64) (LockRunningTripOnBusForAutoEndRow, error) {
+	row := q.db.QueryRow(ctx, lockRunningTripOnBusForAutoEnd, tenantID, vehicleID)
+	var i LockRunningTripOnBusForAutoEndRow
+	err := row.Scan(
+		&i.ID,
+		&i.TenantID,
+		&i.RouteID,
+		&i.VehicleID,
+		&i.StartedAt,
+		&i.Direction,
+		&i.CampusLat,
+		&i.CampusLon,
+		&i.CampusGeofenceM,
+		&i.WindowStart,
+		&i.InstalledUnitID,
+	)
+	return i, err
 }
 
 const lockScheduledTripForAutoStart = `-- name: LockScheduledTripForAutoStart :one
@@ -446,6 +622,81 @@ func (q *Queries) RunningTripOnBusPlatform(ctx context.Context, tenantID int64, 
 	return i, err
 }
 
+const runningTripsToAutoEnd = `-- name: RunningTripsToAutoEnd :many
+SELECT t.tenant_id, t.id, t.vehicle_id
+FROM trips t
+JOIN routes r ON r.tenant_id = t.tenant_id AND r.id = t.route_id
+JOIN campuses c ON c.tenant_id = r.tenant_id AND c.id = r.campus_id
+WHERE t.status = 'started' AND t.service_date >= $1::date
+  AND (t.tenant_id > $2::bigint
+       OR (t.tenant_id = $2::bigint AND t.id > $3::bigint))
+  AND EXISTS (
+      SELECT 1 FROM unit_events e
+      WHERE e.tenant_id = t.tenant_id AND e.vehicle_id = t.vehicle_id
+        AND e.at >= t.started_at
+        AND e.kind = 'SCAN' AND e.result = 'scan'
+        AND e.d->>'why' IN ('stop', 'empty')
+        AND e.scan_cards = '{}'::text[]
+        AND (e.trip_id = t.id OR (e.trip_id IS NULL AND e.d->>'why' = 'empty'))
+        AND NOT EXISTS (
+            SELECT 1 FROM unit_events e2
+            WHERE e2.tenant_id = t.tenant_id AND e2.vehicle_id = t.vehicle_id
+              AND e2.kind = 'SCAN'
+              AND (e2.at > e.at OR (e2.at = e.at AND e2.id > e.id))
+              AND (e2.scan_cards IS NULL OR cardinality(e2.scan_cards) > 0)
+        )
+        AND EXISTS (
+            SELECT 1 FROM trip_crew_positions tcp
+            JOIN crew cr ON cr.tenant_id = tcp.tenant_id AND cr.id = tcp.crew_id
+                         AND cr.id IN (t.driver_crew_id, t.attendant_crew_id)
+            JOIN users u ON u.tenant_id = cr.tenant_id AND u.id = cr.user_id AND u.is_active
+            WHERE tcp.tenant_id = t.tenant_id AND tcp.trip_id = t.id
+              AND tcp.at >= t.started_at
+              AND e.at <= tcp.at + interval '10 minutes'
+              AND 2 * 6371000 * asin(sqrt(power(sin(radians(c.lat - tcp.lat) / 2), 2)
+                    + cos(radians(tcp.lat)) * cos(radians(c.lat)) * power(sin(radians(c.lon - tcp.lon) / 2), 2))) <= c.geofence_m
+              AND NOT EXISTS (
+                  SELECT 1 FROM trip_crew_positions tcp2
+                  WHERE tcp2.tenant_id = tcp.tenant_id AND tcp2.trip_id = tcp.trip_id
+                    AND tcp2.crew_id = tcp.crew_id AND tcp2.at > tcp.at
+                    AND 2 * 6371000 * asin(sqrt(power(sin(radians(c.lat - tcp2.lat) / 2), 2)
+                          + cos(radians(tcp2.lat)) * cos(radians(c.lat)) * power(sin(radians(c.lon - tcp2.lon) / 2), 2))) > c.geofence_m
+              )
+        )
+  )
+ORDER BY t.tenant_id, t.id
+LIMIT 200
+`
+
+type RunningTripsToAutoEndRow struct {
+	TenantID  int64
+	ID        int64
+	VehicleID int64
+}
+
+// M8R.29 automatic trip end (TripFollowUp): keyset-paginated running trips since @day_before that have an unbroken
+// known 0-card stop/empty cabin scan paired with a fresh, unbroken in-geofence fix from a currently assigned, active
+// crew member. Exact per-crew cross-crew, ignition, recheck, manual-rider, and departure guards run in Go.
+func (q *Queries) RunningTripsToAutoEnd(ctx context.Context, dayBefore pgtype.Date, afterTenantID int64, afterID int64) ([]RunningTripsToAutoEndRow, error) {
+	rows, err := q.db.Query(ctx, runningTripsToAutoEnd, dayBefore, afterTenantID, afterID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []RunningTripsToAutoEndRow{}
+	for rows.Next() {
+		var i RunningTripsToAutoEndRow
+		if err := rows.Scan(&i.TenantID, &i.ID, &i.VehicleID); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const scheduledTripDueForAutoStart = `-- name: ScheduledTripDueForAutoStart :one
 SELECT t.id, ((t.service_date + r.planned_start) AT TIME ZONE 'Asia/Kolkata')::timestamptz AS planned_start_at
 FROM trips t
@@ -604,6 +855,54 @@ func (q *Queries) StartTripByUnit(ctx context.Context, at time.Time, tenantID in
 	return id, err
 }
 
+const tripBoardingSummaryForAutoEnd = `-- name: TripBoardingSummaryForAutoEnd :one
+SELECT (count(*) > 0)::boolean AS has_any_boarding,
+       (count(*) FILTER (WHERE b.kind = 'board') > 0)::boolean AS has_board,
+       coalesce(max(b.at) FILTER (WHERE b.kind = 'board'), 'epoch'::timestamptz)::timestamptz AS latest_board_at,
+       EXISTS (
+           SELECT 1 FROM (
+               SELECT DISTINCT ON (b2.student_id) b2.kind
+               FROM boardings b2
+               WHERE b2.tenant_id = $1::bigint AND b2.trip_id = $2::bigint AND b2.voided_at IS NULL
+               ORDER BY b2.student_id, b2.at DESC, b2.id DESC
+           ) last_b
+           WHERE last_b.kind = 'board'
+       )::boolean AS has_onboard_rider,
+       EXISTS (
+           SELECT 1 FROM (
+               SELECT DISTINCT ON (b2.student_id) b2.kind, b2.method
+               FROM boardings b2
+               WHERE b2.tenant_id = $1::bigint AND b2.trip_id = $2::bigint AND b2.voided_at IS NULL
+               ORDER BY b2.student_id, b2.at DESC, b2.id DESC
+           ) last_b
+           WHERE last_b.kind = 'board' AND last_b.method = 'manual'
+       )::boolean AS has_manual_onboard_rider
+FROM boardings b
+WHERE b.tenant_id = $1::bigint AND b.trip_id = $2::bigint AND b.voided_at IS NULL
+`
+
+type TripBoardingSummaryForAutoEndRow struct {
+	HasAnyBoarding        bool
+	HasBoard              bool
+	LatestBoardAt         time.Time
+	HasOnboardRider       bool
+	HasManualOnboardRider bool
+}
+
+// M8R.29 automatic trip end: non-voided boarding summary for the trip (including cardless manual onboard riders).
+func (q *Queries) TripBoardingSummaryForAutoEnd(ctx context.Context, tenantID int64, tripID int64) (TripBoardingSummaryForAutoEndRow, error) {
+	row := q.db.QueryRow(ctx, tripBoardingSummaryForAutoEnd, tenantID, tripID)
+	var i TripBoardingSummaryForAutoEndRow
+	err := row.Scan(
+		&i.HasAnyBoarding,
+		&i.HasBoard,
+		&i.LatestBoardAt,
+		&i.HasOnboardRider,
+		&i.HasManualOnboardRider,
+	)
+	return i, err
+}
+
 const tripCommandsDue = `-- name: TripCommandsDue :many
 SELECT x.type, x.trip_id, x.route_id, x.unit_id, x.at
 FROM (
@@ -649,6 +948,54 @@ func (q *Queries) TripCommandsDue(ctx context.Context, since time.Time) ([]TripC
 			&i.RouteID,
 			&i.UnitID,
 			&i.At,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const tripCrewPositionsForAutoEnd = `-- name: TripCrewPositionsForAutoEnd :many
+SELECT tcp.id, tcp.crew_id, tcp.at, tcp.lat, tcp.lon
+FROM trip_crew_positions tcp
+JOIN trips t ON t.tenant_id = tcp.tenant_id AND t.id = tcp.trip_id
+JOIN crew cr ON cr.tenant_id = tcp.tenant_id AND cr.id = tcp.crew_id
+             AND cr.id IN (t.driver_crew_id, t.attendant_crew_id)
+JOIN users u ON u.tenant_id = cr.tenant_id AND u.id = cr.user_id AND u.is_active
+WHERE tcp.tenant_id = $1::bigint AND tcp.trip_id = $2::bigint
+  AND tcp.at >= $3::timestamptz
+ORDER BY tcp.at ASC, tcp.id ASC
+`
+
+type TripCrewPositionsForAutoEndRow struct {
+	ID     int64
+	CrewID int64
+	At     time.Time
+	Lat    float64
+	Lon    float64
+}
+
+// M8R.29 automatic trip end: crew phone fixes on the running trip since started_at from currently assigned, active
+// crew members only (so deactivated or unassigned crew fixes never trigger or poison auto-end), oldest first.
+func (q *Queries) TripCrewPositionsForAutoEnd(ctx context.Context, tenantID int64, tripID int64, startedAt time.Time) ([]TripCrewPositionsForAutoEndRow, error) {
+	rows, err := q.db.Query(ctx, tripCrewPositionsForAutoEnd, tenantID, tripID, startedAt)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []TripCrewPositionsForAutoEndRow{}
+	for rows.Next() {
+		var i TripCrewPositionsForAutoEndRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.CrewID,
+			&i.At,
+			&i.Lat,
+			&i.Lon,
 		); err != nil {
 			return nil, err
 		}

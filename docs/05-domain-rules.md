@@ -42,6 +42,24 @@
     Runs under `locks.BusTrips` (after locking the scheduled trip row), refreshing `trips.unit_id` to the currently
     installed unit, auto-ending any older still-running trip on the bus (`ended_by` `auto`), queuing unit `TRIP_START`
     and `trip_started` pushes (and `arrived_school` if a position matches).
+  - **Automatic trip end** (M8R.29; human decisions 2026-12-18 V37, 2026-12-26 V37): a running trip ends
+    automatically (`ended_by` `auto`, `ended_at` = `GREATEST(started_at, scan_at, fix_at)` clamped `<= now`) under
+    `locks.BusTrips` (taken before locking the running trip row, preserving `Row(T_scheduled) → BusTrips →
+    Row(T_started)`) when an unbroken known 0-card cabin scan (`SCAN` `why` `stop` or `empty`, `scan_cards = '{}'`,
+    excluding unattached `empty` scans whose preceding `IGN_OFF` occurred before `started_at`, after settling pending
+    door reads and rechecking pre-start `no_trip` reads; an ending `empty` scan links `trip_id`) pairs with an
+    unbroken per-crew in-campus `trip_crew_positions` visit from the trip's currently assigned, active driver or
+    attendant (`<= geofence_m`, no newer fix outside `geofence_m` for that crew member, not contradicted by another
+    active assigned crew member's latest fix outside `geofence_m + 100 m` at/after campus entry, `scan_at <=
+    fix_latest + 10 min`), once the trip has departed/operated (`from_school`: prior fix by that crew member outside
+    `geofence_m + 100 m` and no rider's latest non-voided boarding is `board`; `to_school`: a non-voided boarding —
+    with no boarding after campus entry when that phone never left campus, and requiring prior departure + campus
+    entry after latest boarding if a cardless manual rider is on board — or a prior fix by that crew member outside
+    `geofence_m + 100 m`; a scan older than `fix_onset − 10 min` also requires no rider's latest non-voided boarding
+    to be `board`). Evaluated in a post-commit transaction after `StoreEvents` stores a
+    0-card scan and in ingest's `TripFollowUp` (woken on `sf_trips` when `POST /api/crew/trips/{id}/positions` stores
+    an in-geofence fix), queuing unit `TRIP_END` and `arrived_school` pushes (using the campus fix); trips without
+    phone GPS or parked off-campus still end in the 00:30 IST stale sweep.
   - The **school** (Trips page, `transport`; human decisions 2026-12-18 V21, 2026-12-21) starts today's scheduled
     trip or ends a started one (any day's) with the page's version, `started_by` / `ended_by admin`, under the
     driver's rules below (one running trip per bus — the user confirms ending it —, the trip pushes, the unit's

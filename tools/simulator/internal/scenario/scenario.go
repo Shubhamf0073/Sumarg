@@ -90,6 +90,9 @@ type Action struct {
 	Dir    string `json:"dir,omitempty"`
 	Missed bool   `json:"missed,omitempty"`
 	Ghost  bool   `json:"ghost,omitempty"`
+	// CrewPos (M8R.30 / M8R.29): driver phone GPS fix at Stop (or At if set), OffsetS after arriving at Stop.
+	CrewPos bool        `json:"crew_pos,omitempty"`
+	At      *[2]float64 `json:"at,omitempty"`
 }
 
 // WantsPhoto reports whether a tap sends a photo.
@@ -127,6 +130,8 @@ type Expect struct {
 	Trip *TripExpect `json:"trip,omitempty"`
 	// TripStartedBy checks trips.started_by (and status in started/completed) when the trip may still be running (Rev R).
 	TripStartedBy string `json:"trip_started_by,omitempty"`
+	// TripEndCommand (M8R.29): unit_commands holds a queued/sent/acked TRIP_END command for the bus's unit and trip.
+	TripEndCommand bool `json:"trip_end_command,omitempty"`
 	// TripPushes counts the school's trip_started / arrived_school push rows (M4.4b), checked when given.
 	TripPushes map[string]int `json:"trip_pushes,omitempty"`
 	// SOS checks every SOS alert of the school (M4.5), when given.
@@ -325,8 +330,16 @@ func (sc *Scenario) validate() error {
 		if a.Missed && a.Ghost {
 			bad("actions[%d]: a door action is missed or ghost, not both", i)
 		}
+		if a.CrewPos {
+			n++
+			if a.At != nil && (a.At[0] < -90 || a.At[0] > 90 || a.At[1] < -180 || a.At[1] > 180 || (a.At[0] == 0 && a.At[1] == 0)) {
+				bad("actions[%d]: bad crew_pos coordinates", i)
+			}
+		} else if a.At != nil {
+			bad("actions[%d]: at only with crew_pos", i)
+		}
 		if n != 1 {
-			bad("actions[%d]: exactly one of tap, uid, sos, door", i)
+			bad("actions[%d]: exactly one of tap, uid, sos, door, crew_pos", i)
 		}
 		if sc.RevR && (a.Tap != "" || a.UID != "") {
 			bad("actions[%d]: a Rev R unit takes no taps (door actions)", i)
@@ -435,4 +448,9 @@ func (sc *Scenario) StudentByName(name string) (Student, bool) {
 		}
 	}
 	return Student{}, false
+}
+
+// HasCrewPos reports whether the scenario simulates any crew phone GPS fixes.
+func (sc *Scenario) HasCrewPos() bool {
+	return slices.ContainsFunc(sc.Actions, func(a Action) bool { return a.CrewPos })
 }

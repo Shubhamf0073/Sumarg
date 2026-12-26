@@ -23,11 +23,156 @@ WHERE tenant_id = @tenant_id::bigint AND vehicle_id = @vehicle_id::bigint AND st
 FOR UPDATE;
 
 -- name: EndTripAt :one
--- Unit TRIP_END (by unit) / a new unit TRIP_START (by auto): the running trip ends at the event's time, never
--- before it started.
+-- Unit TRIP_END (by unit) / a new unit TRIP_START or M8R.29 auto-end (by auto): the running trip ends at the
+-- event's time, never before it started.
 UPDATE trips SET status = 'completed', ended_at = @at::timestamptz, ended_by = @ended_by::text, version = version + 1
 WHERE tenant_id = @tenant_id::bigint AND id = @id::bigint AND status = 'started' AND started_at <= @at::timestamptz
 RETURNING id;
+
+-- name: RunningTripsToAutoEnd :many
+-- M8R.29 automatic trip end (TripFollowUp): keyset-paginated running trips since @day_before that have an unbroken
+-- known 0-card stop/empty cabin scan paired with a fresh, unbroken in-geofence fix from a currently assigned, active
+-- crew member. Exact per-crew cross-crew, ignition, recheck, manual-rider, and departure guards run in Go.
+SELECT t.tenant_id, t.id, t.vehicle_id
+FROM trips t
+JOIN routes r ON r.tenant_id = t.tenant_id AND r.id = t.route_id
+JOIN campuses c ON c.tenant_id = r.tenant_id AND c.id = r.campus_id
+WHERE t.status = 'started' AND t.service_date >= @day_before::date
+  AND (t.tenant_id > @after_tenant_id::bigint
+       OR (t.tenant_id = @after_tenant_id::bigint AND t.id > @after_id::bigint))
+  AND EXISTS (
+      SELECT 1 FROM unit_events e
+      WHERE e.tenant_id = t.tenant_id AND e.vehicle_id = t.vehicle_id
+        AND e.at >= t.started_at
+        AND e.kind = 'SCAN' AND e.result = 'scan'
+        AND e.d->>'why' IN ('stop', 'empty')
+        AND e.scan_cards = '{}'::text[]
+        AND (e.trip_id = t.id OR (e.trip_id IS NULL AND e.d->>'why' = 'empty'))
+        AND NOT EXISTS (
+            SELECT 1 FROM unit_events e2
+            WHERE e2.tenant_id = t.tenant_id AND e2.vehicle_id = t.vehicle_id
+              AND e2.kind = 'SCAN'
+              AND (e2.at > e.at OR (e2.at = e.at AND e2.id > e.id))
+              AND (e2.scan_cards IS NULL OR cardinality(e2.scan_cards) > 0)
+        )
+        AND EXISTS (
+            SELECT 1 FROM trip_crew_positions tcp
+            JOIN crew cr ON cr.tenant_id = tcp.tenant_id AND cr.id = tcp.crew_id
+                         AND cr.id IN (t.driver_crew_id, t.attendant_crew_id)
+            JOIN users u ON u.tenant_id = cr.tenant_id AND u.id = cr.user_id AND u.is_active
+            WHERE tcp.tenant_id = t.tenant_id AND tcp.trip_id = t.id
+              AND tcp.at >= t.started_at
+              AND e.at <= tcp.at + interval '10 minutes'
+              AND 2 * 6371000 * asin(sqrt(power(sin(radians(c.lat - tcp.lat) / 2), 2)
+                    + cos(radians(tcp.lat)) * cos(radians(c.lat)) * power(sin(radians(c.lon - tcp.lon) / 2), 2))) <= c.geofence_m
+              AND NOT EXISTS (
+                  SELECT 1 FROM trip_crew_positions tcp2
+                  WHERE tcp2.tenant_id = tcp.tenant_id AND tcp2.trip_id = tcp.trip_id
+                    AND tcp2.crew_id = tcp.crew_id AND tcp2.at > tcp.at
+                    AND 2 * 6371000 * asin(sqrt(power(sin(radians(c.lat - tcp2.lat) / 2), 2)
+                          + cos(radians(tcp2.lat)) * cos(radians(c.lat)) * power(sin(radians(c.lon - tcp2.lon) / 2), 2))) > c.geofence_m
+              )
+        )
+  )
+ORDER BY t.tenant_id, t.id
+LIMIT 200;
+
+-- name: LockRunningTripForAutoEnd :one
+-- M8R.29 automatic trip end (TripFollowUp): locks a running trip AFTER locks.BusTrips (key space 2).
+SELECT t.id, t.tenant_id, t.route_id, t.vehicle_id, t.started_at, r.direction,
+       c.lat AS campus_lat, c.lon AS campus_lon, c.geofence_m AS campus_geofence_m,
+       GREATEST(
+           LEAST(t.started_at, ((t.service_date + r.planned_start) AT TIME ZONE 'Asia/Kolkata') - interval '30 minutes'),
+           coalesce((SELECT max(p.ended_at) FROM trips p
+                     WHERE p.tenant_id = t.tenant_id AND p.vehicle_id = t.vehicle_id AND p.id <> t.id
+                       AND p.started_at < t.started_at AND p.ended_at IS NOT NULL),
+                    '-infinity'::timestamptz)
+       )::timestamptz AS window_start,
+       coalesce((SELECT u.id FROM bus_units u
+                 WHERE u.tenant_id = t.tenant_id AND u.vehicle_id = t.vehicle_id AND u.status = 'installed'
+                 LIMIT 1), 0)::bigint AS installed_unit_id
+FROM trips t
+JOIN routes r ON r.tenant_id = t.tenant_id AND r.id = t.route_id
+JOIN campuses c ON c.tenant_id = r.tenant_id AND c.id = r.campus_id
+WHERE t.tenant_id = @tenant_id::bigint AND t.id = @id::bigint AND t.vehicle_id = @vehicle_id::bigint
+  AND t.status = 'started'
+FOR UPDATE OF t SKIP LOCKED;
+
+-- name: LockRunningTripOnBusForAutoEnd :one
+-- M8R.29 automatic trip end (StoreEvents post-commit pass): locks the bus's running trip AFTER locks.BusTrips.
+SELECT t.id, t.tenant_id, t.route_id, t.vehicle_id, t.started_at, r.direction,
+       c.lat AS campus_lat, c.lon AS campus_lon, c.geofence_m AS campus_geofence_m,
+       GREATEST(
+           LEAST(t.started_at, ((t.service_date + r.planned_start) AT TIME ZONE 'Asia/Kolkata') - interval '30 minutes'),
+           coalesce((SELECT max(p.ended_at) FROM trips p
+                     WHERE p.tenant_id = t.tenant_id AND p.vehicle_id = t.vehicle_id AND p.id <> t.id
+                       AND p.started_at < t.started_at AND p.ended_at IS NOT NULL),
+                    '-infinity'::timestamptz)
+       )::timestamptz AS window_start,
+       coalesce((SELECT u.id FROM bus_units u
+                 WHERE u.tenant_id = t.tenant_id AND u.vehicle_id = t.vehicle_id AND u.status = 'installed'
+                 LIMIT 1), 0)::bigint AS installed_unit_id
+FROM trips t
+JOIN routes r ON r.tenant_id = t.tenant_id AND r.id = t.route_id
+JOIN campuses c ON c.tenant_id = r.tenant_id AND c.id = r.campus_id
+WHERE t.tenant_id = @tenant_id::bigint AND t.vehicle_id = @vehicle_id::bigint AND t.status = 'started'
+FOR UPDATE OF t SKIP LOCKED;
+
+-- name: TripCrewPositionsForAutoEnd :many
+-- M8R.29 automatic trip end: crew phone fixes on the running trip since started_at from currently assigned, active
+-- crew members only (so deactivated or unassigned crew fixes never trigger or poison auto-end), oldest first.
+SELECT tcp.id, tcp.crew_id, tcp.at, tcp.lat, tcp.lon
+FROM trip_crew_positions tcp
+JOIN trips t ON t.tenant_id = tcp.tenant_id AND t.id = tcp.trip_id
+JOIN crew cr ON cr.tenant_id = tcp.tenant_id AND cr.id = tcp.crew_id
+             AND cr.id IN (t.driver_crew_id, t.attendant_crew_id)
+JOIN users u ON u.tenant_id = cr.tenant_id AND u.id = cr.user_id AND u.is_active
+WHERE tcp.tenant_id = @tenant_id::bigint AND tcp.trip_id = @trip_id::bigint
+  AND tcp.at >= @started_at::timestamptz
+ORDER BY tcp.at ASC, tcp.id ASC;
+
+-- name: BusEventsForAutoEnd :many
+-- M8R.29 automatic trip end: SCAN/DOOR/TAP/IGN_OFF/IGN_ON events on the bus since @since
+-- (min(window_start, started_at - 30m) to include unsettled pre-start pending doors, no_trip recheck reads,
+-- and pre-start ignition state), oldest first.
+SELECT id, at, kind, coalesce(result, '')::text AS result, coalesce(d->>'why', '')::text AS why, scan_cards, trip_id
+FROM unit_events
+WHERE tenant_id = @tenant_id::bigint AND vehicle_id = @vehicle_id::bigint
+  AND at >= @since::timestamptz
+  AND kind IN ('SCAN', 'DOOR', 'TAP', 'IGN_OFF', 'IGN_ON')
+ORDER BY at ASC, id ASC;
+
+-- name: TripBoardingSummaryForAutoEnd :one
+-- M8R.29 automatic trip end: non-voided boarding summary for the trip (including cardless manual onboard riders).
+SELECT (count(*) > 0)::boolean AS has_any_boarding,
+       (count(*) FILTER (WHERE b.kind = 'board') > 0)::boolean AS has_board,
+       coalesce(max(b.at) FILTER (WHERE b.kind = 'board'), 'epoch'::timestamptz)::timestamptz AS latest_board_at,
+       EXISTS (
+           SELECT 1 FROM (
+               SELECT DISTINCT ON (b2.student_id) b2.kind
+               FROM boardings b2
+               WHERE b2.tenant_id = @tenant_id::bigint AND b2.trip_id = @trip_id::bigint AND b2.voided_at IS NULL
+               ORDER BY b2.student_id, b2.at DESC, b2.id DESC
+           ) last_b
+           WHERE last_b.kind = 'board'
+       )::boolean AS has_onboard_rider,
+       EXISTS (
+           SELECT 1 FROM (
+               SELECT DISTINCT ON (b2.student_id) b2.kind, b2.method
+               FROM boardings b2
+               WHERE b2.tenant_id = @tenant_id::bigint AND b2.trip_id = @trip_id::bigint AND b2.voided_at IS NULL
+               ORDER BY b2.student_id, b2.at DESC, b2.id DESC
+           ) last_b
+           WHERE last_b.kind = 'board' AND last_b.method = 'manual'
+       )::boolean AS has_manual_onboard_rider
+FROM boardings b
+WHERE b.tenant_id = @tenant_id::bigint AND b.trip_id = @trip_id::bigint AND b.voided_at IS NULL;
+
+-- name: LinkEmptyScanTrip :exec
+-- M8R.29 automatic trip end: links the unattached empty-bus scan that ended the trip (scoped to tenant + vehicle).
+UPDATE unit_events SET trip_id = @trip_id::bigint
+WHERE tenant_id = @tenant_id::bigint AND vehicle_id = @vehicle_id::bigint AND id = @event_id::bigint
+  AND trip_id IS NULL AND kind = 'SCAN' AND d->>'why' = 'empty';
 
 -- name: StartTripByUnit :one
 -- Unit TRIP_START: the scheduled trip runs from the event's time (started_by unit). No inspection gate: the bus is

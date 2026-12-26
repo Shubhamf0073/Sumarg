@@ -2,9 +2,8 @@
   "schema_version": 1,
   "project": "Sumarg",
   "milestone": "M8R",
-  "active_task": "M8R.29",
+  "active_task": "M8R.6",
   "active_task_tags": [
-    "opus",
     "review"
   ],
   "phase": "READY",
@@ -14,8 +13,8 @@
   "last_surface": "cli",
   "last_agent": "mgr-eng-lead",
   "last_model": "gemini-4-neon",
-  "last_updated_utc": "2026-12-26T04:10:30Z",
-  "base_commit": "ff12967",
+  "last_updated_utc": "2026-12-26T13:00:00Z",
+  "base_commit": "a757c20",
   "step_limits": {
     "jr-repo-scout": 10,
     "exec-cto": 15,
@@ -23,6 +22,7 @@
     "ops-support": 18,
     "jr-test-sim": 20,
     "jr-ui-i18n": 20,
+    "jr-kotlin-ui": 20,
     "mgr-tpm-release": 20,
     "qa-verifier": 20,
     "chaos-breaker": 25,
@@ -30,9 +30,11 @@
     "sec-auditor": 25,
     "customer-india": 25,
     "mgr-eng-lead": 30,
+    "sr-design-director": 30,
     "sr-firmware-hw": 30,
     "sr-backend-go": 35,
     "sr-client-ux": 35,
+    "sr-android-kotlin": 35,
     "default": 30
   },
   "gates": {
@@ -45,10 +47,10 @@
   "modified_files": [],
   "recommended_next": {
     "surface": "cli",
-    "agent": "exec-cpo",
-    "model": "gemini-4-carbon",
+    "agent": "mgr-eng-lead",
+    "model": "gemini-4-neon",
     "effort": "high",
-    "prompt": "/decide Resolve M8R.29 open edge cases (V37 automatic trip end: qualifying 0-card known cabin scans vs from_school departure guard, scan-to-phone-GPS time/geofence pairing window, and evaluation in both ingest and crew positions)."
+    "prompt": "/next Build M8R.6 Rev R pure C++17 firmware logic in firmware/src/logic/ (OUT/AT_DOOR/IN card table, door watch, 20s post-move 12s 4-antenna cabin scan, campus departure scans, accelerometer+ignition motion state, 2 & 10 min empty-bus scans, M8R.3 change-only codec output, and make fw-test host suite)."
   },
   "last_stop_verification": "CLEAN"
 }

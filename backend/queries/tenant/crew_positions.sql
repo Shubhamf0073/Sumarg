@@ -3,11 +3,14 @@
 -- as driver or attendant. Used only for the M8R.29 campus-return trip-end check, never for live maps.
 
 -- name: CrewPositionTrip :one
--- Phone position report: the trip and my crew id, only if I am its driver or attendant (no row → 404).
-SELECT t.id, t.status, t.started_at, c.id AS crew_id
+-- Phone position report: the trip, its campus geofence, and my crew id, only if I am its driver or attendant (no row → 404).
+SELECT t.id, t.status, t.started_at, cr.id AS crew_id,
+       c.lat AS campus_lat, c.lon AS campus_lon, c.geofence_m AS campus_geofence_m
 FROM trips t
-JOIN crew c ON c.tenant_id = t.tenant_id AND c.user_id = @user_id::bigint
-           AND c.id IN (t.driver_crew_id, t.attendant_crew_id)
+JOIN routes r ON r.tenant_id = t.tenant_id AND r.id = t.route_id
+JOIN campuses c ON c.tenant_id = r.tenant_id AND c.id = r.campus_id
+JOIN crew cr ON cr.tenant_id = t.tenant_id AND cr.user_id = @user_id::bigint
+            AND cr.id IN (t.driver_crew_id, t.attendant_crew_id)
 WHERE t.id = @id::bigint;
 
 -- name: InsertTripCrewPositions :execrows

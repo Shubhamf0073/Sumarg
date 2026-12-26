@@ -20,11 +20,37 @@ import (
 )
 
 const (
+	earthRadiusM          = 6371000.0
 	maxAccuracyM  float32 = 200
-	maxFutureSkew         = 5 * time.Minute
 	preStartGrace         = 5 * time.Minute
 	maxFixAge             = 24 * time.Hour
 )
+
+// haversineM returns the great-circle distance in metres between two WGS84 coordinates (matching the SQL formula).
+func haversineM(lat1, lon1, lat2, lon2 float64) float64 {
+	const rad = math.Pi / 180
+	dLat := (lat2 - lat1) * rad / 2
+	dLon := (lon2 - lon1) * rad / 2
+	a := math.Sin(dLat)*math.Sin(dLat) +
+		math.Cos(lat1*rad)*math.Cos(lat2*rad)*math.Sin(dLon)*math.Sin(dLon)
+	if a < 0 {
+		a = 0
+	} else if a > 1 {
+		a = 1
+	}
+	return 2 * earthRadiusM * math.Asin(math.Sqrt(a))
+}
+
+// anyFixInCampus reports whether at least one valid fix lies within the campus geofence radius.
+func anyFixInCampus(fixes []cleanFix, campusLat, campusLon float64, geofenceM int32) bool {
+	limit := float64(geofenceM)
+	for _, f := range fixes {
+		if haversineM(campusLat, campusLon, f.Lat, f.Lon) <= limit {
+			return true
+		}
+	}
+	return false
+}
 
 var (
 	errNotFound    = httpx.NewError(http.StatusNotFound, "not_found", "No such trip.")
@@ -50,7 +76,6 @@ func filterFixes(in []FixIn, now time.Time, startedAt *time.Time) []cleanFix {
 			oldest = grace
 		}
 	}
-	futureCap := now.Add(maxFutureSkew)
 	byAt := make(map[int64]int, len(in))
 	out := make([]cleanFix, 0, len(in))
 	rawAt := make([]time.Time, 0, len(in))
@@ -72,7 +97,7 @@ func filterFixes(in []FixIn, now time.Time, startedAt *time.Time) []cleanFix {
 		}
 		orig := f.At.UTC()
 		at := orig
-		if at.After(futureCap) {
+		if at.After(now) {
 			at = now
 		}
 		if at.Before(oldest) {
@@ -142,6 +167,11 @@ func report(ctx context.Context, tripID int64, in ReportRequest) (*ReportResult,
 	stored, err := q.InsertTripCrewPositions(ctx, tripID, t.CrewID, now, payload)
 	if err != nil {
 		return nil, fmt.Errorf("crew positions: insert: %w", err)
+	}
+	if stored > 0 && anyFixInCampus(valid, t.CampusLat, t.CampusLon, t.CampusGeofenceM) {
+		if err := q.NotifyTrips(ctx); err != nil {
+			return nil, fmt.Errorf("crew positions: notify trips: %w", err)
+		}
 	}
 	return &ReportResult{Stored: int(stored), Ignored: len(in.Fixes) - int(stored)}, nil
 }

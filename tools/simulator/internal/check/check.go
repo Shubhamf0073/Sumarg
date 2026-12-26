@@ -201,6 +201,17 @@ func Run(ctx context.Context, pool *pgxpool.Pool, sc *scenario.Scenario, s seed.
 				fail("trip started_by: %q, want %q", startedBy, sc.Expect.TripStartedBy)
 			}
 		}
+		if sc.Expect.TripEndCommand {
+			var n int
+			if err := tx.QueryRow(ctx, `SELECT count(*) FROM unit_commands
+				WHERE unit_id = $1 AND cmd->>'type' = 'TRIP_END' AND cmd->'p'->>'trip' = $2::bigint::text`,
+				s.Unit.ID, s.Trip).Scan(&n); err != nil {
+				return fmt.Errorf("trip_end_command: %w", err)
+			}
+			if n != 1 {
+				fail("trip_end_command: got %d TRIP_END commands for trip %d, want 1", n, s.Trip)
+			}
+		}
 
 		// Trip pushes (M4.4b): trip_started / arrived_school per guardian, once per trip.
 		if want := sc.Expect.TripPushes; want != nil {
@@ -429,8 +440,12 @@ func tripStops(ctx context.Context, tx pgx.Tx, sc *scenario.Scenario, s seed.Sch
 		return fmt.Errorf("trip_stops: %w", err)
 	}
 	if sc.RevR { // no positions from a Rev R unit: stop arrivals come from the tracker (M8R.2), none until then
-		if len(got) != 0 {
-			fail("trip_stops: %d rows from a Rev R unit with no positions", len(got))
+		// MarkSkippedStops may write skipped=true rows once a trip completes, never arrived/departed timestamps.
+		for _, r := range got {
+			if r.arrived != nil || r.departed != nil {
+				fail("trip_stops: stop arrival/departure from a Rev R unit with no positions")
+				break
+			}
 		}
 		return nil
 	}
@@ -564,6 +579,46 @@ func WaitAlerts(ctx context.Context, pool *pgxpool.Pool, sc *scenario.Scenario, 
 			return tx.QueryRow(ctx, `SELECT count(*) FROM alerts WHERE tenant_id = $1`, s.TenantID).Scan(&n)
 		})
 		if err == nil && n >= len(sc.Expect.Alerts) {
+			return
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+		}
+	}
+}
+
+// WaitTripEnd waits (until ctx ends) for the trip to be completed and, when Expect.TripEndCommand is set, for its
+// TRIP_END command to be queued in unit_commands by ingest's TripFollowUp (M8R.29). Run reports any mismatch.
+func WaitTripEnd(ctx context.Context, pool *pgxpool.Pool, sc *scenario.Scenario, s seed.School) {
+	t := time.NewTicker(250 * time.Millisecond)
+	defer t.Stop()
+	for {
+		var done bool
+		err := platformdb.InPlatformReadOnly(ctx, pool, func(tx pgx.Tx) error {
+			var status string
+			if err := tx.QueryRow(ctx, `SELECT status FROM trips WHERE tenant_id = $1 AND id = $2`,
+				s.TenantID, s.Trip).Scan(&status); err != nil {
+				return err
+			}
+			if status != "completed" {
+				return nil
+			}
+			if !sc.Expect.TripEndCommand {
+				done = true
+				return nil
+			}
+			var cmds int
+			if err := tx.QueryRow(ctx, `SELECT count(*) FROM unit_commands
+				WHERE unit_id = $1 AND cmd->>'type' = 'TRIP_END' AND cmd->'p'->>'trip' = $2::bigint::text`,
+				s.Unit.ID, s.Trip).Scan(&cmds); err != nil {
+				return err
+			}
+			done = cmds >= 1
+			return nil
+		})
+		if err == nil && done {
 			return
 		}
 		select {

@@ -34,14 +34,15 @@ const HWRev = "sim"
 
 // School is one seeded school and the ids the run and the checks need.
 type School struct {
-	Label    string // "a" / "b"
-	TenantID int64
-	Code     string
-	Vehicle  int64
-	Route    int64
-	Trip     int64
-	Stops    map[string]int64 // stop name → id
-	Students map[string]int64 // student name → id
+	Label        string // "a" / "b"
+	TenantID     int64
+	Code         string
+	Vehicle      int64
+	Route        int64
+	Trip         int64
+	DriverCrewID int64
+	Stops        map[string]int64 // stop name → id
+	Students     map[string]int64 // student name → id
 	// Guardians per student id (count of active links).
 	Guardians map[int64]int
 	Unit      Unit
@@ -181,6 +182,21 @@ func Seed(ctx context.Context, pool *pgxpool.Pool, sc *scenario.Scenario, plan *
 			VALUES ($1, 'Sim owner', '9000000000', 'owner', 'x')`, s.TenantID); err != nil {
 			return err
 		}
+		var driverCrew *int64
+		if sc.HasCrewPos() {
+			var driverUser int64
+			if err := q("driver user", `INSERT INTO users (tenant_id, name, mobile, role, pin_hash)
+				VALUES ($1, 'Sim driver', '9000000001', 'driver', 'x') RETURNING id`,
+				&driverUser, s.TenantID); err != nil {
+				return err
+			}
+			if err := q("driver crew", `INSERT INTO crew (tenant_id, user_id, kind, licence_no, licence_expiry)
+				VALUES ($1, $2, 'driver', 'GJ0120200000001', '2030-12-31') RETURNING id`,
+				&s.DriverCrewID, s.TenantID, driverUser); err != nil {
+				return err
+			}
+			driverCrew = &s.DriverCrewID
+		}
 		reg := fmt.Sprintf("GJ01SM%04d", s.TenantID%10000)
 		if err := q("bus", `INSERT INTO vehicles (tenant_id, campus_id, reg_no, label, seats) VALUES ($1, $2, $3, 'Sim Bus', 40)
 			RETURNING id`, &s.Vehicle, s.TenantID, campus, reg); err != nil {
@@ -192,11 +208,11 @@ func Seed(ctx context.Context, pool *pgxpool.Pool, sc *scenario.Scenario, plan *
 				pts = append(pts, w.At)
 			}
 		}
-		if err := q("route", `INSERT INTO routes (tenant_id, campus_id, code, name, direction, vehicle_id, planned_start,
-			polyline, distance_m) VALUES ($1, $2, $3, $4, $5, $6, ($9::timestamptz AT TIME ZONE 'Asia/Kolkata')::time, $7, $8)
-			RETURNING id`, &s.Route, s.TenantID,
-			campus, sc.Route.Code, "Sim "+sc.Route.Code, sc.Route.Direction, s.Vehicle, motion.EncodePolyline(pts),
-			int32(plan.DistanceM), runStart); err != nil { // planned at the run's start: the no_trip re-check window
+		if err := q("route", `INSERT INTO routes (tenant_id, campus_id, code, name, direction, vehicle_id, driver_crew_id,
+			planned_start, polyline, distance_m) VALUES ($1, $2, $3, $4, $5, $6, $7,
+			($10::timestamptz AT TIME ZONE 'Asia/Kolkata')::time, $8, $9) RETURNING id`, &s.Route, s.TenantID,
+			campus, sc.Route.Code, "Sim "+sc.Route.Code, sc.Route.Direction, s.Vehicle, driverCrew,
+			motion.EncodePolyline(pts), int32(plan.DistanceM), runStart); err != nil { // planned at the run's start: the no_trip re-check window
 			return err
 		}
 		seq := 0
@@ -273,18 +289,38 @@ func Seed(ctx context.Context, pool *pgxpool.Pool, sc *scenario.Scenario, plan *
 			return err
 		}
 		if sc.UnitStart != nil || sc.AutoStart { // scheduled: the unit starts it (TRIP_START) or M8R.26 auto-starts it
-			return q("trip", `INSERT INTO trips (tenant_id, route_id, service_date, vehicle_id, unit_id)
-				VALUES ($1, $2, ($3::timestamptz AT TIME ZONE 'Asia/Kolkata')::date, $4, $5) RETURNING id`,
-				&s.Trip, s.TenantID, s.Route, runStart, s.Vehicle, s.Unit.ID)
+			return q("trip", `INSERT INTO trips (tenant_id, route_id, service_date, vehicle_id, unit_id, driver_crew_id)
+				VALUES ($1, $2, ($3::timestamptz AT TIME ZONE 'Asia/Kolkata')::date, $4, $5, $6) RETURNING id`,
+				&s.Trip, s.TenantID, s.Route, runStart, s.Vehicle, s.Unit.ID, driverCrew)
 		}
-		return q("trip", `INSERT INTO trips (tenant_id, route_id, service_date, vehicle_id, unit_id, status, started_at,
-			started_by) VALUES ($1, $2, ($3::timestamptz AT TIME ZONE 'Asia/Kolkata')::date, $4, $5, 'started', $3, 'unit')
-			RETURNING id`, &s.Trip, s.TenantID, s.Route, runStart.Add(-time.Minute), s.Vehicle, s.Unit.ID)
+		return q("trip", `INSERT INTO trips (tenant_id, route_id, service_date, vehicle_id, unit_id, driver_crew_id, status,
+			started_at, started_by) VALUES ($1, $2, ($3::timestamptz AT TIME ZONE 'Asia/Kolkata')::date, $4, $5, $6,
+			'started', $3, 'unit') RETURNING id`, &s.Trip, s.TenantID, s.Route, runStart.Add(-time.Minute), s.Vehicle,
+			s.Unit.ID, driverCrew)
 	})
 	if err != nil {
 		return s, fmt.Errorf("seed %s: %w", s.Code, err)
 	}
 	return s, nil
+}
+
+// RecordCrewPosition inserts a simulated crew phone GPS fix into trip_crew_positions and wakes sf_trips (M8R.30/M8R.29).
+func RecordCrewPosition(ctx context.Context, pool *pgxpool.Pool, s School, at time.Time, lat, lon float64, accuracyM float32) error {
+	if s.DriverCrewID == 0 {
+		return fmt.Errorf("crew position %s: no driver_crew_id seeded", s.Code)
+	}
+	return platformdb.InPlatform(ctx, pool, func(tx pgx.Tx) error {
+		if _, err := tx.Exec(ctx, `INSERT INTO trip_crew_positions (tenant_id, trip_id, crew_id, at, lat, lon, accuracy_m)
+			VALUES ($1, $2, $3, $4, $5, $6, $7)
+			ON CONFLICT (tenant_id, trip_id, crew_id, at) DO NOTHING`,
+			s.TenantID, s.Trip, s.DriverCrewID, at, lat, lon, accuracyM); err != nil {
+			return fmt.Errorf("crew position %s: %w", s.Code, err)
+		}
+		if _, err := tx.Exec(ctx, `SELECT pg_notify('sf_trips', '')`); err != nil {
+			return fmt.Errorf("crew position notify %s: %w", s.Code, err)
+		}
+		return nil
+	})
 }
 
 func randHex(n int) (string, error) {

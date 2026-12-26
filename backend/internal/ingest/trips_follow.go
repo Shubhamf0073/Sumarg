@@ -22,6 +22,9 @@ const TripsChannel = "sf_trips"
 
 const (
 	followEvery = 10 * time.Second // the follow-up also runs on every sf_trips notice
+	// pokeCooldown coalesces rapid sf_trips notifications (e.g. 30 buses dwelling at campus gate posting GPS) so
+	// TripFollowUp.Run never spins at 0 ms under DB_MAX_CONNS pressure.
+	pokeCooldown = 500 * time.Millisecond
 	// tripCommandTTL: a TRIP_START/TRIP_END is useful this long after the trip started/ended. Later, the retained
 	// config (trip present or absent) is what a unit that was offline picks up.
 	tripCommandTTL = 10 * time.Minute
@@ -67,7 +70,7 @@ func (f *TripFollowUp) Poke() {
 	}
 }
 
-// Run does a round at start, every followEvery and on each Poke, until ctx ends.
+// Run does a round at start, every followEvery and on each Poke (coalesced by pokeCooldown), until ctx ends.
 func (f *TripFollowUp) Run(ctx context.Context) error {
 	t := time.NewTicker(followEvery)
 	defer t.Stop()
@@ -80,6 +83,18 @@ func (f *TripFollowUp) Run(ctx context.Context) error {
 			return nil
 		case <-t.C:
 		case <-f.poke:
+			timer := time.NewTimer(pokeCooldown)
+			select {
+			case <-ctx.Done():
+				timer.Stop()
+				return nil
+			case <-timer.C:
+			}
+			// Drain any additional pokes coalesced during the cooldown window.
+			select {
+			case <-f.poke:
+			default:
+			}
 		}
 	}
 }
@@ -87,6 +102,7 @@ func (f *TripFollowUp) Run(ctx context.Context) error {
 // FollowResult is what one round did.
 type FollowResult struct {
 	AutoStarted int         // scheduled trips started automatically (M8R.26)
+	AutoEnded   int         // running trips ended automatically on campus return + empty cabin (M8R.29)
 	Commands    int         // TRIP_START/TRIP_END queued
 	Rechecked   int         // no_trip reads (TAP, DOOR, moving SCAN) decided again
 	Skipped     int         // trip_stops marked skipped
@@ -96,21 +112,23 @@ type FollowResult struct {
 	Taps        EventResult // what they became
 }
 
-// Round auto-starts due trips, queues due commands, re-checks no_trip reads, then follows completed trips, campus
-// scans, and M8R.14 not_on_bus checks (tests call it directly).
+// Round auto-starts due trips, re-checks no_trip reads, auto-ends campus-returned empty trips, queues due commands,
+// then follows completed trips, campus scans, and M8R.14 not_on_bus checks (tests call it directly).
 func (f *TripFollowUp) Round(ctx context.Context) (FollowResult, error) {
 	var out FollowResult
-	var aerr error
+	var aerr, eerr error
 	out.AutoStarted, aerr = f.autoStart(ctx)
-	n, err := f.commands(ctx)
+	var err error
+	out.Rechecked, out.Taps, err = f.recheck(ctx)
+	out.AutoEnded, eerr = f.autoEnd(ctx)
+	n, cerr0 := f.commands(ctx)
 	out.Commands = n
-	if err != nil {
-		return out, errors.Join(aerr, err)
+	if cerr0 != nil {
+		return out, errors.Join(aerr, err, eerr, cerr0)
 	}
-	if n > 0 && f.sent != nil {
+	if (n > 0 || out.AutoEnded > 0) && f.sent != nil {
 		f.sent()
 	}
-	out.Rechecked, out.Taps, err = f.recheck(ctx)
 	var serr, cerr, nerr error
 	var since, now time.Time
 	var full bool
@@ -125,7 +143,56 @@ func (f *TripFollowUp) Round(ctx context.Context) (FollowResult, error) {
 			f.fullAt = now
 		}
 	}
-	return out, errors.Join(aerr, err, serr, cerr, nerr)
+	return out, errors.Join(aerr, err, eerr, serr, cerr, nerr)
+}
+
+// autoEnd ends running trips whose bus has an unbroken known 0-card stop/empty cabin scan paired with an unbroken
+// in-campus crew phone fix (M8R.29, docs/09 V37). Paginates via keyset (tenant_id, id) so lower-ID schools with
+// unended candidate trips can never starve higher-ID schools. Each trip runs in its own tx locking locks.BusTrips
+// (key space 2) strictly before the running trip row (global DAG: Row(T_scheduled) -> BusTrips -> Row(T_started)).
+func (f *TripFollowUp) autoEnd(ctx context.Context) (int, error) {
+	const maxAutoEndPages = 25
+	now := f.clock.Now()
+	dayBefore := pgtype.Date{Time: serviceDate(now).AddDate(0, 0, -1), Valid: true}
+	var afterTenantID, afterID int64
+	ended := 0
+	var errs []error
+	for range maxAutoEndPages {
+		var rows []platformq.RunningTripsToAutoEndRow
+		err := f.db(ctx, func(tx pgx.Tx) error {
+			var err error
+			rows, err = platformq.New(tx).RunningTripsToAutoEnd(ctx, dayBefore, afterTenantID, afterID)
+			return err
+		})
+		if err != nil {
+			return ended, fmt.Errorf("auto-end candidates: %w", err)
+		}
+		if len(rows) == 0 {
+			break
+		}
+		for _, r := range rows {
+			ok, err := tryAutoEndTrip(ctx, f.db, r.TenantID, r.ID, r.VehicleID, now)
+			if err != nil {
+				if ctx.Err() != nil {
+					return ended, ctx.Err()
+				}
+				errs = append(errs, fmt.Errorf("trip %d: %w", r.ID, err))
+				continue
+			}
+			if ok {
+				ended++
+			}
+		}
+		last := rows[len(rows)-1]
+		afterTenantID, afterID = last.TenantID, last.ID
+		if len(rows) < followBatch {
+			break
+		}
+	}
+	if len(errs) > 0 {
+		return ended, fmt.Errorf("auto-end: %w", errors.Join(errs...))
+	}
+	return ended, nil
 }
 
 // autoStart starts today's scheduled trips whose planned_start has arrived (up to +2 h, no newer trip window active)

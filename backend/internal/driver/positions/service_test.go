@@ -33,4 +33,41 @@ func TestFilterFixes(t *testing.T) {
 	if !got[1].At.Equal(now) || got[1].Lat != 23.045 {
 		t.Fatalf("got[1] = %+v, want clamped %v with newer fast-clock campus lat 23.045", got[1], now)
 	}
+	// A smaller +3m fast-clock drift also clamps to now (never stores future timestamps).
+	clamped := filterFixes([]FixIn{{At: now.Add(3 * time.Minute), Lat: 23.046, Lon: 72.596, AccuracyM: f32(15)}}, now, &started)
+	if len(clamped) != 1 || !clamped[0].At.Equal(now) || clamped[0].Lat != 23.046 {
+		t.Fatalf("3m fast-clock got = %+v, want clamped to %v", clamped, now)
+	}
+}
+
+func TestHaversineMAndAnyFixInCampus(t *testing.T) {
+	// Campus center in Ahmedabad; ~0.001 deg lat is ~111.2 m.
+	const cLat, cLon = 23.0300, 72.5800
+	if d := haversineM(cLat, cLon, cLat, cLon); d != 0 {
+		t.Fatalf("same point distance = %v, want 0", d)
+	}
+	nearLat := cLat + 0.001 // ~111 m
+	farLat := cLat + 0.005  // ~556 m
+	if d := haversineM(cLat, cLon, nearLat, cLon); d < 105 || d > 118 {
+		t.Fatalf("near distance = %v, want ~111 m", d)
+	}
+	if d := haversineM(cLat, cLon, farLat, cLon); d < 540 || d > 570 {
+		t.Fatalf("far distance = %v, want ~556 m", d)
+	}
+	for _, tc := range []struct {
+		name      string
+		fixes     []cleanFix
+		geofenceM int32
+		want      bool
+	}{
+		{"empty batch", nil, 150, false},
+		{"outside campus only", []cleanFix{{Lat: farLat, Lon: cLon}}, 150, false},
+		{"exact campus center", []cleanFix{{Lat: cLat, Lon: cLon}}, 150, true},
+		{"mixed batch with one inside", []cleanFix{{Lat: farLat, Lon: cLon}, {Lat: nearLat, Lon: cLon}}, 150, true},
+		{"just outside tighter geofence", []cleanFix{{Lat: nearLat, Lon: cLon}}, 100, false},
+	} {
+		if got := anyFixInCampus(tc.fixes, cLat, cLon, tc.geofenceM); got != tc.want {
+			t.Errorf("%s: got %v, want %v", tc.name, got, tc.want)
+		}
+	}
 }

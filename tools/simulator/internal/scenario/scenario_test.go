@@ -59,6 +59,8 @@ func TestRefused(t *testing.T) {
 		"door without rev_r":  {`"tap":"Kid One"`, `"door":"Kid One","dir":"in"`},
 		"missed without door": {`"tap":"Kid One"`, `"tap":"Kid One","missed":true`},
 		"tap on rev_r":        {`"students"`, `"rev_r":true,"students"`},
+		"at without crew_pos": {`"tap":"Kid One"`, `"tap":"Kid One","at":[23.0,72.5]`},
+		"bad crew_pos at":     {`"tap":"Kid One"`, `"crew_pos":true,"at":[0,0]`},
 	} {
 		in := strings.Replace(valid, edit[0], edit[1], 1)
 		if in == valid && name != "unknown field" {

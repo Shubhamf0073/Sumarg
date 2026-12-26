@@ -34,8 +34,12 @@ func sourceKey(uid string, seq int64) string { return uid + ":" + strconv.Format
 // StoreEvents is PipelineStore.StoreEvents: one transaction for the batch's events and everything they cause.
 func (s DBPipeline) StoreEvents(ctx context.Context, u Unit, evs []Event, received time.Time) (EventResult, error) {
 	var res EventResult
+	var checkAutoEnd bool
+	var autoEndBus int64
 	err := s.DB(ctx, func(tx pgx.Tx) error {
 		res = EventResult{}
+		checkAutoEnd = false
+		autoEndBus = 0
 		q := platformq.New(tx)
 		pl, err := q.UnitPlacement(ctx, u.ID, u.TenantID)
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -82,7 +86,12 @@ func (s DBPipeline) StoreEvents(ctx context.Context, u Unit, evs []Event, receiv
 				case protocol.KindDoor:
 					err = door(ctx, q, ev, &res, &nb)
 				case protocol.KindScan:
-					err = scan(ctx, q, ev, &res, &nb)
+					var emptyKnown bool
+					emptyKnown, err = scan(ctx, q, ev, &res, &nb)
+					if emptyKnown {
+						checkAutoEnd = true
+						autoEndBus = *bus
+					}
 				case protocol.KindSOS:
 					if s.NoSOS {
 						err = q.SetEventOutcome(ctx, resultIgnored, nil, ev.tenant, ev.id)
@@ -117,6 +126,9 @@ func (s DBPipeline) StoreEvents(ctx context.Context, u Unit, evs []Event, receiv
 	})
 	if err != nil {
 		return EventResult{}, fmt.Errorf("store events: %w", err)
+	}
+	if checkAutoEnd && autoEndBus != 0 {
+		tryAutoEndBus(ctx, s.DB, u.TenantID, autoEndBus, received, &res)
 	}
 	return res, nil
 }

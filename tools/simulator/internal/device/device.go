@@ -31,7 +31,16 @@ const (
 	OpPublish   OpKind = iota // publish Payload on the unit's Channel topic (QoS 1, wait for the PUBACK)
 	OpDrop                    // lose the signal: close the connection without DISCONNECT (the broker sends the LWT)
 	OpReconnect               // signal back: connect, publish the birth (Payload), subscribe config + cmd
+	OpCrewPos                 // driver phone GPS fix into trip_crew_positions (M8R.30 / M8R.29)
 )
+
+// CrewFix is the payload of an OpCrewPos operation.
+type CrewFix struct {
+	At        time.Time `json:"at"`
+	Lat       float64   `json:"lat"`
+	Lon       float64   `json:"lon"`
+	AccuracyM float32   `json:"accuracy_m"`
+}
 
 // Op is one operation, AtS seconds into the run.
 type Op struct {
@@ -205,6 +214,8 @@ func timeline(sc *scenario.Scenario, plan *motion.Plan, cfg Config) []item {
 		w, _ := plan.Stop(a.Stop)
 		at := w.ArriveS + float64(a.OffsetS)
 		switch {
+		case a.CrewPos:
+			items = append(items, item{atS: at, order: 2, kind: "crew_pos", act: a})
 		case a.Door != "":
 			items = append(items, item{atS: at, order: 1, kind: protocol.KindDoor, act: a})
 		case a.SOS != "":
@@ -295,6 +306,8 @@ func (u *unit) step(sc *scenario.Scenario, it item) error {
 		return u.door(sc, it)
 	case it.kind == protocol.KindScan:
 		return u.scan(it)
+	case it.kind == "crew_pos":
+		return u.crewPos(it)
 	}
 	var d any
 	switch it.kind {
@@ -472,6 +485,25 @@ func (u *unit) scan(it item) error {
 	u.lastScan = found
 	_, err := u.event(it.atS, protocol.KindScan, d)
 	return err
+}
+
+func (u *unit) crewPos(it item) error {
+	m := u.plan.At(it.atS)
+	lat, lon := m.Lat, m.Lon
+	if it.act.At != nil {
+		lat, lon = it.act.At[0], it.act.At[1]
+	}
+	b, err := json.Marshal(CrewFix{
+		At:        u.start.Add(motion.Seconds(it.atS)),
+		Lat:       *round6(lat),
+		Lon:       *round6(lon),
+		AccuracyM: 10,
+	})
+	if err != nil {
+		return fmt.Errorf("device: crew_pos: %w", err)
+	}
+	u.res.Ops = append(u.res.Ops, Op{Kind: OpCrewPos, AtS: it.atS, Channel: "phone", Payload: b})
+	return nil
 }
 
 func (u *unit) decide(uid string, s float64) string {
