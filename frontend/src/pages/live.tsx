@@ -1,52 +1,89 @@
-import { Bus, MapPin, RefreshCw } from "lucide-react";
+import { Bus, RefreshCw } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
+import { Link } from "react-router";
+import { useMe } from "../api/auth";
 import { type BoardBus, type Position, useLiveBoard } from "../api/live";
 import { formatTime } from "../lib/dates";
 import { loadMaps } from "../lib/maps";
 import { useVocab } from "../lib/vocab";
+import { InspectorKV, InspectorSection, SplitWorkspace, useInspector } from "../shell/inspector";
 import { EmptyState, ErrorBanner, LoadingTable, PageHeader, TableWrap } from "../shell/ui";
 
 /** A fix older than this shows as stale (units send every 10 s moving, every 60 s parked). */
 const STALE_MS = 3 * 60_000;
 
-type BusStateKey = "on_trip" | "online" | "stale" | "offline" | "no_fix";
+type BusStateKey = "on_trip" | "online" | "stale" | "offline";
 
-function state(b: BoardBus, now: number): { key: BusStateKey; text: string; dotCls: string } {
+function state(
+  b: BoardBus,
+  now: number,
+  liveEnabled: boolean,
+): { key: BusStateKey; text: string; dotCls: string; badgeCls: string } {
   const pos: Position = b.position;
-  if (!b.online) return { key: "offline", text: "Offline", dotCls: "dotc dotc-muted" };
-  if (!pos) return { key: "no_fix", text: "No fix yet", dotCls: "dotc dotc-muted" };
-  if (now - new Date(pos.at).getTime() > STALE_MS)
-    return { key: "stale", text: "Stale", dotCls: "dotc dotc-amber" };
-  if (b.trip) return { key: "on_trip", text: "On trip", dotCls: "dotc dotc-green live-pulse" };
-  return { key: "online", text: "Online", dotCls: "dotc dotc-blue live-pulse" };
+  if (!b.online) {
+    return { key: "offline", text: "Offline", dotCls: "dotc dotc-muted", badgeCls: "bd bd-gray" };
+  }
+  if (liveEnabled && pos && now - new Date(pos.at).getTime() > STALE_MS) {
+    return {
+      key: "stale",
+      text: "Stale fix",
+      dotCls: "dotc dotc-amber",
+      badgeCls: "bd bd-yellow",
+    };
+  }
+  if (b.trip) {
+    return {
+      key: "on_trip",
+      text: "On trip",
+      dotCls: "dotc dotc-green live-pulse",
+      badgeCls: "bd bd-green",
+    };
+  }
+  return {
+    key: "online",
+    text: "Online",
+    dotCls: "dotc dotc-blue live-pulse",
+    badgeCls: "bd bd-blue",
+  };
 }
 
 /**
- * `/live`: every bus of the user's scope on a map and in a list, refreshed every 10 s (docs/04
- * "Live"). Positions come from the API's memory; a bus with no fix yet is listed but not drawn.
- * Without a Maps key only the list shows.
+ * `/live`: 62% / 38% Master-Detail fleet live workspace (M8R.35, ADR A41).
+ * The map mounts only when `features.live_location` is on and a Maps key is configured;
+ * otherwise only the live list and Bus Inspector render (zero broken-map info banner).
  */
 export function LivePage() {
+  const me = useMe();
   const v = useVocab();
   const board = useLiveBoard();
   const buses = board.data?.items ?? [];
   const now = board.dataUpdatedAt || 0;
-  const [focus, setFocus] = useState<number | null>(null);
+  const liveEnabled = Boolean(me.data?.features?.live_location);
+  const mapsKey = liveEnabled ? board.data?.maps_key : undefined;
+
+  const inspector = useInspector(["status", "trip"] as const);
+  const inspectorOpen = inspector.inspectId != null;
+  const inspected =
+    inspector.inspectId != null
+      ? (buses.find((b) => b.bus.id === inspector.inspectId) ?? null)
+      : null;
 
   const counts = { on_trip: 0, online: 0, stale: 0, offline: 0 };
   for (const b of buses) {
-    const k = state(b, now).key;
+    const k = state(b, now, liveEnabled).key;
     if (k === "on_trip") counts.on_trip++;
     else if (k === "online") counts.online++;
     else if (k === "stale") counts.stale++;
     else counts.offline++;
   }
 
+  const inspectedState = inspected ? state(inspected, now, liveEnabled) : null;
+
   return (
     <>
       <PageHeader
         title="Live"
-        subtitle="Positions of buses in your scope, refreshed every 10 seconds."
+        subtitle="Buses in your scope, refreshed every 10 seconds."
         actions={
           <button
             className="btn btn-outline"
@@ -54,130 +91,288 @@ export function LivePage() {
             disabled={board.isFetching}
             onClick={() => board.refetch()}
           >
-            <RefreshCw size={15} aria-hidden="true" />
+            <RefreshCw
+              size={15}
+              className={board.isFetching ? "sf-spin" : undefined}
+              aria-hidden="true"
+            />
             Refresh
           </button>
         }
       />
       {board.error && <ErrorBanner message={board.error.message} />}
       {board.data && buses.length > 0 && (
-        <div className="status-pills">
+        <div className="status-pills num">
           <span className="status-pill">
-            <span className="dotc dotc-green" />
+            <span className="dotc dotc-green" aria-hidden="true" />
             On trip: {counts.on_trip}
           </span>
           <span className="status-pill">
-            <span className="dotc dotc-blue" />
+            <span className="dotc dotc-blue" aria-hidden="true" />
             Online: {counts.online}
           </span>
-          <span className="status-pill">
-            <span className="dotc dotc-amber" />
-            Stale: {counts.stale}
-          </span>
-          <span className="status-pill">
-            <span className="dotc dotc-muted" />
-            Offline / no fix: {counts.offline}
-          </span>
-        </div>
-      )}
-      {board.data?.maps_key ? (
-        <BusMap mapsKey={board.data.maps_key} buses={buses} focus={focus} />
-      ) : (
-        board.data && (
-          <ErrorBanner tone="info" message="The map isn't configured here (no Maps key)." />
-        )
-      )}
-      <section className="card mt12">
-        <div className="card-h">
-          <span className="card-t num">
-            {counts.on_trip} of {buses.length} buses on a trip
-          </span>
-          {board.dataUpdatedAt > 0 && (
-            <span className="mut fs12 num">
-              Updated {formatTime(new Date(board.dataUpdatedAt).toISOString())}
+          {liveEnabled && (
+            <span className="status-pill">
+              <span className="dotc dotc-amber" aria-hidden="true" />
+              Stale fix: {counts.stale}
             </span>
           )}
+          <span className="status-pill">
+            <span className="dotc dotc-muted" aria-hidden="true" />
+            Offline: {counts.offline}
+          </span>
         </div>
-        {board.isPending && !board.data ? (
-          <LoadingTable rows={5} cols={5} />
-        ) : board.isSuccess && buses.length === 0 ? (
-          <EmptyState
-            icon={<Bus size={22} />}
-            title="No buses yet"
-            description="Buses appear here once added to your fleet."
+      )}
+
+      <SplitWorkspace
+        open={inspectorOpen}
+        onClose={inspector.closeInspector}
+        ariaLabel="Bus inspector"
+        title={inspected ? inspected.bus.label : inspector.inspectId != null ? `Bus #${inspector.inspectId}` : undefined}
+        subtitle={inspected ? inspected.bus.reg_no : undefined}
+        badge={
+          inspectedState ? (
+            <span className={inspectedState.badgeCls}>
+              {inspectedState.text}
+            </span>
+          ) : undefined
+        }
+        tabs={[
+          { key: "status", label: "Status" },
+          { key: "trip", label: "Trip" },
+        ]}
+        activeTab={inspector.activeTab}
+        onTabChange={inspector.setTab}
+        inspector={
+          inspected && inspectedState ? (
+            <BusInspectorBody
+              bus={inspected}
+              busState={inspectedState}
+              activeTab={inspector.activeTab}
+              liveEnabled={liveEnabled}
+            />
+          ) : (
+            <InspectorSection title="Bus details">
+              <p className="mut fs13">This bus is not currently in your live scope.</p>
+            </InspectorSection>
+          )
+        }
+      >
+        {mapsKey && (
+          <BusMap
+            mapsKey={mapsKey}
+            buses={buses}
+            focus={inspector.inspectId}
+            onSelectBus={(id) => inspector.openInspector(id)}
           />
-        ) : (
-          <TableWrap>
-            <table className="tbl">
-              <thead>
-                <tr>
-                  <th>Bus</th>
-                  <th>Trip</th>
-                  <th>Status</th>
-                  <th>Speed</th>
-                  <th>Last fix</th>
-                </tr>
-              </thead>
-              <tbody>
-                {buses.map((b) => {
-                  const s = state(b, now);
-                  const pos: Position = b.position;
-                  return (
-                    <tr key={b.bus.id}>
-                      <td>
-                        <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
-                          {pos ? (
-                            <button
-                              className="btn btn-outline btn-sm"
-                              type="button"
-                              onClick={() => setFocus(b.bus.id)}
-                            >
-                              <MapPin size={13} aria-hidden="true" />
-                              {b.bus.label}
-                            </button>
-                          ) : (
-                            <span className="b">{b.bus.label}</span>
-                          )}
-                          <span className="mut fs12 m5">{b.bus.reg_no}</span>
-                        </div>
-                      </td>
-                      <td>
-                        {b.trip ? (
-                          <>
-                            <span className="sb6">{b.trip.route.code}</span> {b.trip.route.name}{" "}
-                            <span className="mut fs12">
-                              {b.trip.route.direction === "to_school"
-                                ? v.toDest.toLowerCase()
-                                : v.fromDest.toLowerCase()}
-                            </span>
-                          </>
-                        ) : (
-                          <span className="mut">—</span>
-                        )}
-                      </td>
-                      <td>
-                        <span className="row nowrap" style={{ gap: 6 }}>
-                          <span className={s.dotCls} />
-                          {s.text}
-                        </span>
-                      </td>
-                      <td className="num nowrap">
-                        {pos?.speed_kmh != null ? `${Math.round(pos.speed_kmh)} km/h` : "—"}
-                      </td>
-                      <td className="num nowrap">{pos ? formatTime(pos.at) : "—"}</td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </TableWrap>
         )}
-      </section>
+        <section className={mapsKey ? "card mt12" : "card"}>
+          <div className="card-h">
+            <span className="card-t num">
+              {counts.on_trip} of {buses.length} buses on a trip
+            </span>
+            {board.dataUpdatedAt > 0 && (
+              <span className="mut fs12 num">
+                Updated {formatTime(new Date(board.dataUpdatedAt).toISOString())}
+              </span>
+            )}
+          </div>
+          {board.isPending && !board.data ? (
+            <LoadingTable rows={5} cols={5} />
+          ) : board.isSuccess && buses.length === 0 ? (
+            <EmptyState
+              icon={<Bus size={22} />}
+              title="No buses yet"
+              description="Buses appear here once added to your fleet."
+            />
+          ) : (
+            <TableWrap>
+              <table className="tbl">
+                <thead>
+                  <tr>
+                    <th>Bus</th>
+                    <th>Trip</th>
+                    <th>Status</th>
+                    {liveEnabled && <th>Speed</th>}
+                    {liveEnabled && <th>Last fix</th>}
+                  </tr>
+                </thead>
+                <tbody>
+                  {buses.map((b) => {
+                    const s = state(b, now, liveEnabled);
+                    const pos: Position = b.position;
+                    const selected = b.bus.id === inspector.inspectId;
+                    return (
+                      <tr
+                        key={b.bus.id}
+                        className={selected ? "tr-selectable tr-selected" : "tr-selectable"}
+                        tabIndex={0}
+                        aria-selected={selected}
+                        onClick={() => inspector.openInspector(b.bus.id)}
+                        onKeyDown={(e) => {
+                          if (e.target !== e.currentTarget) return;
+                          if (e.key === "Enter" || e.key === " ") {
+                            e.preventDefault();
+                            inspector.openInspector(b.bus.id);
+                          }
+                        }}
+                      >
+                        <td>
+                          <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
+                            <span className="b">{b.bus.label}</span>
+                            <span className="mut fs12 m5 num">{b.bus.reg_no}</span>
+                          </div>
+                        </td>
+                        <td>
+                          {b.trip ? (
+                            <>
+                              <span className="sb6">{b.trip.route.code}</span> {b.trip.route.name}{" "}
+                              <span className="mut fs12">
+                                {b.trip.route.direction === "to_school"
+                                  ? v.toDest.toLowerCase()
+                                  : v.fromDest.toLowerCase()}
+                              </span>
+                            </>
+                          ) : (
+                            <span className="mut">—</span>
+                          )}
+                        </td>
+                        <td>
+                          <span className="row nowrap" style={{ gap: 6 }}>
+                            <span className={s.dotCls} aria-hidden="true" />
+                            {s.text}
+                          </span>
+                        </td>
+                        {liveEnabled && (
+                          <td className="num nowrap">
+                            {pos?.speed_kmh != null ? `${Math.round(pos.speed_kmh)} km/h` : "—"}
+                          </td>
+                        )}
+                        {liveEnabled && (
+                          <td className="num nowrap">
+                            {pos ? formatTime(pos.at) : b.online ? "No GPS fix yet" : "—"}
+                          </td>
+                        )}
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </TableWrap>
+          )}
+        </section>
+      </SplitWorkspace>
     </>
   );
 }
 
-function BusMap(props: { mapsKey: string; buses: BoardBus[]; focus: number | null }) {
+function BusInspectorBody(props: {
+  bus: BoardBus;
+  busState: { key: BusStateKey; text: string; dotCls: string; badgeCls: string };
+  activeTab: "status" | "trip";
+  liveEnabled: boolean;
+}) {
+  const v = useVocab();
+  const { bus: b, busState } = props;
+  const pos: Position = b.position;
+
+  if (props.activeTab === "trip") {
+    if (!b.trip) {
+      return (
+        <InspectorSection title="Running trip">
+          <p className="mut fs13">No trip running on this bus right now.</p>
+          <div className="mt12">
+            <Link className="btn btn-outline btn-sm" to={`/fleet?inspect=${b.bus.id}`}>
+              Open in Fleet
+            </Link>
+          </div>
+        </InspectorSection>
+      );
+    }
+    const dir = b.trip.route.direction === "to_school" ? v.toDest : v.fromDest;
+    return (
+      <InspectorSection title="Running trip">
+        <InspectorKV
+          items={[
+            { label: "Route", value: `${b.trip.route.code} · ${b.trip.route.name}` },
+            { label: "Direction", value: dir },
+            {
+              label: "Started",
+              value: b.trip.started_at ? formatTime(b.trip.started_at) : "—",
+              mono: Boolean(b.trip.started_at),
+            },
+          ]}
+        />
+        <div className="row mt12" style={{ gap: 8, flexWrap: "wrap" }}>
+          <Link className="btn btn-primary btn-sm" to={`/trips?inspect=${b.trip.id}`}>
+            Open trip
+          </Link>
+          <Link className="btn btn-outline btn-sm" to={`/fleet?inspect=${b.bus.id}`}>
+            Open in Fleet
+          </Link>
+        </div>
+      </InspectorSection>
+    );
+  }
+
+  return (
+    <>
+      <InspectorSection title="Unit & telemetry">
+        <InspectorKV
+          items={[
+            { label: "State", value: busState.text },
+            { label: "Fleet status", value: b.status === "active" ? "Active" : "Off road" },
+            {
+              label: "Last fix",
+              value: pos ? formatTime(pos.at) : "—",
+              mono: Boolean(pos),
+            },
+            {
+              label: "Speed",
+              value: pos?.speed_kmh != null ? `${Math.round(pos.speed_kmh)} km/h` : "—",
+              mono: true,
+            },
+            {
+              label: "Heading",
+              value: pos?.heading != null ? `${Math.round(pos.heading)}°` : "—",
+              mono: true,
+            },
+          ]}
+        />
+        {b.online && !pos && (
+          <p className="mut fs12 mt12">
+            Unit connected without a live GPS fix right now. Rev R units still report door and
+            cabin scans before the bus tracker sends a position.
+          </p>
+        )}
+        {!props.liveEnabled && (
+          <p className="mut fs12 mt12">
+            Live map display is currently switched off for this {v.destLower}.
+          </p>
+        )}
+      </InspectorSection>
+      <InspectorSection title="Shortcuts">
+        <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
+          {b.trip && (
+            <Link className="btn btn-primary btn-sm" to={`/trips?inspect=${b.trip.id}`}>
+              Inspect running trip
+            </Link>
+          )}
+          <Link className="btn btn-outline btn-sm" to={`/fleet?inspect=${b.bus.id}`}>
+            Open in Fleet
+          </Link>
+        </div>
+      </InspectorSection>
+    </>
+  );
+}
+
+function BusMap(props: {
+  mapsKey: string;
+  buses: BoardBus[];
+  focus: number | null;
+  onSelectBus: (busId: number) => void;
+}) {
   const el = useRef<HTMLDivElement>(null);
   const map = useRef<google.maps.Map | null>(null);
   const markers = useRef(new Map<number, google.maps.Marker>());
@@ -185,6 +380,8 @@ function BusMap(props: { mapsKey: string; buses: BoardBus[]; focus: number | nul
   const [ready, setReady] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
   const keyRef = useRef(props.mapsKey);
+  const onSelectRef = useRef(props.onSelectBus);
+  onSelectRef.current = props.onSelectBus;
 
   useEffect(() => {
     let cancelled = false;
@@ -234,10 +431,10 @@ function BusMap(props: { mapsKey: string; buses: BoardBus[]; focus: number | nul
         m.setIcon(icon);
         m.setTitle(title);
       } else {
-        markers.current.set(
-          b.bus.id,
-          new google.maps.Marker({ map: map.current, position: at, icon, title }),
-        );
+        const marker = new google.maps.Marker({ map: map.current, position: at, icon, title });
+        const busId = b.bus.id;
+        marker.addListener("click", () => onSelectRef.current(busId));
+        markers.current.set(busId, marker);
       }
     }
     for (const [id, m] of markers.current) {
@@ -268,7 +465,7 @@ function BusMap(props: { mapsKey: string; buses: BoardBus[]; focus: number | nul
     <div
       ref={el}
       className="card"
-      style={{ height: "clamp(300px, 48vh, 460px)", overflow: "hidden" }}
+      style={{ height: "clamp(300px, 46vh, 440px)", overflow: "hidden" }}
       role="application"
       aria-label="Live bus map"
     />

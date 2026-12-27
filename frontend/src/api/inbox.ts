@@ -3,8 +3,11 @@ import { SignedOut } from "./auth";
 import { api } from "./client";
 import type { components } from "./schema";
 
-/** M6.1 portal inbox: dashboard, alerts, incidents, absences, parent requests, announcements (docs/04). */
+/** M6.1 / M8R.34 portal inbox & interactive command-center aggregates (docs/04). */
 export type Dashboard = components["schemas"]["Dashboard"];
+export type DashboardActiveTrip = components["schemas"]["ActiveTrip"];
+export type DashboardActivityBucket = components["schemas"]["ActivityBucket"];
+export type DashboardOpenAlert = components["schemas"]["OpenAlert"];
 export type InboxAlert = components["schemas"]["InboxAlert"];
 export type Incident = components["schemas"]["Incident"];
 export type Absence = components["schemas"]["Absence"];
@@ -32,15 +35,24 @@ function fail(status: number, message: string | undefined, fallback: string): ne
   throw new Error(message ?? fallback);
 }
 
-/** Dashboard counts (no polling: frontend rules; the screen has a Refresh button). */
-export function useDashboard() {
+/**
+ * Interactive command-center aggregate (`GET /api/school/dashboard`, M8R.34/M8R.35).
+ * Refreshes every 30 s only while the browser tab is in the foreground.
+ */
+export function useDashboard(campusId?: number) {
+  const cid = campusId && campusId > 0 ? campusId : undefined;
   return useQuery({
-    queryKey: KEY.dashboard,
+    queryKey: cid ? [...KEY.dashboard, cid] : KEY.dashboard,
     queryFn: async () => {
-      const { data, error, response } = await api.GET("/api/school/dashboard");
+      const { data, error, response } = await api.GET(
+        "/api/school/dashboard",
+        cid ? { params: { query: { campus_id: cid } } } : {},
+      );
       if (error || !data) fail(response.status, error?.message, "Could not load the dashboard.");
       return data;
     },
+    refetchInterval: 30_000,
+    refetchIntervalInBackground: false,
   });
 }
 
