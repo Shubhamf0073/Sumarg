@@ -5,7 +5,8 @@
 # Differences from production:
 #   - images are built here for Apple silicon (STAGING_PLATFORM, linux/amd64 on the later Hostinger VPS); no registry
 #   - laptop memory caps; Postgres data in a named volume, files under DATA_DIR (default <repo>/.data/staging)
-#   - APP_ENV=staging (.env): stub SMS, no FCM — the Go config refuses anything that reaches a real person
+#   - APP_ENV=staging (.env): stub SMS (or WhatsApp to ≤5 allowlisted testers, docs/02 A43), no FCM — the Go config
+#     refuses anything else that reaches a real person
 #   - no public port at all: the `web` container (portal + /api proxy) listens on 127.0.0.1:WEB_PORT for cloudflared;
 #     MQTT is plain, on 127.0.0.1:MQTT_PLAIN_PORT only, for the simulator on the same Mac (no units, no TLS);
 #     Postgres on 127.0.0.1:DB_HOST_PORT only, for the simulator's sf_platform connection (staging.sh sim)

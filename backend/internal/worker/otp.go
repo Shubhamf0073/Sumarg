@@ -139,9 +139,10 @@ func (w OTPSender) settle(ctx context.Context, r platformq.ClaimSMSRow) error {
 	switch {
 	case r.Stale:
 		return skip("expired before sending")
-	case r.IsDemo && !isStub(w.SMS):
-		// A demo school's mobiles are made up; a real gateway must never text them. The stub only logs the code
-		// (it exists in local and staging only), which is how viewers of the staging demo sign in as parents.
+	case r.IsDemo && !reachesOnlyTesters(w.SMS):
+		// A demo school's mobiles are made up; a real gateway must never text them. The stub only logs the code and
+		// the WhatsApp test channel messages only allowlisted testers (stub log for the rest; both local and staging
+		// only, docs/02 A43), which is how viewers of the staging demo sign in as parents.
 		return skip("demo school: no SMS to real numbers")
 	case !r.AppEnabled:
 		if r.StudentID != nil {
@@ -196,11 +197,9 @@ func oneRow(n int64, err error) error {
 	return err
 }
 
-// isStub reports whether SMS only logs (SMS_PROVIDER=stub, refused by config outside local and staging).
-func isStub(s SMSSender) bool {
-	switch s.(type) {
-	case StubSMS, *StubSMS:
-		return true
-	}
-	return false
+// reachesOnlyTesters reports whether the sender can reach nobody but consenting testers: the stub (logs only) and
+// the WhatsApp test channel (allowlist + stub fallback). Both are refused by config outside local and staging.
+func reachesOnlyTesters(s SMSSender) bool {
+	t, ok := s.(interface{ OnlyReachesConsentedTesters() bool })
+	return ok && t.OnlyReachesConsentedTesters()
 }

@@ -107,6 +107,8 @@ guardians without the app (docs/05 §6).
    success/error responses. Set **`SMS_DLT_TEMPLATE_INVITE`** too (MSG91 template: `##var1##` = school,
    `##var2##` = school code, `##var3##` = school code in the link) and send one invite: while it is empty the worker
    skips every invite and the portal still says "Invite queued", so no parent gets the link.
+**Staging before DLT (docs/02 A43):** staging can deliver login codes to ≤5 consenting testers through Meta's free WhatsApp Cloud API test number (`SMS_PROVIDER=whatsapp` in `infra/staging/.env`; refused in production). This replaces nothing above: production OTP stays DLT SMS.
+
 6. If the app later auto-reads OTPs on Android (SMS Retriever), register an OTP template variant that ends with the
    app's 11-character hash.
 

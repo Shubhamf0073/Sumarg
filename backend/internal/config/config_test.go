@@ -15,6 +15,7 @@ const (
 	goodKey     = "9f2c0a47d1b8e35a6c7f0d92e4b1a85c3d6e7f8091a2b3c4d5e6f708192a3b4c"
 	smsKey      = "sms-api-key-3"
 	mapsSrvKey  = "maps-server-key-4"
+	waToken     = "wa-system-user-token-5"
 )
 
 // production is a complete, valid production environment. Each test case changes one thing.
@@ -49,6 +50,13 @@ func staging() map[string]string {
 		"APP_DOMAIN", "staging.sumarg.example.com")
 }
 
+// stagingWhatsApp is staging on the WhatsApp Cloud API test number (docs/02 A43).
+func stagingWhatsApp() map[string]string {
+	return with(staging(), "SMS_PROVIDER", "whatsapp", "WHATSAPP_TOKEN", waToken, "WHATSAPP_PHONE_NUMBER_ID", "109876543210",
+		"WHATSAPP_TEMPLATE_OTP", "sumarg_login_code", "WHATSAPP_TEMPLATE_LANG", "en",
+		"WHATSAPP_ALLOWED_TO", "+91 98254 77411,9800000002")
+}
+
 func with(env map[string]string, kv ...string) map[string]string {
 	out := maps.Clone(env)
 	for i := 0; i < len(kv); i += 2 {
@@ -62,7 +70,8 @@ func with(env map[string]string, kv ...string) map[string]string {
 }
 
 func TestValidEnvironments(t *testing.T) {
-	for name, env := range map[string]map[string]string{"production": production(), "local": local(), "staging": staging()} {
+	for name, env := range map[string]map[string]string{"production": production(), "local": local(), "staging": staging(),
+		"staging whatsapp": stagingWhatsApp()} {
 		t.Run(name, func(t *testing.T) {
 			cfg, err := base.LoadFrom[Config](env)
 			if err != nil {
@@ -120,7 +129,19 @@ func TestInvalidConfigNamesTheVariable(t *testing.T) {
 		{"no fcm key file in production", with(production(), "FCM_SERVICE_ACCOUNT_FILE", "-"), "FCM_SERVICE_ACCOUNT_FILE is required"},
 		{"no browser maps key in production", with(production(), "GOOGLE_MAPS_BROWSER_KEY", "-"), "GOOGLE_MAPS_BROWSER_KEY is required"},
 		{"no server maps key in production", with(production(), "GOOGLE_MAPS_SERVER_KEY", "-"), "GOOGLE_MAPS_SERVER_KEY is required"},
-		{"real sms in staging", with(staging(), "SMS_PROVIDER", "msg91", "SMS_API_KEY", smsKey), "SMS_PROVIDER must be stub when APP_ENV=staging"},
+		{"real sms in staging", with(staging(), "SMS_PROVIDER", "msg91", "SMS_API_KEY", smsKey), "SMS_PROVIDER must be stub or whatsapp when APP_ENV=staging"},
+		{"whatsapp in production", with(production(), "SMS_PROVIDER", "whatsapp"), "SMS_PROVIDER=whatsapp is a staging-only test channel"},
+		{"whatsapp without token", with(stagingWhatsApp(), "WHATSAPP_TOKEN", "-"), "WHATSAPP_TOKEN is required"},
+		{"whatsapp without phone id", with(stagingWhatsApp(), "WHATSAPP_PHONE_NUMBER_ID", "-"), "WHATSAPP_PHONE_NUMBER_ID is required"},
+		{"whatsapp non-numeric phone id", with(stagingWhatsApp(), "WHATSAPP_PHONE_NUMBER_ID", "+1555"), "WHATSAPP_PHONE_NUMBER_ID must be the numeric"},
+		{"whatsapp without template", with(stagingWhatsApp(), "WHATSAPP_TEMPLATE_OTP", "-"), "WHATSAPP_TEMPLATE_OTP is required"},
+		{"whatsapp without language", with(stagingWhatsApp(), "WHATSAPP_TEMPLATE_LANG", "-"), "WHATSAPP_TEMPLATE_LANG is required"},
+		{"whatsapp empty allowlist", with(stagingWhatsApp(), "WHATSAPP_ALLOWED_TO", "-"), "WHATSAPP_ALLOWED_TO must list 1 to 5"},
+		{"whatsapp six testers", with(stagingWhatsApp(), "WHATSAPP_ALLOWED_TO",
+			"9800000001,9800000002,9800000003,9800000004,9800000005,9800000006"), "WHATSAPP_ALLOWED_TO must list 1 to 5"},
+		{"whatsapp malformed tester", with(stagingWhatsApp(), "WHATSAPP_ALLOWED_TO", "9800000001,12345"), "WHATSAPP_ALLOWED_TO entry 2"},
+		{"whatsapp landline prefix", with(stagingWhatsApp(), "WHATSAPP_ALLOWED_TO", "5800000001"), "WHATSAPP_ALLOWED_TO entry 1"},
+		{"whatsapp duplicate tester", with(stagingWhatsApp(), "WHATSAPP_ALLOWED_TO", "9800000001,+919800000001"), "entry 2 is a duplicate"},
 		{"fcm project in staging", with(staging(), "FCM_PROJECT_ID", "sumarg-prod"), "staging never sends real pushes"},
 		{"fcm key file in staging", with(staging(), "FCM_SERVICE_ACCOUNT_FILE", "/data/fcm.json"), "staging never sends real pushes"},
 		{"half mqtt tls in staging", with(staging(), "MQTT_CERT", "/certs/fullchain.pem"), "MQTT_CERT and MQTT_KEY must be set together"},
@@ -144,7 +165,7 @@ func TestInvalidConfigNamesTheVariable(t *testing.T) {
 
 // Errors name variables, never values: every credential in the environment must stay out of every error.
 func TestErrorsNeverContainSecrets(t *testing.T) {
-	secrets := []string{"app-pw-1", "plat-pw-2", goodKey, smsKey, mapsSrvKey}
+	secrets := []string{"app-pw-1", "plat-pw-2", goodKey, smsKey, mapsSrvKey, waToken}
 	// Break many things at once so every validator produces an error.
 	env := with(production(),
 		"PLATFORM_DATABASE_URL", "mysql://sf_platform:plat-pw-2@db:5432/x",

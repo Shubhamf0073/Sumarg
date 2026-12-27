@@ -48,6 +48,18 @@ func NewSMSSender(cfg config.Config, log *slog.Logger) (SMSSender, error) {
 	case config.SMSMsg91:
 		return &MSG91{APIKey: cfg.SMSAPIKey.Reveal(), TemplateID: cfg.SMSDLTTemplateOTP,
 			InviteTemplateID: cfg.SMSDLTTemplateInvite, Client: &http.Client{Timeout: smsTimeout}}, nil
+	case config.SMSWhatsApp:
+		list, err := cfg.WhatsAppAllowlist()
+		if err != nil {
+			return nil, err
+		}
+		allowed := make(map[string]bool, len(list))
+		for _, m := range list {
+			allowed[m] = true
+		}
+		return &WhatsAppCloud{Token: cfg.WhatsAppToken.Reveal(), PhoneNumberID: cfg.WhatsAppPhoneNumberID,
+			Template: cfg.WhatsAppTemplateOTP, Lang: cfg.WhatsAppTemplateLang, Allowed: allowed,
+			Fallback: StubSMS{Log: log}, Log: log, Client: &http.Client{Timeout: smsTimeout}}, nil
 	default:
 		return nil, fmt.Errorf("SMS_PROVIDER=%s is not built yet (use %s)", cfg.SMSProvider, config.SMSMsg91)
 	}
@@ -68,6 +80,9 @@ func dltVar(s string) string {
 // StubSMS logs the code instead of sending it. config refuses SMS_PROVIDER=stub outside APP_ENV=local and staging
 // (neither reaches a real person), which is the only reason logging a code is acceptable here.
 type StubSMS struct{ Log *slog.Logger }
+
+// OnlyReachesConsentedTesters: the stub reaches nobody (it only logs), so demo schools may use it.
+func (s StubSMS) OnlyReachesConsentedTesters() bool { return true }
 
 func (s StubSMS) SendOTP(ctx context.Context, m OTPSMS) error {
 	s.Log.InfoContext(ctx, "stub sms: login code (APP_ENV=local or staging)",

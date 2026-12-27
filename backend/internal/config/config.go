@@ -7,8 +7,9 @@
 //   - Validate errors name the variable and never include its value.
 //   - Outside APP_ENV=local, anything that would silently degrade the product (stub SMS, no push, no maps, a
 //     placeholder encryption key, dev-only plain MQTT) is a start-up error rather than a warning.
-//   - APP_ENV=staging (the demo stack, docs/06 §10) never reaches a real person: SMS must be the stub and FCM must
-//     be unset (pushes logged, not sent); maps keys and MQTT/TLS are optional, and the plain MQTT port is allowed
+//   - APP_ENV=staging (the demo stack, docs/06 §10) reaches no real person except the ≤5 consenting Previa testers on
+//     the WhatsApp allowlist (docs/02 A43): SMS must be the stub or the staging-only WhatsApp test channel, and FCM
+//     must be unset (pushes logged, not sent); maps keys and MQTT/TLS are optional, and the plain MQTT port is allowed
 //     because the staging compose publishes it on 127.0.0.1 only, for the simulator on the same machine.
 package config
 
@@ -27,11 +28,35 @@ import (
 )
 
 // SMS providers (SMS_PROVIDER). "stub" logs the OTP instead of sending it and exists for local development only.
+// "whatsapp" sends login codes through Meta's free WhatsApp Cloud API test number to ≤5 allowlisted testers and is
+// refused outside APP_ENV=local and staging (docs/02 A43).
 const (
-	SMSMsg91   = "msg91"
-	SMS2Factor = "2factor"
-	SMSStub    = "stub"
+	SMSMsg91    = "msg91"
+	SMS2Factor  = "2factor"
+	SMSStub     = "stub"
+	SMSWhatsApp = "whatsapp"
 )
+
+// whatsAppMaxRecipients: Meta's test business number messages at most 5 verified recipients (docs/02 A43).
+const whatsAppMaxRecipients = 5
+
+var (
+	indianMobileRe = regexp.MustCompile(`^[6-9][0-9]{9}$`)
+	digitsRe       = regexp.MustCompile(`^[0-9]+$`)
+)
+
+// NormalizeIndianMobile turns "+91 98254 77411", "098254-77411" or "9825477411" into the 10-digit form the OTP
+// tables use. ok is false when the result is not a valid Indian mobile (10 digits starting 6–9).
+func NormalizeIndianMobile(s string) (mobile string, ok bool) {
+	s = strings.NewReplacer(" ", "", "-", "", "(", "", ")", "").Replace(strings.TrimSpace(s))
+	s = strings.TrimPrefix(s, "+")
+	if len(s) == 12 && strings.HasPrefix(s, "91") {
+		s = s[2:]
+	} else if len(s) == 11 && strings.HasPrefix(s, "0") {
+		s = s[1:]
+	}
+	return s, indianMobileRe.MatchString(s)
+}
 
 // secretsKeyBytes is the length of SECRETS_KEY once decoded: 32 bytes (AES-256 / the box key), written as 64 hex
 // characters.
@@ -98,6 +123,16 @@ type Config struct {
 	SMSDLTTemplateBoarded string      `env:"SMS_DLT_TEMPLATE_BOARDED"`
 	SMSDLTTemplateDropped string      `env:"SMS_DLT_TEMPLATE_DROPPED"`
 	SMSDLTTemplateDelay   string      `env:"SMS_DLT_TEMPLATE_DELAY"`
+
+	// WhatsApp Cloud API test channel (SMS_PROVIDER=whatsapp; APP_ENV=local or staging only, docs/02 A43).
+	// WHATSAPP_TOKEN must be a permanent System User token: the dashboard's temporary token expires after 24 h.
+	// WHATSAPP_TEMPLATE_LANG has no default: it must match the approved template exactly ("en" vs "en_US"; Meta
+	// answers error 132001 otherwise). WHATSAPP_ALLOWED_TO: 1–5 consenting testers, also verified in the Meta dashboard.
+	WhatsAppToken         base.Secret `env:"WHATSAPP_TOKEN"`
+	WhatsAppPhoneNumberID string      `env:"WHATSAPP_PHONE_NUMBER_ID"`
+	WhatsAppTemplateOTP   string      `env:"WHATSAPP_TEMPLATE_OTP"`
+	WhatsAppTemplateLang  string      `env:"WHATSAPP_TEMPLATE_LANG"`
+	WhatsAppAllowedTo     []string    `env:"WHATSAPP_ALLOWED_TO" envSeparator:","`
 
 	// Google Maps. The browser key ships in the portal (referrer-restricted); the server key is used only by the
 	// Routes API call on route save (invariant 9).
@@ -260,7 +295,8 @@ func (c Config) validateSMS(local, staging bool) error {
 	switch c.SMSProvider {
 	case SMSMsg91, SMS2Factor:
 		if staging {
-			return fmt.Errorf("SMS_PROVIDER must be %s when APP_ENV=staging (staging never sends SMS)", SMSStub)
+			return fmt.Errorf("SMS_PROVIDER must be %s or %s when APP_ENV=staging (staging sends no SMS; only WhatsApp to "+
+				"≤5 allowlisted Previa testers)", SMSStub, SMSWhatsApp)
 		}
 		// Only the OTP template is required: login depends on it. The boarded/dropped/delay/invite templates serve
 		// the optional SMS fallback (tenant_settings.sms_fallback, off by default), so a school that never turns
@@ -274,9 +310,49 @@ func (c Config) validateSMS(local, staging bool) error {
 			return fmt.Errorf("SMS_PROVIDER=stub only logs OTP codes and is not allowed when APP_ENV=%s", c.AppEnv)
 		}
 		return nil
+	case SMSWhatsApp:
+		if !local && !staging {
+			return fmt.Errorf("SMS_PROVIDER=%s is a staging-only test channel and is not allowed when APP_ENV=%s (docs/02 A43)",
+				SMSWhatsApp, c.AppEnv)
+		}
+		errs := requireAll(c.AppEnv, map[string]string{
+			"WHATSAPP_TOKEN": c.WhatsAppToken.Reveal(), "WHATSAPP_PHONE_NUMBER_ID": c.WhatsAppPhoneNumberID,
+			"WHATSAPP_TEMPLATE_OTP": c.WhatsAppTemplateOTP, "WHATSAPP_TEMPLATE_LANG": c.WhatsAppTemplateLang,
+		})
+		if c.WhatsAppPhoneNumberID != "" && !digitsRe.MatchString(c.WhatsAppPhoneNumberID) {
+			errs = append(errs, errors.New("WHATSAPP_PHONE_NUMBER_ID must be the numeric phone number ID from WhatsApp API Setup"))
+		}
+		if _, err := c.WhatsAppAllowlist(); err != nil {
+			errs = append(errs, err)
+		}
+		return errors.Join(errs...)
 	default:
-		return fmt.Errorf("SMS_PROVIDER must be %s, %s or %s, got %q", SMSMsg91, SMS2Factor, SMSStub, c.SMSProvider)
+		return fmt.Errorf("SMS_PROVIDER must be %s, %s, %s or %s, got %q", SMSMsg91, SMS2Factor, SMSStub, SMSWhatsApp, c.SMSProvider)
 	}
+}
+
+// WhatsAppAllowlist returns WHATSAPP_ALLOWED_TO as distinct 10-digit mobiles. Errors name the entry's position,
+// never the number.
+func (c Config) WhatsAppAllowlist() ([]string, error) {
+	var out []string
+	for i, raw := range c.WhatsAppAllowedTo {
+		if strings.TrimSpace(raw) == "" {
+			continue
+		}
+		m, ok := NormalizeIndianMobile(raw)
+		if !ok {
+			return nil, fmt.Errorf("WHATSAPP_ALLOWED_TO entry %d must be an Indian mobile (10 digits starting 6-9, +91 optional)", i+1)
+		}
+		if slices.Contains(out, m) {
+			return nil, fmt.Errorf("WHATSAPP_ALLOWED_TO entry %d is a duplicate", i+1)
+		}
+		out = append(out, m)
+	}
+	if len(out) == 0 || len(out) > whatsAppMaxRecipients {
+		return nil, fmt.Errorf("WHATSAPP_ALLOWED_TO must list 1 to %d testers when SMS_PROVIDER=%s, got %d",
+			whatsAppMaxRecipients, SMSWhatsApp, len(out))
+	}
+	return out, nil
 }
 
 func (c Config) validatePush(local, staging bool) error {

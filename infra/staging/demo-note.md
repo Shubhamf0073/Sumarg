@@ -36,7 +36,7 @@ code **`demo`** (K-12 school) or **`demo-uni`** (university):
 
 | Role & institution | Mobile number | With |
 |---|---|---|
-| **Parent** (`demo` or `demo-uni`) | `9100000001`, `9100000002`, `9100000005`, `9100000006`, … (siblings share parents) | one-time code: ask Shubham during the demo (staging sends no real SMS) |
+| **Parent** (`demo` or `demo-uni`) | `9100000001`, `9100000002`, `9100000005`, `9100000006`, … (siblings share parents) | one-time code: ask Shubham during the demo (staging sends no real SMS; up to 5 Previa testers on the WhatsApp allowlist get it on WhatsApp, docs/02 A43) |
 | **Student** (`demo-uni` university) | `9200000001` – `9200000032` (e.g. `Student-1` on `9200000001`) | one-time code: ask Shubham during the demo |
 | **Crew — Driver** (`demo`: Bus 1–4; `demo-uni`: Shuttle 1–2) | `9800000101` – `9800000104` (`demo-uni`: `101`–`102`) | the demo PIN |
 | **Crew — Attendant** (`demo`: Bus 1–4; `demo-uni`: Shuttle 1–2) | `9800000201` – `9800000204` (`demo-uni`: `201`–`202`) | the demo PIN |

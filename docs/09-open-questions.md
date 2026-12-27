@@ -13,7 +13,7 @@ Defaults are what the code does until someone answers. ⚠ = blocks a milestone.
 | V6 | Bus unit: add-on now, AIS-140 later | add-on now, AIS-140-ready design | 02 A29 | "Either 1 or 2" — 19 Nov. **Superseded by A34 (2026-12-18):** the bus's own tracker stays and gives position |
 | V7 | Attendance method | RFID tap + photo | 02 A9 | RFID + photo — 19 Nov. **Superseded by A33 (2026-12-18):** tapless UHF, no photos |
 | V8 | Mobile apps | One Expo app | 02 A2 | One cross-platform app — 19 Nov |
-| V9 | SMS gateway for parent OTP (needs DLT entity + template registration) | MSG91; DLT on Jio TrueConnect | 15 §5 | "Need that as well" — 20 Nov: register (docs/15 R7–R9) |
+| V9 | SMS gateway for parent OTP (needs DLT entity + template registration) | MSG91; DLT on Jio TrueConnect | 15 §5 | "Need that as well" — 20 Nov: register (docs/15 R7–R9). 27 Dec: staging-only WhatsApp test channel until DLT (02 A43); production WhatsApp OTP = Phase 2 ADR candidate |
 | V10 | Same shared VPS as Cargo for launch? | yes, separate compose project | 06 §1 | **No — 2026-12-18:** production on Previa's in-house edge server with Docker; staging on Shubham's MacBook for now, later a Hostinger KVM 1 VPS (02 A37, V36) |
 | V11 | If an agent stops working with Previa, do renewal commissions for their schools continue? | stop new rows; pay rows already due | 10 §5 | |
 | V12 | Firebase, Apple and Google developer accounts | organization accounts (D-U-N-S) | 15 §2–§4 | "Need to register and prepare" — 20 Nov |
