@@ -115,9 +115,8 @@ export function HeroRideCard({
       style={[
         st.heroCard,
         {
-          backgroundColor: theme.surface,
-          borderColor: theme.border,
-          borderTopColor: theme.cardTopEdge,
+          backgroundColor: "#20309A",
+          borderColor: theme.dark ? "rgba(255, 255, 255, 0.22)" : "#18247A",
         },
       ]}
     >
@@ -126,23 +125,23 @@ export function HeroRideCard({
           <Ionicons
             name={trip.direction === "to_school" ? "sunny-outline" : "home-outline"}
             size={14}
-            color={accentFg}
+            color={accentFg ? "#FFFFFF" : "#FFFFFF"}
           />
-          <Text style={[st.eyebrow, { color: theme.sub }]}>
+          <Text style={[st.eyebrow, { color: "rgba(255, 255, 255, 0.84)" }]}>
             {eyebrow ? `${eyebrow} · ${tk(dirKey, kind)}` : tk(dirKey, kind)}
           </Text>
         </View>
         <StatusPill label={t(meta.labelKey)} tone={meta.tone} pulse={meta.pulse} />
       </View>
 
-      <Text style={[st.heroRoute, { color: theme.ink }]}>
+      <Text style={[st.heroRoute, { color: "#FFFFFF" }]}>
         {trip.route.code} · {trip.route.name}
       </Text>
 
       <View style={st.heroMetaWrap}>
         <View style={st.metaLine}>
-          <Ionicons name="time-outline" size={14} color={theme.muted} />
-          <Text style={[st.metaText, st.tabular, { color: theme.sub }]}>
+          <Ionicons name="time-outline" size={14} color="rgba(255, 255, 255, 0.78)" />
+          <Text style={[st.metaText, st.tabular, { color: "rgba(255, 255, 255, 0.90)" }]}>
             {stopName && trip.stop
               ? `${stopName} · ${plannedAt(trip.planned_start, trip.stop.planned_offset_s)}`
               : trip.stop
@@ -152,14 +151,14 @@ export function HeroRideCard({
         </View>
         {busText ? (
           <View style={st.metaLine}>
-            <Ionicons name="bus-outline" size={14} color={theme.muted} />
-            <Text style={[st.metaText, { color: theme.ink }]}>{busText}</Text>
+            <Ionicons name="bus-outline" size={14} color="rgba(255, 255, 255, 0.78)" />
+            <Text style={[st.metaText, { color: "#FFFFFF" }]}>{busText}</Text>
           </View>
         ) : null}
         {trip.driver_name ? (
           <View style={st.metaLine}>
-            <Ionicons name="person-outline" size={14} color={theme.muted} />
-            <Text style={[st.metaText, { color: theme.sub }]}>
+            <Ionicons name="person-outline" size={14} color="rgba(255, 255, 255, 0.78)" />
+            <Text style={[st.metaText, { color: "rgba(255, 255, 255, 0.88)" }]}>
               {tf("ride.driverLabel", { name: trip.driver_name })}
             </Text>
           </View>

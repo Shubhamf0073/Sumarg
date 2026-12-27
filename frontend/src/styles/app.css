@@ -7,23 +7,29 @@
 
 :root,
 [data-theme="light"] {
-  /* Core surfaces & inks — Light (266° Royal-tinted OKLCH neutrals) */
-  --bg: #f6f8fc;
+  /* Core surfaces & inks — Light: 100% Pure White (#FFFFFF) surfaces + Royal Blue (#20309A) main chrome */
+  --bg: #ffffff;
   --surface: #ffffff;
   --card: #ffffff;
-  --sb-bg: #ffffff;
-  --surface-2: #eef1f8;
-  --surface-hover: #e5eaf5;
-  --row-hover: #f3f6fc;
-  --line: #dfe4f0;
-  --line-2: #c9d2e6;
-  --line-hover: #adb9d6;
+  --sb-bg: #20309a;
+  --sb-ink: #ffffff;
+  --sb-ink-soft: rgb(255 255 255 / 88%);
+  --sb-muted: rgb(255 255 255 / 70%);
+  --sb-line: rgb(255 255 255 / 16%);
+  --sb-hover: rgb(255 255 255 / 11%);
+  --sb-active-bg: rgb(255 255 255 / 18%);
+  --surface-2: #f4f6fd;
+  --surface-hover: #eaeffd;
+  --row-hover: #f7f9fe;
+  --line: #d8dff2;
+  --line-2: #bfc9e8;
+  --line-hover: #9aa9db;
 
-  --ink: #0c1226;
-  --ink-2: #3b4461;
-  --muted: #616b8a;
+  --ink: #0b112b;
+  --ink-2: #2c3559;
+  --muted: #5a6487;
 
-  /* Royal Blue (#20309A, 10.35:1 AAA) primary + Tomato Red (#BB232B, 6.24:1 AA+) signal */
+  /* Royal Blue (#20309A) main color + Pure White (#FFFFFF) font + Tomato Red (#BB232B) addition */
   --brand: #20309a;
   --brand-6: #18247a;
   --brand-7: #121b5e;
@@ -45,17 +51,17 @@
   --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
   --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
 
-  /* Shell chrome & studio lighting */
-  --tb-bg: rgb(255 255 255 / 92%);
+  /* Shell chrome — 100% Pure White topbar & workspace */
+  --tb-bg: #ffffff;
   --nav-active-bg: #eaeffd;
   --nav-rail: #bb232b;
   --card-sheen: none;
-  --ambient: radial-gradient(ellipse 65% 38% at 85% -8%, rgb(32 48 154 / 6%), transparent 70%);
-  --auth-bg: var(--ambient), var(--bg);
-  --backdrop: rgb(12 18 38 / 46%);
-  --select-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%23616b8a' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
-  --skel-a: #e8ecf6;
-  --skel-b: #f1f4fb;
+  --ambient: none;
+  --auth-bg: #ffffff;
+  --backdrop: rgb(11 17 43 / 48%);
+  --select-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%2320309a' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+  --skel-a: #eaeffd;
+  --skel-b: #f4f6fd;
   --pulse-rgb: 187 35 43;
 
   /* Semantic status colors */
@@ -83,17 +89,17 @@
   --blue-1: #c5d0f7;
   --blue-6: #18247a;
   --blue-7: #121b5e;
-  --gray: #616b8a;
-  --gray-0: #eef1f8;
+  --gray: #5a6487;
+  --gray-0: #f4f6fd;
 
   /* Legacy aliases */
   --purple: #20309a;
   --purple-0: #eaeffd;
   --teal: #137a3e;
   --teal-0: #eaf7ef;
-  --navy: #0c1226;
-  --navy-2: #1c2542;
-  --navy-3: #3b4461;
+  --navy: #20309a;
+  --navy-2: #18247a;
+  --navy-3: #2c3559;
   --mut: var(--muted);
 
   /* Layout & multi-layer semi-transparent elevation (impeccable + emil-design-eng) */
@@ -103,102 +109,108 @@
   --r: 8px;
   --r-md: 10px;
   --r-lg: 12px;
-  --sh-sm: 0 1px 2px rgb(12 18 38 / 4%);
-  --sh: 0 1px 2px rgb(12 18 38 / 4%), 0 3px 8px rgb(12 18 38 / 4%);
-  --sh-md: 0 2px 6px rgb(12 18 38 / 5%), 0 12px 28px rgb(12 18 38 / 9%);
-  --sh-lg: 0 4px 12px rgb(12 18 38 / 7%), 0 24px 52px rgb(12 18 38 / 16%);
-  --sh-drawer: 8px 0 28px rgb(12 18 38 / 12%);
+  --sh-sm: 0 1px 2px rgb(32 48 154 / 5%);
+  --sh: 0 1px 2px rgb(32 48 154 / 5%), 0 3px 8px rgb(32 48 154 / 5%);
+  --sh-md: 0 2px 6px rgb(32 48 154 / 6%), 0 12px 28px rgb(32 48 154 / 10%);
+  --sh-lg: 0 4px 12px rgb(32 48 154 / 8%), 0 24px 52px rgb(11 17 43 / 18%);
+  --sh-drawer: 8px 0 28px rgb(11 17 43 / 16%);
   --font: Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
   --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
 }
 
 [data-theme="dark"] {
-  /* Core surfaces & inks — Dark (Royal Night, never pure #000000) */
-  --bg: #070a14;
-  --surface: #0e1324;
-  --card: #0e1324;
-  --sb-bg: #0a0e1c;
-  --surface-2: #161d35;
-  --surface-hover: #1e2747;
-  --row-hover: #131a30;
-  --line: #222c4d;
-  --line-2: #313f6b;
-  --line-hover: #445690;
+  /* Core surfaces & inks — Dark: Full Royal Blue (#20309A / #101856) with Pure White (#FFFFFF) font */
+  --bg: #101856;
+  --surface: #172378;
+  --card: #172378;
+  --sb-bg: #20309a;
+  --sb-ink: #ffffff;
+  --sb-ink-soft: rgb(255 255 255 / 90%);
+  --sb-muted: rgb(255 255 255 / 72%);
+  --sb-line: rgb(255 255 255 / 16%);
+  --sb-hover: rgb(255 255 255 / 12%);
+  --sb-active-bg: rgb(255 255 255 / 20%);
+  --surface-2: #1e2c8f;
+  --surface-hover: #2636a6;
+  --row-hover: #1b2885;
+  --line: rgb(255 255 255 / 16%);
+  --line-2: rgb(255 255 255 / 26%);
+  --line-hover: rgb(255 255 255 / 42%);
 
-  --ink: #f8faff;
-  --ink-2: #c3cbe0;
-  --muted: #8591ad;
+  --ink: #ffffff;
+  --ink-2: rgb(255 255 255 / 88%);
+  --muted: rgb(255 255 255 / 70%);
 
-  /* Royal Blue primary + Luminous Tomato (#EE4B4B) surgical signal */
-  --brand: #2b3fbf;
-  --brand-6: #3950db;
-  --brand-7: #20309a;
-  --brand-soft: #141e42;
-  --brand-soft-hover: #1b2959;
-  --brand-border: #283a78;
-  --accent: #7b96ff;
-  --accent-6: #9bb0ff;
-  --accent-soft: #141e42;
-  --accent-border: #283a78;
-  --signal: #ee4b4b;
+  /* Royal Blue + Pure White + Tomato Red (#BB232B / #E02F38) addition */
+  --brand: #bb232b;
+  --brand-6: #d42a33;
+  --brand-7: #9e1b22;
+  --brand-soft: rgb(255 255 255 / 12%);
+  --brand-soft-hover: rgb(255 255 255 / 18%);
+  --brand-border: rgb(255 255 255 / 24%);
+  --accent: #ffffff;
+  --accent-6: #ffffff;
+  --accent-soft: rgb(255 255 255 / 12%);
+  --accent-border: rgb(255 255 255 / 24%);
+  --signal: #e02f38;
   --signal-ink: #ffffff;
   --lime: var(--signal);
   --lime-ink: #ffffff;
   --step-cur-ink: #ffffff;
-  --focus-ring: rgb(123 150 255 / 30%);
+  --focus-ring: rgb(255 255 255 / 34%);
 
   --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
   --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
 
-  /* Shell chrome & studio lighting */
-  --tb-bg: rgb(10 14 28 / 90%);
-  --nav-active-bg: #152046;
-  --nav-rail: #ee4b4b;
-  --card-sheen: inset 0 1px 0 rgb(255 255 255 / 6%);
-  --ambient: radial-gradient(ellipse 65% 38% at 80% -10%, rgb(43 63 191 / 18%), transparent 70%);
-  --auth-bg: var(--ambient), var(--bg);
-  --backdrop: rgb(7 10 20 / 74%);
-  --select-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%239ca3af' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
-  --skel-a: #13192e;
-  --skel-b: #1c2542;
-  --pulse-rgb: 238 75 75;
+  /* Shell chrome */
+  --tb-bg: rgb(16 24 86 / 94%);
+  --nav-active-bg: rgb(255 255 255 / 18%);
+  --nav-rail: #e02f38;
+  --card-sheen: inset 0 1px 0 rgb(255 255 255 / 8%);
+  --ambient: none;
+  --auth-bg: #101856;
+  --backdrop: rgb(8 12 46 / 76%);
+  --select-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%23ffffff' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+  --skel-a: #1a2680;
+  --skel-b: #23329c;
+  --pulse-rgb: 224 47 56;
 
   /* Semantic status colors */
   --green: #4ade80;
-  --green-0: #0f291c;
-  --green-6: #4ade80;
-  --green-border: #1f472d;
+  --green-0: rgb(74 222 128 / 16%);
+  --green-6: #86efac;
+  --green-border: rgb(74 222 128 / 32%);
   --orange: #fbbf24;
-  --orange-0: #251d0c;
-  --orange-6: #fbbf24;
-  --orange-border: #4d3b14;
+  --orange-0: rgb(251 191 36 / 16%);
+  --orange-6: #fde68a;
+  --orange-border: rgb(251 191 36 / 32%);
   --yellow: #fbbf24;
-  --yellow-0: #251d0c;
-  --yellow-6: #f59e0b;
-  --yellow-border: #4d3b14;
-  --yellow-hover: #32270f;
-  --red: #ff7b7b;
-  --red-0: #2a1217;
-  --red-6: #fca5a5;
-  --red-border: #5c232c;
-  --btn-danger-bg: #c92a2a;
-  --btn-danger-hover: #b02222;
-  --blue: #7b96ff;
-  --blue-0: #141e42;
-  --blue-1: #283a78;
-  --blue-6: #9bb0ff;
-  --blue-7: #c2cfff;
-  --gray: #9ca3af;
-  --gray-0: #161d35;
+  --yellow-0: rgb(251 191 36 / 16%);
+  --yellow-6: #fde68a;
+  --yellow-border: rgb(251 191 36 / 32%);
+  --yellow-hover: rgb(251 191 36 / 24%);
+  --red: #ff8a8f;
+  --red-0: rgb(187 35 43 / 28%);
+  --red-6: #ffffff;
+  --red-border: rgb(255 138 143 / 38%);
+  --btn-danger-bg: #bb232b;
+  --btn-danger-hover: #d42a33;
+  --blue: #ffffff;
+  --blue-0: rgb(255 255 255 / 14%);
+  --blue-1: rgb(255 255 255 / 26%);
+  --blue-6: #ffffff;
+  --blue-7: #ffffff;
+  --gray: rgb(255 255 255 / 74%);
+  --gray-0: rgb(255 255 255 / 10%);
 
   /* Legacy aliases */
-  --purple: #7b96ff;
-  --purple-0: #141e42;
+  --purple: #ffffff;
+  --purple-0: rgb(255 255 255 / 14%);
   --teal: #4ade80;
-  --teal-0: #0f291c;
-  --navy: #f8faff;
-  --navy-2: #c3cbe0;
-  --navy-3: #9ca3af;
+  --teal-0: rgb(74 222 128 / 16%);
+  --navy: #ffffff;
+  --navy-2: rgb(255 255 255 / 88%);
+  --navy-3: rgb(255 255 255 / 72%);
   --mut: var(--muted);
 
   /* Elevation with crisp top inner sheen */
@@ -401,14 +413,14 @@ svg {
   width: var(--sb-w);
   flex: none;
   background: var(--sb-bg);
-  color: var(--ink-2);
+  color: var(--sb-ink);
   display: flex;
   flex-direction: column;
   position: sticky;
   top: 0;
   height: 100vh;
   height: 100dvh;
-  border-right: 1px solid var(--line);
+  border-right: 1px solid var(--sb-line);
   z-index: 40;
 }
 
@@ -422,7 +434,7 @@ svg {
   align-items: center;
   gap: 11px;
   padding: 16px 16px 14px;
-  border-bottom: 1px solid var(--line);
+  border-bottom: 1px solid var(--sb-line);
 }
 
 .sf-shell .sb-brand {
@@ -437,10 +449,16 @@ svg {
   width: 32px;
   height: 32px;
   border-radius: 8px;
-  background: var(--brand);
+  background: #20309a;
   color: #ffffff;
   box-shadow: inset 0 1px 0 rgb(255 255 255 / 18%);
   flex: none;
+}
+
+.sb .brand-mark {
+  background: #ffffff;
+  color: #20309a;
+  box-shadow: 0 1px 3px rgb(8 12 46 / 18%);
 }
 
 .brand-mark::after {
@@ -448,10 +466,10 @@ svg {
   position: absolute;
   top: -2px;
   right: -2px;
-  width: 7px;
-  height: 7px;
+  width: 8px;
+  height: 8px;
   border-radius: 999px;
-  background: var(--lime);
+  background: #bb232b;
   border: 1.5px solid var(--sb-bg);
 }
 
@@ -477,8 +495,8 @@ svg {
 
 .school-name .t1 {
   font-size: 13.5px;
-  font-weight: 600;
-  color: var(--ink);
+  font-weight: 700;
+  color: var(--sb-ink);
   line-height: 1.25;
   overflow: hidden;
   white-space: nowrap;
@@ -491,7 +509,7 @@ svg {
   gap: 6px;
   font-size: 11.5px;
   font-weight: 500;
-  color: var(--muted);
+  color: var(--sb-muted);
   letter-spacing: 0.01em;
   margin-top: 2px;
 }
@@ -502,19 +520,19 @@ svg {
   padding: 1px 6px;
   border-radius: 999px;
   font-size: 10px;
-  font-weight: 600;
+  font-weight: 700;
   letter-spacing: 0.03em;
   text-transform: uppercase;
   line-height: 1.4;
-  background: var(--surface-2);
-  color: var(--ink-2);
-  border: 1px solid var(--line);
+  background: #bb232b;
+  color: #ffffff;
+  border: 1px solid rgb(255 255 255 / 22%);
 }
 
 [data-theme="dark"] .sb-env-pill {
-  color: #ff8080;
-  background: rgb(238 75 75 / 14%);
-  border-color: rgb(238 75 75 / 32%);
+  color: #ffffff;
+  background: #bb232b;
+  border-color: rgb(255 255 255 / 26%);
 }
 
 .sb-nav {
@@ -525,7 +543,7 @@ svg {
   overscroll-behavior: contain;
   padding: 10px 10px max(14px, env(safe-area-inset-bottom));
   scrollbar-width: thin;
-  scrollbar-color: var(--line-2) transparent;
+  scrollbar-color: rgb(255 255 255 / 24%) transparent;
 }
 
 .sb-nav::-webkit-scrollbar {
@@ -533,7 +551,7 @@ svg {
 }
 
 .sb-nav::-webkit-scrollbar-thumb {
-  background: var(--line-2);
+  background: rgb(255 255 255 / 24%);
   border-radius: 99px;
 }
 
@@ -551,7 +569,7 @@ svg {
   font-weight: 600;
   letter-spacing: 0.06em;
   text-transform: uppercase;
-  color: var(--muted);
+  color: var(--sb-muted);
 }
 
 .sb-item {
@@ -564,30 +582,32 @@ svg {
   border-radius: var(--r);
   font-size: 13.5px;
   font-weight: 500;
-  color: var(--ink-2);
+  color: var(--sb-ink-soft);
   margin: 2px 0;
   text-align: left;
-  transition: background-color 0.14s ease, color 0.14s ease;
+  transition: background-color 0.14s var(--ease-out), color 0.14s var(--ease-out);
 }
 
 .sb-item svg {
-  opacity: 0.8;
+  opacity: 0.88;
+  color: var(--sb-ink);
 }
 
 .sb-item:hover {
-  background: var(--surface-hover);
-  color: var(--ink);
+  background: var(--sb-hover);
+  color: #ffffff;
   text-decoration: none;
 }
 
 .sb-item:hover svg {
   opacity: 1;
+  color: #ffffff;
 }
 
 .sb-item.active {
-  background: var(--nav-active-bg);
-  color: var(--ink);
-  font-weight: 600;
+  background: var(--sb-active-bg);
+  color: #ffffff;
+  font-weight: 700;
   position: relative;
 }
 
@@ -595,20 +615,20 @@ svg {
   content: "";
   position: absolute;
   left: 0;
-  top: 7px;
-  bottom: 7px;
-  width: 2.5px;
+  top: 6px;
+  bottom: 6px;
+  width: 3px;
   border-radius: 2px;
-  background: var(--nav-rail);
+  background: #bb232b;
 }
 
 .sb-item.active svg {
   opacity: 1;
-  color: var(--ink);
+  color: #ffffff;
 }
 
 .sf-shell .sb :focus-visible {
-  outline: 2px solid var(--accent);
+  outline: 2px solid #ffffff;
   outline-offset: -2px;
 }
 
@@ -616,7 +636,7 @@ svg {
   display: none;
   border: 0;
   background: transparent;
-  color: var(--ink-2);
+  color: #ffffff;
   transition: background-color 0.14s ease, color 0.14s ease;
 }
 
@@ -1379,13 +1399,42 @@ select.sel:disabled,
 .kpis > .kpi:nth-child(6) { animation-delay: 150ms; }
 
 .kpi.clk:hover {
-  border-color: rgb(21 88 201 / 55%);
+  border-color: #20309a;
   transform: translateY(-1px);
   box-shadow: var(--sh);
 }
 
 .kpi.clk:active {
-  transform: scale(0.99);
+  transform: scale(0.98);
+}
+
+.kpi.clk.is-active {
+  background: #20309a;
+  border-color: #20309a;
+  color: #ffffff;
+  box-shadow: 0 4px 14px rgb(32 48 154 / 22%);
+}
+
+[data-theme="dark"] .kpi.clk.is-active {
+  background: #20309a;
+  border-color: #bb232b;
+}
+
+.kpi.clk.is-active .kpi-v,
+.kpi.clk.is-active .kpi-l,
+.kpi.clk.is-active .kpi-f,
+.kpi.clk.is-active .kpi-ic {
+  color: #ffffff;
+}
+
+.kpi.clk.is-active .kpi-l,
+.kpi.clk.is-active .kpi-f {
+  opacity: 0.88;
+}
+
+.kpi.clk.is-active .dotc {
+  background: #bb232b;
+  box-shadow: 0 0 0 2px rgb(255 255 255 / 32%);
 }
 
 .kpi-top {

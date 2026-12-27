@@ -61,11 +61,11 @@ function usePressScale() {
  * switches cleanly.
  */
 export const C = {
-  bg: "#F6F8FC",
+  bg: "#FFFFFF",
   card: "#FFFFFF",
-  ink: "#0C1226",
-  sub: "#616B8A",
-  line: "#DFE4F0",
+  ink: "#0B112B",
+  sub: "#5A6487",
+  line: "#D8DFF2",
   blue: "#20309A",
   green: "#137A3E",
   amber: "#A16207",

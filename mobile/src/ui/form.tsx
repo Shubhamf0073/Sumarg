@@ -242,7 +242,7 @@ export function AuthShell({ roleLabel, children }: { roleLabel: string; children
 
 /** Static light form styles kept for backward compatibility. Prefer `useFormStyles(useTheme())`. */
 export const ui = StyleSheet.create({
-  screen: { flex: 1, justifyContent: "center", padding: 16, backgroundColor: "#F6F8FC" },
+  screen: { flex: 1, justifyContent: "center", padding: 16, backgroundColor: "#FFFFFF" },
   card: {
     backgroundColor: "#FFFFFF",
     borderRadius: 16,

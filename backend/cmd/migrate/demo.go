@@ -1029,6 +1029,12 @@ func refreshDemoLive(ctx context.Context, conn *pgx.Conn, tenantID int64, now ti
 			tenantID, now); err != nil {
 			return fmt.Errorf("enable live_location: %w", err)
 		}
+		if _, err := tx.Exec(ctx, `UPDATE alerts SET status = 'resolved', resolved_at = $2,
+				resolution = 'Unit reconnected on staging live refresh'
+			WHERE tenant_id = $1 AND kind = 'unit_offline' AND status <> 'resolved'`,
+			tenantID, now); err != nil {
+			return fmt.Errorf("resolve stale demo unit_offline alerts: %w", err)
+		}
 
 		vRows, err := tx.Query(ctx, `SELECT id FROM vehicles WHERE tenant_id = $1 AND status = 'active' ORDER BY id`, tenantID)
 		if err != nil {

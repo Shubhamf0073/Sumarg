@@ -111,6 +111,7 @@ export default function StudentHomeScreen() {
           {features.live_location && heroTrip.status === "started" ? (
             <Button
               compact
+              kind="danger"
               icon="navigate-outline"
               label="home.trackBus"
               onPress={() =>
