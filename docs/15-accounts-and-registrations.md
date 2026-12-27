@@ -38,7 +38,7 @@ Every account below checks the **legal name exactly as on the PAN/GST/incorporat
 - **D-U-N-S** is free. Look up first (Apple's enrolment flow has a lookup); if Previa has none, request it with the
   exact legal name and address. One number serves **both** stores. After it is issued, allow up to 2 business days
   before enrolling with Apple.
-- Store listing name for both stores: **Sumarg: School Bus Tracker** (≤ 30 characters), developer "Previa Softwares".
+- Store listing name for both stores: **Sumarg: Campus & Bus Safety** (≤ 30 characters; updated 2026-12-27 via `/decide` for schools, colleges/universities, and multi-campus trusts), developer "Previa Softwares". Clear the IP India Classes 9 & 42 search (docs/09 L3, gate `G-BRAND-LOCK`) before locking R2/R3 store listings and R7–R8 DLT headers/templates.
 - **Apple Developer Program, organization:** US$99/year; needs the D-U-N-S number, legal entity status, a website,
   and a person with authority to accept Apple's agreements. Then in App Store Connect: app record with bundle id
   `com.previasoftwares.sumarg`; an **APNs auth key (.p8)** — download once, upload to Firebase (R5), store
@@ -49,7 +49,7 @@ Every account below checks the **legal name exactly as on the PAN/GST/incorporat
   `com.previasoftwares.sumarg`, Play App Signing, Data safety form (crew-only precise location while a trip runs —
   including background `ACCESS_BACKGROUND_LOCATION` with in-app prominent disclosure solely to detect campus return
   for automatic trip end, never for parents or live maps — phone number, and incident photos; docs/07 §3), target
-  audience **adults** (parents and school staff; the app is not directed at children), a service-account key for EAS
+  audience **adults / general audience** (parents, campus staff, crew, and institution-provisioned university/senior students under `student_login_enabled` + `app_access`; K-12 minors are served via parent accounts by default and the app is not directed at children under 13 — docs/02 A40), a service-account key for EAS
   Submit (secret → EAS).
 
 ## 3. Expo / EAS (R4)
@@ -89,8 +89,8 @@ guardians without the app (docs/05 §6).
 
 | Name | Template |
 |---|---|
-| OTP | `{#var#} is your Sumarg login code for {#var#}. It is valid for 5 minutes. Do not share it with anyone. - Previa Softwares` |
-| Invite | `{#var#} has added you to Sumarg. Install the app and sign in with school code {#var#}: https://sumarg.previasoftwares.com/i/{#var#} - Previa Softwares` |
+| OTP | `{#var#} is your Sumarg login code for {#var#} transport. It is valid for 5 minutes. Do not share it with anyone. - Previa Softwares` |
+| Invite | `{#var#} has added you to Sumarg. Install the app and sign in with campus code {#var#}: https://sumarg.previasoftwares.com/i/{#var#} - Previa Softwares` |
 | Boarded (fallback) | `{#var#} boarded bus {#var#} at {#var#}. - {#var#} via Sumarg` |
 | Dropped (fallback) | `{#var#} got off bus {#var#} at {#var#}. - {#var#} via Sumarg` |
 | Delay (fallback) | `Bus {#var#} is running about {#var#} min late today. - {#var#} via Sumarg` |

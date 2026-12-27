@@ -91,6 +91,9 @@ int encode_scan(char* buf, std::size_t n, std::uint32_t seq, std::uint32_t t, co
 // STOPPED (stopped = true) / MOVING: the unit's own stopped/moving state (accelerometer + ignition).
 int encode_motion(char* buf, std::size_t n, std::uint32_t seq, std::uint32_t t, bool stopped, std::uint32_t trip);
 
+// IGN_ON (on = true) / IGN_OFF: ignition line transition (no fix on Rev R). trip 0 = none (left out).
+int encode_ignition(char* buf, std::size_t n, std::uint32_t seq, std::uint32_t t, bool on, std::uint32_t trip);
+
 // The result letter TAP.d.r carries for r.
 char tap_result_code(TapResult r);
 
@@ -131,10 +134,14 @@ struct RouteStop {
     std::uint16_t radius_m = 0;
 };
 
-// One config.routes[] entry: what the trip state machine needs (docs/14 §4). code/dir are not kept.
+// config.routes[].dir: used by Rev R campus departure scans (docs/05 §3).
+enum class RouteDir : std::uint8_t { Unknown, ToSchool, FromSchool };
+
+// One config.routes[] entry: what the trip state machine needs (docs/14 §4). code is not kept.
 struct RouteGeo {
     std::uint32_t id = 0;
     std::uint32_t trip = 0;        // routes[].trip: the trip the unit may start itself; 0 = none
+    RouteDir dir = RouteDir::Unknown;
     std::int16_t start_min = -1;   // start as minutes after school-local midnight; -1 = absent
     std::uint8_t stop_count = 0;
     std::array<RouteStop, kMaxRouteStops> stops{};
@@ -167,11 +174,14 @@ enum class ConfigError : std::uint8_t {
 };
 
 // Parses json into out (only the keys above; everything else is skipped by a filter, so Previa Fleet blocks and
-// routes[].code/dir don't use arena). On error out is left partly written: decode into a scratch copy and swap on Ok.
+// routes[].code don't use arena). Set skip_route_geo = true on Rev R (ESP32-S3-MINI-1-N8, no PSRAM, ADR A35) to
+// skip routes[].geo stop geofence arrays so 16 routes + 128 EPC cards fit inside REV_R_CONFIG_ARENA_BYTES.
+// On error out is left partly written: decode into a scratch copy and swap on Ok.
 // A UnitConfig is ~16 KB with its routes: keep it and its scratch copy static or in PSRAM, never on a task's stack.
 // Duplicate uids are caught by Roster::load, which the caller runs on out.cards.
 template <std::size_t N>
-ConfigError decode_config(const char* json, std::size_t len, Arena& arena, UnitConfig<N>& out);
+ConfigError decode_config(const char* json, std::size_t len, Arena& arena, UnitConfig<N>& out,
+                          bool skip_route_geo = false);
 
 // Copies name into dst (kMaxNameBytes + NUL), cut on a UTF-8 boundary. Returns false for an empty name.
 bool copy_name(const char* name, char (&dst)[kMaxNameBytes + 1]);

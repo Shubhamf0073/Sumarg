@@ -4,6 +4,7 @@
 #include <cstdarg>
 #include <cstdio>
 #include <cstring>
+#include <limits>
 
 #include "../../include/build_config.h"
 
@@ -14,7 +15,11 @@ namespace {
 constexpr std::size_t kAlign = alignof(std::max_align_t);
 constexpr std::size_t kHeader = kAlign;   // block size stored in front of each block
 
-std::size_t round_up(std::size_t n) { return (n + kAlign - 1) & ~(kAlign - 1); }
+bool checked_round_up(std::size_t n, std::size_t& out) {
+    if (n > std::numeric_limits<std::size_t>::max() - (kAlign - 1)) return false;
+    out = (n + kAlign - 1) & ~(kAlign - 1);
+    return true;
+}
 
 std::size_t& block_size(unsigned char* p) { return *reinterpret_cast<std::size_t*>(p - kHeader); }
 
@@ -75,13 +80,16 @@ int hexval(char c) {
 }  // namespace
 
 void* Arena::allocate(std::size_t size) {
+    if (buf_ == nullptr) return nullptr;
     // First block: align the start of the caller's buffer.
     std::size_t start = used_;
     if (start == 0) {
         auto addr = reinterpret_cast<std::uintptr_t>(buf_);
         start = (kAlign - addr % kAlign) % kAlign;
     }
-    std::size_t need = kHeader + round_up(size);
+    std::size_t rounded = 0;
+    if (!checked_round_up(size, rounded) || rounded > std::numeric_limits<std::size_t>::max() - kHeader) return nullptr;
+    std::size_t need = kHeader + rounded;
     if (start > cap_ || need > cap_ - start) return nullptr;
     unsigned char* p = buf_ + start + kHeader;
     block_size(p) = size;
@@ -92,12 +100,13 @@ void* Arena::allocate(std::size_t size) {
 
 void* Arena::reallocate(void* ptr, std::size_t new_size) {
     if (ptr == nullptr) return allocate(new_size);
+    if (buf_ == nullptr) return nullptr;
     auto* p = static_cast<unsigned char*>(ptr);
     std::size_t old = block_size(p);
     if (p == last_) {   // the newest block grows or shrinks in place
         std::size_t off = static_cast<std::size_t>(p - buf_);
-        std::size_t r = round_up(new_size);
-        if (r > cap_ - off) return nullptr;
+        std::size_t r = 0;
+        if (!checked_round_up(new_size, r) || off > cap_ || r > cap_ - off) return nullptr;
         used_ = off + r;
         block_size(p) = new_size;
         return p;
@@ -261,13 +270,22 @@ int encode_scan(char* buf, std::size_t n, std::uint32_t seq, std::uint32_t t, co
     return w.result();
 }
 
-int encode_motion(char* buf, std::size_t n, std::uint32_t seq, std::uint32_t t, bool stopped, std::uint32_t trip) {
+static int encode_trip_opt_event(char* buf, std::size_t n, std::uint32_t seq, std::uint32_t t, const char* kind,
+                                 std::uint32_t trip) {
     if (trip > kMaxId) return -1;
     Writer w(buf, n);
-    head(w, seq, t, stopped ? "STOPPED" : "MOVING", EventFix{});
+    head(w, seq, t, kind, EventFix{});
     if (trip != 0) w.put(",\"d\":{\"trip\":%lu}", static_cast<unsigned long>(trip));
     w.put("}");
     return w.result();
+}
+
+int encode_motion(char* buf, std::size_t n, std::uint32_t seq, std::uint32_t t, bool stopped, std::uint32_t trip) {
+    return encode_trip_opt_event(buf, n, seq, t, stopped ? "STOPPED" : "MOVING", trip);
+}
+
+int encode_ignition(char* buf, std::size_t n, std::uint32_t seq, std::uint32_t t, bool on, std::uint32_t trip) {
+    return encode_trip_opt_event(buf, n, seq, t, on ? "IGN_ON" : "IGN_OFF", trip);
 }
 
 bool copy_name(const char* name, char (&dst)[kMaxNameBytes + 1]) {
@@ -283,6 +301,6 @@ bool copy_name(const char* name, char (&dst)[kMaxNameBytes + 1]) {
     return n > 0;
 }
 
-template ConfigError decode_config<MAX_ROSTER>(const char*, std::size_t, Arena&, UnitConfig<MAX_ROSTER>&);
+template ConfigError decode_config<MAX_ROSTER>(const char*, std::size_t, Arena&, UnitConfig<MAX_ROSTER>&, bool);
 
 }  // namespace sf

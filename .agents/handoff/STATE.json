@@ -2,19 +2,19 @@
   "schema_version": 1,
   "project": "Sumarg",
   "milestone": "M8R",
-  "active_task": "M8R.6",
+  "active_task": "M8R.32",
   "active_task_tags": [
     "review"
   ],
-  "phase": "READY",
+  "phase": "IN_PROGRESS",
   "hold": false,
   "strict_surface_lock": false,
   "active_writer_surface": "none",
-  "last_surface": "cli",
+  "last_surface": "ide",
   "last_agent": "mgr-eng-lead",
-  "last_model": "gemini-4-neon",
-  "last_updated_utc": "2026-12-26T13:00:00Z",
-  "base_commit": "a757c20",
+  "last_model": "gemini-4-carbon",
+  "last_updated_utc": "2026-12-27T00:05:00Z",
+  "base_commit": "5caaa7c",
   "step_limits": {
     "jr-repo-scout": 10,
     "exec-cto": 15,
@@ -44,13 +44,27 @@
     "sec_auditor": "PENDING",
     "customer_india": "PENDING"
   },
-  "modified_files": [],
+  "modified_files": [
+    "docs/01-scope.md",
+    "docs/02-architecture.md",
+    "docs/08-plan.md",
+    "docs/09-open-questions.md",
+    "docs/15-accounts-and-registrations.md",
+    "firmware/include/build_config.h",
+    "firmware/src/logic/codec.cpp",
+    "firmware/src/logic/codec.h",
+    "firmware/src/logic/codec_impl.h",
+    "firmware/src/logic/rev_r.cpp",
+    "firmware/src/logic/rev_r.h",
+    "firmware/test/test_native_codec/test_main.cpp",
+    "firmware/test/test_native_rev_r/test_main.cpp"
+  ],
   "recommended_next": {
     "surface": "cli",
-    "agent": "mgr-eng-lead",
-    "model": "gemini-4-neon",
+    "agent": "qa-verifier",
+    "model": "gemini-4-carbon",
     "effort": "high",
-    "prompt": "/next Build M8R.6 Rev R pure C++17 firmware logic in firmware/src/logic/ (OUT/AT_DOOR/IN card table, door watch, 20s post-move 12s 4-antenna cabin scan, campus departure scans, accelerometer+ignition motion state, 2 & 10 min empty-bus scans, M8R.3 change-only codec output, and make fw-test host suite)."
+    "prompt": "/verify Re-verify M8R.6 (make fw-test: all 9 /break SEV-0/1/2 findings patched in firmware/src/logic/ & build_config.h, 37/37 native C++17 tests passing), then /ship M8R.6 and run /next on M8R.32–M8R.37 (ADRs A40–A41: school|university|trust vocabulary, 4th role student login, and interactive command-center dashboards)."
   },
   "last_stop_verification": "CLEAN"
 }

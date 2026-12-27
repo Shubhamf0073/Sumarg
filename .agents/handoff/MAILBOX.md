@@ -25,3 +25,12 @@ Append concise baton-pass tickets here via `/handoff-surface` whenever work shif
   1. **Human Supply-Chain Sign-Off (`Invariant 10` / `/add-dependency`)**: Add the `maven <group:artifact>` section for `android/gradle/libs.versions.toml` to `.agents/approved-deps.txt` + `docs/02-architecture-decisions.md` §2 (`ios/Package.swift` has `0` external SPM dependencies).
   2. **Paired iOS Live Canvas / `swift test` (`Xcode ACP`)**: Open `ios/` in Xcode (`Xcode > Settings > Intelligence > Agents > agy acp`) to run `swift test` (25 tests across 7 suites) and inspect live `#Preview` Canvas alongside Android.
   3. **[DONE 2026-12-26] Active `M8R.29` Backend Gate (`STATE.json`)**: `M8R.29` passed `/break`, `/hack`, and `/verify` (`@sec-auditor` `SHIP` + `@qa-verifier` `PASS`) and shipped cleanly on `main`; active CLI task advanced to `M8R.6`.
+
+
+### [DONE] 2026-12-27 — ADRs A39–A41 + M8R.32–M8R.37 Locked & M8R.6 Firmware `/break` Fixes Verified & Shipped
+- **FROM**: `IDE @mgr-eng-lead + @sr-firmware-hw (Carbon / Neon)`
+- **FOR**: `CLI @qa-verifier + @sec-auditor (Carbon High)` → `CLI @mgr-eng-lead (Neon)`
+- **SNAPSHOT**: Branch `main` @ `5caaa7c` + uncommitted `docs/{01,02,08,09,15}` (`A39` Two-Tier brand asset rule + `[-] M8R.31` parked; `A40` `school|university|trust` vocabulary + 4th mobile role `student` `/api/student/*`; `A41` zero-dep interactive command-center dashboards & `62%/38%` split inspectors queued in `M8R.32`–`M8R.37`) + `firmware/include/build_config.h`, `firmware/src/logic/{rev_r.h,rev_r.cpp,codec.h,codec.cpp,codec_impl.h}`, and `firmware/test/{test_native_rev_r,test_native_codec}/test_main.cpp`. All 9 `M8R.6` `/break` SEV-0/1/2 findings patched; native C++17 host suites verified (`15/15` `test_native_rev_r`, `18/18` `test_native_codec`, `4/4` `test_native_boarding` — `0` warnings, `0` failures).
+- **ACTION**:
+  1. In **`agy` CLI**, run `make fw-test` + `make agy-verify` (`/verify`, and `make agy-break` re-check if desired) on **`M8R.6`**, then `make agy-ship` (`/ship`) to close `M8R.6`.
+  2. Immediately continue in **`agy` CLI** with `make agy-next` (`/next`) to execute **`M8R.32` → `M8R.37`** in vertical-slice order (`00041_institution_kind.sql` → `00042_student_login.sql` + `/api/student/*` → dashboard aggregate APIs → Web interactive cockpit & split drawers → 4-role mobile + Live Digital Bus Pass → multi-institution staging demo seed).

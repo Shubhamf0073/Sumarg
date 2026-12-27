@@ -1,16 +1,19 @@
 // Template part of codec.h (decode_config). Included from codec.h only.
 #pragma once
+#include <cstdint>
 #include <cstring>
+#include <limits>
 
 namespace sf {
 namespace detail {
 
 // An optional integer in [lo, hi]: true if absent (out untouched) or valid, false if present and invalid.
+// Uses int64_t so 32-bit platforms (ESP32 Xtensa) never truncate >2^31-1 values into valid integers.
 template <typename T>
-bool opt_int(ArduinoJson::JsonVariantConst v, long lo, long hi, T& out) {
+bool opt_int(ArduinoJson::JsonVariantConst v, std::int64_t lo, std::int64_t hi, T& out) {
     if (v.isNull()) return true;
-    if (!v.is<long>()) return false;
-    long x = v.as<long>();
+    if (!v.is<std::int64_t>()) return false;
+    std::int64_t x = v.as<std::int64_t>();
     if (x < lo || x > hi) return false;
     out = static_cast<T>(x);
     return true;
@@ -28,11 +31,20 @@ inline int hhmm_minutes(const char* s) {
 }
 
 // One config.routes[] entry into r (docs/13 §6). false = outside the schema.
-inline bool decode_route(ArduinoJson::JsonObjectConst o, RouteGeo& r) {
+inline bool decode_route(ArduinoJson::JsonObjectConst o, RouteGeo& r, bool skip_route_geo) {
     using namespace ArduinoJson;
     if (o.isNull() || o["id"].isNull() || !opt_int(o["id"], 1, kMaxId, r.id)) return false;
     r.trip = 0;
     if (!opt_int(o["trip"], 1, kMaxId, r.trip)) return false;
+    r.dir = RouteDir::Unknown;
+    JsonVariantConst dir = o["dir"];
+    if (!dir.isNull()) {
+        const char* d = dir.as<const char*>();
+        if (d == nullptr) return false;
+        if (std::strcmp(d, "to_school") == 0) r.dir = RouteDir::ToSchool;
+        else if (std::strcmp(d, "from_school") == 0) r.dir = RouteDir::FromSchool;
+        else return false;
+    }
     r.start_min = -1;
     JsonVariantConst start = o["start"];
     if (!start.isNull()) {
@@ -41,6 +53,7 @@ inline bool decode_route(ArduinoJson::JsonObjectConst o, RouteGeo& r) {
         r.start_min = static_cast<std::int16_t>(m);
     }
     r.stop_count = 0;
+    if (skip_route_geo) return true;
     JsonVariantConst geo = o["geo"];
     if (geo.isNull()) return true;
     JsonArrayConst stops = geo;
@@ -85,7 +98,7 @@ inline bool decode_scan(ArduinoJson::JsonVariantConst v, ScanSettings& s) {
 }  // namespace detail
 
 template <std::size_t N>
-ConfigError decode_config(const char* json, std::size_t len, Arena& arena, UnitConfig<N>& out) {
+ConfigError decode_config(const char* json, std::size_t len, Arena& arena, UnitConfig<N>& out, bool skip_route_geo) {
     using namespace ArduinoJson;
     arena.reset();
     JsonDocument filter(&arena);
@@ -97,9 +110,10 @@ ConfigError decode_config(const char* json, std::size_t len, Arena& arena, UnitC
     filter["scan"] = true;
     filter["school"]["speedKmh"] = true;
     filter["routes"][0]["id"] = true;
+    filter["routes"][0]["dir"] = true;
     filter["routes"][0]["trip"] = true;
     filter["routes"][0]["start"] = true;
-    filter["routes"][0]["geo"] = true;
+    if (!skip_route_geo) filter["routes"][0]["geo"] = true;
     if (filter.overflowed()) return ConfigError::Json;
 
     JsonDocument doc(&arena);
@@ -107,8 +121,11 @@ ConfigError decode_config(const char* json, std::size_t len, Arena& arena, UnitC
         doc.overflowed())
         return ConfigError::Json;
     JsonObjectConst root = doc.as<JsonObjectConst>();
-    if (root.isNull() || root["v"].as<long>() != 1 || !root["v"].is<long>()) return ConfigError::Missing;
-    if (!root["cfgVer"].is<long>() || root["cfgVer"].as<long>() < 1) return ConfigError::Missing;
+    if (root.isNull() || !root["v"].is<std::int64_t>() || root["v"].as<std::int64_t>() != 1)
+        return ConfigError::Missing;
+    if (!root["cfgVer"].is<std::int64_t>() || root["cfgVer"].as<std::int64_t>() < 1) return ConfigError::Missing;
+    if (root["cfgVer"].as<std::int64_t>() > static_cast<std::int64_t>(std::numeric_limits<std::uint32_t>::max()))
+        return ConfigError::BadValue;
     // Field by field: a temporary UnitConfig would put N roster entries (~3.5 KB) on the task's stack.
     out.has_roster = false;
     out.roster_ver = 0;
@@ -119,12 +136,16 @@ ConfigError decode_config(const char* json, std::size_t len, Arena& arena, UnitC
     out.trip_id = 0;
     out.trip_route = 0;
     out.route_count = 0;
-    out.cfg_ver = static_cast<std::uint32_t>(root["cfgVer"].as<long>());
+    out.cfg_ver = static_cast<std::uint32_t>(root["cfgVer"].as<std::int64_t>());
 
     JsonVariantConst roster = root["roster"];
     if (!roster.isNull()) {
         JsonArrayConst cards = roster["cards"];
-        if (!roster["ver"].is<long>() || roster["ver"].as<long>() < 0 || cards.isNull()) return ConfigError::BadValue;
+        if (!roster["ver"].is<std::int64_t>() || roster["ver"].as<std::int64_t>() < 0 ||
+            roster["ver"].as<std::int64_t>() >
+                static_cast<std::int64_t>(std::numeric_limits<std::uint32_t>::max()) ||
+            cards.isNull())
+            return ConfigError::BadValue;
         if (cards.size() > N) return ConfigError::TooManyCards;
         std::size_t i = 0;
         for (JsonVariantConst c : cards) {
@@ -137,7 +158,7 @@ ConfigError decode_config(const char* json, std::size_t len, Arena& arena, UnitC
             ++i;
         }
         out.has_roster = true;
-        out.roster_ver = static_cast<std::uint32_t>(roster["ver"].as<long>());
+        out.roster_ver = static_cast<std::uint32_t>(roster["ver"].as<std::int64_t>());
         out.card_count = i;
     }
 
@@ -171,7 +192,8 @@ ConfigError decode_config(const char* json, std::size_t len, Arena& arena, UnitC
         JsonArrayConst list = routes;
         if (list.isNull() || list.size() > kMaxRoutes) return ConfigError::BadValue;
         for (JsonVariantConst r : list) {
-            if (!detail::decode_route(r.as<JsonObjectConst>(), out.routes[out.route_count])) return ConfigError::BadValue;
+            if (!detail::decode_route(r.as<JsonObjectConst>(), out.routes[out.route_count], skip_route_geo))
+                return ConfigError::BadValue;
             ++out.route_count;
         }
     }

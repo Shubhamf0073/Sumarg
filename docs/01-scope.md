@@ -14,8 +14,9 @@ base as Previa Cargo and Previa Fleet. Production: `https://sumarg.previasoftwar
   = 25 → 7. 1 and 7 are the numbers favourable in both the report's Vedic and numerology pages; 5 and 8 are avoided.
 - Shortlisted alternatives: Sukhyatra (25 → 7), Safehop (37 → 1).
 - Tagline: *Every child, on the right path.* · ગુજરાતી: *દરેક બાળક, સાચા માર્ગે.* · हिन्दी: *हर बच्चा, सही मार्ग पर।*
-- Store title (≤ 30 characters): **Sumarg: School Bus Tracker** · developer: Previa Softwares ("by Previa Softwares"
+- Store title (≤ 30 characters): **Sumarg: Campus & Bus Safety** *(updated 2026-12-27 via `/decide` for schools, colleges/universities, and multi-campus trusts on Rev R)* · developer: Previa Softwares ("by Previa Softwares"
   stays on the store page, web address and SMS).
+- Brand mark (decided 2026-12-27, A39, parked in M8R.31 pending Founder + COO visual sign-off): two-tier optical pipeline — (1) `1024×1024` Master Tactile App & Web Hero Icon crafted with Apple-HIG dimensionality and warm safety palette, and (2) `< 2 KB` distilled 1-color glyph (`docs/brand/logomark.svg`) for `24dp` Android FCM, `16px` favicon, and 1-color UHF card/enclosure print.
 - Web: `sumarg.previasoftwares.com`; units: `devices.sumarg.previasoftwares.com`; app id `com.previasoftwares.sumarg`.
 - **Internal code name stays `school-fleet`** (repo folder, Go module, `schoolfleet` binary, `sf_*` database roles,
   compose project, systemd units) — renaming code identifiers adds churn and no user value.
@@ -35,8 +36,9 @@ Sold per student on a **12-month package** (docs/10); agents who bring a school 
 | Previa superadmin / support / billing / installer | `/admin` (passkeys) | onboard schools, stock and install units, firmware releases, subscriptions, invoices, agents, support view |
 | School owner / admin | portal | everything for the school: campuses, buses, crew, routes, students, cards, parents, alerts, reports |
 | Transport manager | portal | day-to-day: live board, trips, alerts, absences, requests (campus-scoped) |
-| Driver / attendant | app (PIN) | today's trips, inspection, start/end, stop list, manual mark / QR when a card fails, SOS, incidents |
-| Parent / guardian | app (OTP) | children, live bus + ETA, boarded/dropped push, absence, requests, announcements |
+| Driver / attendant | app (PIN) | today's trips, inspection, start/end, stop list, manual mark / QR when a card fails, SOS (Phase 1 off), incidents |
+| Parent / guardian | app (OTP) | children/students, live bus + ETA (when enabled), boarded/dropped push, absence, requests, announcements |
+| Student (`university` / enabled campuses) | app (OTP, A40) | own today's ride & live bus/ETA (when enabled), anti-screenshot live digital bus pass, boarding timeline, policy-gated self-absence (co-notifies linked guardians), announcements |
 
 ## 2. Phase 1 — live with the first schools
 

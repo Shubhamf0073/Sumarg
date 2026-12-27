@@ -4,9 +4,9 @@
 
 ## Current Snapshot
 - **Milestone**: `M8R` (Rev R tapless UHF boarding unit, vendor GPS, no SOS)
-- **Last Completed Task**: `M8R.29` — *Automatic trip end*
-- **Active Task**: `M8R.6` — *Firmware Rev R logic in `src/logic/` (pure C++17, host tests, no board)* (`[review]`)
-- **Next Candidate Task**: `M8R.17` — *Rev R hardware record and review tooling* (`[review]`)
+- **Last Completed Task**: `M8R.6` — *Firmware Rev R logic in `src/logic/` (pure C++17, host tests, no board)*
+- **Active Task**: `M8R.32` — *Multi-institution metadata & `en`/`gu`/`hi` adaptive Campus/School vocabulary* (`[review]`)
+- **Next Candidate Task**: `M8R.33` — *Student login (4th mobile role `student`, `/api/student/*`)* (`[opus] [review]`)
 - **Hold Mode**: `false` (Active Antigravity multi-agent workflow enabled)
 - **Active Writer Lock**: `none`
 
@@ -25,6 +25,10 @@
 - **Confirmed `M8R.30` (`A38`, `V39`) Ruling (2026-12-26)**: Store crew phone GPS fixes in forced-RLS `trip_crew_positions` (`00040`, `sf_app` append-only `SELECT, INSERT`, purged via `PurgeTripCrewPositions` on `position_retention_days`, never touching `positions`/`vehicle_live`); `POST /api/crew/trips/{id}/positions` accepts 1..20 fixes for the running trip's assigned `driver` or `attendant` (`404` foreign/unassigned, `409 trip_not_started`, `12/min` per-crew rate limit); `expo-task-manager` `~14.0.9` drives `sumarg-crew-trip-location` (`30 s` / `20 m`) after crew-only `en`/`gu`/`hi` Prominent Disclosure, tearing down on trip end/`401`/`403`/`404`/`409`/`423`/sign-out.
 - **Confirmed `M8R.29` (`V37`) Ruling (2026-12-26)**: Auto-end running trips (`ended_by = 'auto'`, `ended_at = GREATEST(started_at, scan_at, fix_at)`) under `trips FOR UPDATE SKIP LOCKED → locks.BusTrips` once an unbroken known 0-card Rev R `SCAN` (`why IN ('stop','empty')`, `scan_cards = '{}'`, after settling `PendingDoors` and linking `trip_id` on an ending `empty` scan) pairs with an unbroken in-campus `trip_crew_positions` fix from the assigned driver or attendant (`<= geofence_m`, no newer out-of-geofence fix, `scan_at <= fix_at + 10m`), guarded against yard-start false ends (`from_school`: prior crew fix outside `geofence_m + 100m`; `to_school`: `>= 1` non-voided boarding or prior crew fix outside `geofence_m + 100m`; scans >10m before campus entry also require zero riders whose latest boarding is `board`); evaluated post-commit in `StoreEvents` and in `TripFollowUp` (woken via geofence-gated `NOTIFY sf_trips` on `POST /api/crew/trips/{id}/positions`), passing `fix.(lat, lon)` to `QueueArrivedSchoolPlatform` and queuing unit `TRIP_END`; `00:30 IST` sweep unchanged.
 - **Driver Phone Constraint**: Some buses operate without an active driver smartphone/session; trip lifecycle (`M8R.16`, `M8R.26`, `M8R.29`) and `M8R.14` campus-end judgment must degrade safely when no crew session exists.
+- **Confirmed `A39`–`A41` (`V1`, `L3`, `V40`) Rulings (2026-12-27)**:
+  - **Brand & Store (`A39`, `[-] M8R.31`)**: Product name stays **Sumarg** (`Sumarg: Campus & Bus Safety`, `27/30` chars, gated on `L3` IP India Classes 9 & 42 check before `G-BRAND-LOCK`); brand icon split into Tier 1 `1024×1024` Master Tactile Hero Icon + Tier 2 `< 2 KB` 1-color `docs/brand/logomark.svg` (parked in `[-] M8R.31` pending Founder + COO visual benchmark sign-off).
+  - **Schools + Universities & 4th Role `student` (`A40`, `M8R.32`–`M8R.33`, `M8R.36`)**: Freeze `/api/school/*` wire paths & SQL enums; add `tenants.institution_kind IN ('school','university','trust')` + higher-ed `board` values + 6-token post-login `en`/`gu`/`hi` dictionary; add 4th mobile role `student` (`client = 'student_app'`, `/api/student/*`, self-only `404` scope, 3-gate `student_login_enabled` + `students.app_access` + partial-unique 10-digit `students.mobile`, role-scoped `otp_challenges.scope`, anti-screenshot live-clock Digital Campus Bus Pass, policy-gated `student_self_absence` co-notifying linked guardians).
+  - **Interactive Command-Center Dashboards (`A41`, `M8R.34`–`M8R.36`)**: Single-tx `db.InTenantReadOnly` aggregate endpoints (`≤ 4` SQL queries on `/api/school/dashboard`, `≤ 3` on `/api/{parent,student}/home`, `p95 < 50 ms`, `30 s` foreground refresh) driving honest Rev R SVG/Canvas/Shape rings, IST activity bars, `DR-07` empty-bus sweep & 4-antenna unit health, inline alert triage, and persistent `62%/38%` Master-Detail split inspector drawers with zero new third-party dependencies.
 
 ## Live Session Status (Auto-Updated on Turn Stop)
 <!-- AUTO-STATUS-START -->

@@ -4,6 +4,7 @@
 
 #include <cstdio>
 #include <cstring>
+#include <limits>
 #include <string>
 
 #include "../../include/build_config.h"
@@ -163,6 +164,15 @@ static void test_events_match_rev_r_example() {
     TEST_ASSERT_EQUAL_STRING("{\"s\":1,\"t\":1764390060,\"k\":\"STOPPED\"}", buf);
     TEST_ASSERT_GREATER_THAN(0, encode_door(buf, sizeof buf, 1, 1764390060, aarav, DoorDir::Out, 0, kNoRssi));
     TEST_ASSERT_EQUAL_STRING("{\"s\":1,\"t\":1764390060,\"k\":\"DOOR\",\"d\":{\"uid\":\"E2801160600002084A1B2C3D\",\"r\":\"O\"}}", buf);
+    TEST_ASSERT_GREATER_THAN(0, encode_ignition(buf, sizeof buf, 700, 1764399700, false, 0));
+    assert_event("telemetry.v1.empty-scan.json", 0, buf);
+    TEST_ASSERT_GREATER_THAN(0, encode_ignition(buf, sizeof buf, 701, 1764399701, true, 123));
+    TEST_ASSERT_EQUAL_STRING("{\"s\":701,\"t\":1764399701,\"k\":\"IGN_ON\",\"d\":{\"trip\":123}}", buf);
+    TEST_ASSERT_GREATER_THAN(0, encode_ignition(buf, sizeof buf, 702, 1764399702, false, 123));
+    TEST_ASSERT_EQUAL_STRING("{\"s\":702,\"t\":1764399702,\"k\":\"IGN_OFF\",\"d\":{\"trip\":123}}", buf);
+    TEST_ASSERT_EQUAL_INT(-1, encode_ignition(buf, sizeof buf, 1, 1, true, 0x80000000U));
+    char ign_small[16];
+    TEST_ASSERT_EQUAL_INT(-1, encode_ignition(ign_small, sizeof ign_small, 1, 1, true, 0));
 }
 
 static void test_rev_r_encoders_refuse() {
@@ -250,6 +260,7 @@ static void test_decode_bus_config() {
     const RouteGeo& r = g_cfg.routes[0];
     TEST_ASSERT_EQUAL_UINT32(9, r.id);
     TEST_ASSERT_EQUAL_UINT32(123, r.trip);
+    TEST_ASSERT_EQUAL_INT(static_cast<int>(RouteDir::ToSchool), static_cast<int>(r.dir));
     TEST_ASSERT_EQUAL_INT16(6 * 60 + 50, r.start_min);
     TEST_ASSERT_EQUAL_UINT8(2, r.stop_count);
     TEST_ASSERT_FLOAT_WITHIN(1e-5f, 23.04021f, r.stops[0].la);
@@ -332,8 +343,16 @@ static void test_decode_max_routes_fit() {
     TEST_ASSERT_EQUAL_INT(static_cast<int>(ConfigError::Ok),
                           static_cast<int>(decode("{\"v\":1,\"cfgVer\":1,\"routes\":[{\"id\":4}]}")));
     TEST_ASSERT_EQUAL_UINT32(0, g_cfg.routes[0].trip);
+    TEST_ASSERT_EQUAL_INT(static_cast<int>(RouteDir::Unknown), static_cast<int>(g_cfg.routes[0].dir));
     TEST_ASSERT_EQUAL_INT16(-1, g_cfg.routes[0].start_min);
     TEST_ASSERT_EQUAL_UINT8(0, g_cfg.routes[0].stop_count);
+    TEST_ASSERT_EQUAL_INT(static_cast<int>(ConfigError::Ok),
+                          static_cast<int>(decode("{\"v\":1,\"cfgVer\":1,\"routes\":[{\"id\":5,\"dir\":\"from_school\"}]}")));
+    TEST_ASSERT_EQUAL_INT(static_cast<int>(RouteDir::FromSchool), static_cast<int>(g_cfg.routes[0].dir));
+    TEST_ASSERT_EQUAL_INT(static_cast<int>(ConfigError::BadValue),
+                          static_cast<int>(decode("{\"v\":1,\"cfgVer\":1,\"routes\":[{\"id\":5,\"dir\":\"sideways\"}]}")));
+    TEST_ASSERT_EQUAL_INT(static_cast<int>(ConfigError::BadValue),
+                          static_cast<int>(decode("{\"v\":1,\"cfgVer\":1,\"routes\":[{\"id\":5,\"dir\":42}]}")));
     std::string more_stops = json;
     more_stops.replace(more_stops.find("]}"), 2, ",[1,1,10]]}");
     TEST_ASSERT_EQUAL_INT(static_cast<int>(ConfigError::BadValue), static_cast<int>(decode(more_stops)));
@@ -435,17 +454,82 @@ static void test_decode_rev_r_config() {
         TEST_ASSERT_EQUAL_INT_MESSAGE(static_cast<int>(ConfigError::BadValue), static_cast<int>(decode(j)), j);
 }
 
+static void test_decode_skip_route_geo_fits_rev_r_arena() {
+    TEST_ASSERT_EQUAL_UINT(4608, JOURNAL_RECORD_MAX);
+    // Worst-case Rev R config: 16 routes × 64 stops + 128 EPC-128 (32-hex) cards.
+    std::string json = "{\"v\":1,\"cfgVer\":9,\"routes\":[";
+    for (std::size_t r = 0; r < kMaxRoutes; ++r) {
+        char head[120];
+        std::snprintf(head, sizeof head, "%s{\"id\":%u,\"code\":\"R-%02u\",\"dir\":\"from_school\",\"start\":\"14:30\","
+                      "\"trip\":2147483647,\"geo\":[", r ? "," : "", static_cast<unsigned>(r + 1),
+                      static_cast<unsigned>(r));
+        json += head;
+        for (std::size_t i = 0; i < kMaxRouteStops; ++i) {
+            char st[48];
+            std::snprintf(st, sizeof st, "%s[23.123456,72.654321,150]", i ? "," : "");
+            json += st;
+        }
+        json += "]}";
+    }
+    json += "],\"roster\":{\"ver\":4,\"cards\":[";
+    for (int i = 0; i < MAX_ROSTER; ++i) {
+        char c[64];
+        std::snprintf(c, sizeof c, "%s[\"E28011606000020856E4F1A2B3C4%04X\",\"Abcdefghijklmno\"]", i ? "," : "", i);
+        json += c;
+    }
+    json += "]}}";
+
+    alignas(std::max_align_t) static unsigned char rev_r_buf[REV_R_CONFIG_ARENA_BYTES];
+    Arena rev_r_arena(rev_r_buf, sizeof rev_r_buf);
+    TEST_ASSERT_EQUAL_INT(static_cast<int>(ConfigError::Ok),
+                          static_cast<int>(decode_config(json.data(), json.size(), rev_r_arena, g_cfg, true)));
+    TEST_ASSERT_TRUE(rev_r_arena.used() < sizeof rev_r_buf);
+    TEST_ASSERT_EQUAL_UINT(kMaxRoutes, g_cfg.route_count);
+    TEST_ASSERT_EQUAL_UINT(MAX_ROSTER, g_cfg.card_count);
+    for (std::size_t r = 0; r < kMaxRoutes; ++r) {
+        TEST_ASSERT_EQUAL_UINT8(0, g_cfg.routes[r].stop_count);
+        TEST_ASSERT_EQUAL_INT(static_cast<int>(RouteDir::FromSchool), static_cast<int>(g_cfg.routes[r].dir));
+        TEST_ASSERT_EQUAL_UINT32(kMaxId, g_cfg.routes[r].trip);
+    }
+    TEST_ASSERT_EQUAL_UINT8(16, g_cfg.cards[MAX_ROSTER - 1].uid.len);
+}
+
+static void test_decode_int64_overflow_rejected() {
+    struct Case {
+        const char* json;
+        ConfigError want;
+    } cases[] = {
+        {R"({"v":4294967297,"cfgVer":1})", ConfigError::Missing},
+        {R"({"v":1,"cfgVer":4294967297})", ConfigError::BadValue},
+        {R"({"v":1,"cfgVer":1,"roster":{"ver":4294967296,"cards":[]}})", ConfigError::BadValue},
+        {R"({"v":1,"cfgVer":1,"routes":[{"id":4294967297}]})", ConfigError::BadValue},
+        {R"({"v":1,"cfgVer":1,"routes":[{"id":1,"trip":4294967297}]})", ConfigError::BadValue},
+        {R"({"v":1,"cfgVer":1,"trip":{"id":4294967297,"route":1}})", ConfigError::BadValue},
+        {R"({"v":1,"cfgVer":1,"scan":{"reads":4294967298}})", ConfigError::BadValue},
+        {R"({"v":1,"cfgVer":1,"school":{"speedKmh":4294967336}})", ConfigError::BadValue},
+    };
+    for (const Case& c : cases) {
+        TEST_ASSERT_EQUAL_INT_MESSAGE(static_cast<int>(c.want), static_cast<int>(decode(c.json)), c.json);
+    }
+}
+
 static void test_arena_reallocate() {
     alignas(std::max_align_t) static unsigned char buf[256];
     Arena a(buf, sizeof buf);
     auto* p = static_cast<char*>(a.allocate(8));
     std::memcpy(p, "abcdefg", 8);
     TEST_ASSERT_EQUAL_PTR(p, a.reallocate(p, 40));   // newest block grows in place
+    const std::size_t used_before = a.used();
+    TEST_ASSERT_NULL(a.reallocate(p, std::numeric_limits<std::size_t>::max()));
+    TEST_ASSERT_NULL(a.reallocate(p, std::numeric_limits<std::size_t>::max() - 4));
+    TEST_ASSERT_EQUAL_UINT(used_before, a.used());
     auto* q = static_cast<char*>(a.allocate(8));
     auto* p2 = static_cast<char*>(a.reallocate(p, 64));
     TEST_ASSERT_TRUE(p2 != p && p2 != q);
     TEST_ASSERT_EQUAL_STRING("abcdefg", p2);
     TEST_ASSERT_NULL(a.allocate(1024));
+    TEST_ASSERT_NULL(a.allocate(std::numeric_limits<std::size_t>::max()));
+    TEST_ASSERT_NULL(a.allocate(std::numeric_limits<std::size_t>::max() - 1));
 }
 
 int main() {
@@ -462,6 +546,8 @@ int main() {
     RUN_TEST(test_decode_fleet_config_keeps_defaults);
     RUN_TEST(test_decode_full_roster_fits);
     RUN_TEST(test_decode_max_routes_fit);
+    RUN_TEST(test_decode_skip_route_geo_fits_rev_r_arena);
+    RUN_TEST(test_decode_int64_overflow_rejected);
     RUN_TEST(test_decode_refuses);
     RUN_TEST(test_duplicate_cards_refused_by_roster);
     RUN_TEST(test_names_cut_on_utf8_boundary);
