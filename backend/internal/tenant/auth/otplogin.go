@@ -356,5 +356,6 @@ func startParentSession(ctx context.Context, q *tenantq.Queries, req otpVerify, 
 		return nil, err
 	}
 	res.Principal.TenantCode, res.Principal.TenantName = s.Code, s.DisplayName
+	res.Principal.TenantInstitutionKind = institutionKindOrDefault(s.InstitutionKind)
 	return res, nil
 }

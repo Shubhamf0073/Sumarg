@@ -3,7 +3,8 @@ import { router, useLocalSearchParams } from "expo-router";
 import { useState } from "react";
 import { ScrollView, StyleSheet, TextInput, View } from "react-native";
 import { type AbsenceFields, ApiError, useHome, useMarkAbsent } from "../../src/api/parent";
-import { t } from "../../src/i18n";
+import { useInstitutionKind } from "../../src/features";
+import { t, tk } from "../../src/i18n";
 import { absenceDates, errorKey } from "../../src/parent/format";
 import { Avatar, Button, Card, Chips, H, Line, s } from "../../src/ui/kit";
 import { Text } from "../../src/ui/text";
@@ -14,6 +15,7 @@ type Direction = AbsenceFields["direction"];
 /** Mark a child absent: today (before the cutoff, the server decides) up to 30 days ahead, one or both trips. */
 export default function Absence() {
   const theme = useTheme();
+  const kind = useInstitutionKind();
   const studentId = Number(useLocalSearchParams<{ student_id: string }>().student_id) || 0;
   const home = useHome();
   const child = home.data?.children?.find((c) => c.id === studentId);
@@ -56,7 +58,7 @@ export default function Absence() {
             <View style={s.grow}>
               <H>{child.name}</H>
               <Text style={{ color: theme.sub, fontSize: 13 }}>
-                {child.class_name} {child.section}
+                {`${tk("inst.classLabel", kind)}: ${child.class_name} ${child.section}`.trim()}
               </Text>
             </View>
           </View>
@@ -87,7 +89,7 @@ export default function Absence() {
         <Chips
           options={(["both", "to_school", "from_school"] as const).map((d) => ({
             value: d,
-            label: t(`dir.${d}`),
+            label: tk(`dir.${d}`, kind),
           }))}
           value={direction}
           onChange={setDirection}

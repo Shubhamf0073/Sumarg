@@ -2,8 +2,8 @@ import Ionicons from "@expo/vector-icons/Ionicons";
 import { router, useLocalSearchParams } from "expo-router";
 import { StyleSheet, View } from "react-native";
 import { ApiError, useCancelAbsence, useChild } from "../../../src/api/parent";
-import { useFeatures } from "../../../src/features";
-import { t } from "../../../src/i18n";
+import { useFeatures, useInstitutionKind } from "../../../src/features";
+import { t, tk } from "../../../src/i18n";
 import { errorKey, istDate, istTime, plannedAt } from "../../../src/parent/format";
 import {
   Avatar,
@@ -27,6 +27,7 @@ export default function ChildScreen() {
   const id = Number(useLocalSearchParams<{ id: string }>().id) || 0;
   const q = useChild(id);
   const features = useFeatures();
+  const kind = useInstitutionKind();
   const cancel = useCancelAbsence(id);
   const c = q.data;
 
@@ -41,7 +42,7 @@ export default function ChildScreen() {
                 <H>{c.name}</H>
                 <View style={st.pillRow}>
                   <StatusPill
-                    label={`${c.class_name} ${c.section}`.trim()}
+                    label={`${tk("inst.classLabel", kind)}: ${c.class_name} ${c.section}`.trim()}
                     tone="primary"
                     icon="school-outline"
                   />
@@ -64,7 +65,7 @@ export default function ChildScreen() {
                 </View>
                 <View style={s.grow}>
                   <Line>
-                    {t(r.direction === "to_school" ? "dir.to_school" : "dir.from_school")} ·{" "}
+                    {tk(r.direction === "to_school" ? "dir.to_school" : "dir.from_school", kind)} ·{" "}
                     {r.route.code} {r.route.name}
                   </Line>
                   {r.stop ? (
@@ -95,7 +96,7 @@ export default function ChildScreen() {
                   <Line>{a.on_date}</Line>
                   {a.reason ? <Line tone="sub">{a.reason}</Line> : null}
                 </View>
-                <StatusPill label={t(`dir.${a.direction}`)} tone="amber" />
+                <StatusPill label={tk(`dir.${a.direction}`, kind)} tone="amber" />
               </View>
               <Button
                 compact

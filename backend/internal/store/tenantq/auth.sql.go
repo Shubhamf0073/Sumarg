@@ -118,20 +118,26 @@ func (q *Queries) CreateSession(ctx context.Context, arg CreateSessionParams) (i
 }
 
 const currentSchool = `-- name: CurrentSchool :one
-SELECT id, code, display_name FROM tenants WHERE id = app_tenant()
+SELECT id, code, display_name, institution_kind FROM tenants WHERE id = app_tenant()
 `
 
 type CurrentSchoolRow struct {
-	ID          int64
-	Code        string
-	DisplayName string
+	ID              int64
+	Code            string
+	DisplayName     string
+	InstitutionKind string
 }
 
 // Login response: the school the session belongs to (RLS shows only the current tenant's row).
 func (q *Queries) CurrentSchool(ctx context.Context) (CurrentSchoolRow, error) {
 	row := q.db.QueryRow(ctx, currentSchool)
 	var i CurrentSchoolRow
-	err := row.Scan(&i.ID, &i.Code, &i.DisplayName)
+	err := row.Scan(
+		&i.ID,
+		&i.Code,
+		&i.DisplayName,
+		&i.InstitutionKind,
+	)
 	return i, err
 }
 
@@ -150,7 +156,8 @@ SELECT s.id, s.client, s.user_id, s.guardian_id, s.platform_user_id, s.install_i
        (s.last_seen_at < now() - interval '5 minutes')::boolean AS touch_due,
        u.role AS user_role, u.campus_id AS user_campus_id, u.must_change_secret AS user_must_change_secret,
        coalesce(u.name, g.name, '')::text AS principal_name,
-       t.status AS tenant_status, t.code AS tenant_code, t.display_name AS tenant_name
+       t.status AS tenant_status, t.code AS tenant_code, t.display_name AS tenant_name,
+       t.institution_kind AS tenant_institution_kind
 FROM sessions s
 JOIN tenants t ON t.id = s.tenant_id
 LEFT JOIN users u ON u.tenant_id = s.tenant_id AND u.id = s.user_id
@@ -164,21 +171,22 @@ WHERE s.token_hash = $1
 `
 
 type GetSessionRow struct {
-	ID                   int64
-	Client               string
-	UserID               *int64
-	GuardianID           *int64
-	PlatformUserID       *int64
-	InstallID            *string
-	ReadOnly             bool
-	TouchDue             bool
-	UserRole             *string
-	UserCampusID         *int64
-	UserMustChangeSecret *bool
-	PrincipalName        string
-	TenantStatus         string
-	TenantCode           string
-	TenantName           string
+	ID                    int64
+	Client                string
+	UserID                *int64
+	GuardianID            *int64
+	PlatformUserID        *int64
+	InstallID             *string
+	ReadOnly              bool
+	TouchDue              bool
+	UserRole              *string
+	UserCampusID          *int64
+	UserMustChangeSecret  *bool
+	PrincipalName         string
+	TenantStatus          string
+	TenantCode            string
+	TenantName            string
+	TenantInstitutionKind string
 }
 
 // Every authenticated request, inside db.InTenant(tenant id parsed from the token): a forged tenant id finds no
@@ -205,6 +213,7 @@ func (q *Queries) GetSession(ctx context.Context, tokenHash []byte) (GetSessionR
 		&i.TenantStatus,
 		&i.TenantCode,
 		&i.TenantName,
+		&i.TenantInstitutionKind,
 	)
 	return i, err
 }

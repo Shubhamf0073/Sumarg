@@ -14,6 +14,7 @@ import {
 } from "../api/students";
 import { formatDate } from "../lib/dates";
 import { can } from "../lib/perms";
+import { useVocab } from "../lib/vocab";
 import { Field } from "../shell/field";
 import { EmptyState, ErrorBanner, LoadingTable, PageHeader, TableWrap } from "../shell/ui";
 import { StudentGuardiansForm } from "./guardians";
@@ -24,6 +25,7 @@ type Direction = "to_school" | "from_school";
 /** `/students`: the school's students and their stops. `transport` adds and edits (docs/05 §2). */
 export function StudentsPage() {
   const me = useMe();
+  const v = useVocab();
   const campuses = useCampuses();
   const routes = useRoutes();
   const [filter, setFilter] = useState<StudentFilter>({ q: "", status: "active" });
@@ -39,6 +41,13 @@ export function StudentsPage() {
   const campusName = new Map((campuses.data ?? []).map((c) => [c.id, c.code]));
   const routeCode = new Map((routes.data ?? []).map((r) => [r.id, r.code]));
   const rows = students.data?.pages.flatMap((p) => p.items) ?? [];
+  const idSearchTerm = v.kind === "trust" ? "enrollment / ID no." : v.idLabel.toLowerCase();
+  const emptyIdTerm =
+    v.kind === "school"
+      ? "admission number"
+      : v.kind === "university"
+        ? "enrollment number"
+        : "ID number";
 
   return (
     <>
@@ -83,8 +92,8 @@ export function StudentsPage() {
           <input
             className="inp"
             type="search"
-            placeholder="Search name or admission no."
-            aria-label="Search name or admission no."
+            placeholder={`Search name or ${idSearchTerm}`}
+            aria-label={`Search name or ${idSearchTerm}`}
             maxLength={60}
             value={filter.q}
             onChange={(e) => setFilter({ ...filter, q: e.target.value })}
@@ -115,7 +124,7 @@ export function StudentsPage() {
             title={filter.q.trim() ? "No matching students" : "No students yet"}
             description={
               filter.q.trim()
-                ? "Try a different name, admission number or status filter."
+                ? `Try a different name, ${emptyIdTerm} or status filter.`
                 : "Add a student to assign routes, guardians and RFID cards."
             }
           />
@@ -124,9 +133,9 @@ export function StudentsPage() {
             <table className="tbl">
               <thead>
                 <tr>
-                  <th>Admission no.</th>
+                  <th>{v.idLabel}</th>
                   <th>Name</th>
-                  <th>Class</th>
+                  <th>{v.classCol}</th>
                   <th>Campus</th>
                   <th>Morning</th>
                   <th>Afternoon</th>
@@ -263,6 +272,7 @@ function clean(f: StudentFields): StudentFields {
 
 function StudentForm({ student, onDone }: { student: Student | null; onDone: () => void }) {
   const me = useMe();
+  const v = useVocab();
   const campuses = useCampuses();
   const create = useCreateStudent();
   const update = useUpdateStudent(student?.id ?? 0);
@@ -317,7 +327,7 @@ function StudentForm({ student, onDone }: { student: Student | null; onDone: () 
       </div>
       <div className="card-b" style={{ display: "grid", gap: 14 }}>
         <div className="form-grid">
-          <Field label="Admission no.">
+          <Field label={v.idLabel}>
             <input
               className="inp"
               required
@@ -336,17 +346,27 @@ function StudentForm({ student, onDone }: { student: Student | null; onDone: () 
               onChange={(e) => set("name", e.target.value)}
             />
           </Field>
-          <Field label="Class">
+          <Field label={v.kind === "school" ? "Class" : "Department"}>
             <input
               className="inp"
               required
-              placeholder="Grade 5"
+              placeholder={
+                v.kind === "school"
+                  ? "Grade 5"
+                  : v.kind === "university"
+                    ? "e.g. B.Tech CSE"
+                    : "e.g. Grade 5 or CSE"
+              }
               maxLength={30}
               value={f.class_name}
               onChange={(e) => set("class_name", e.target.value)}
             />
           </Field>
-          <Field label="Section">
+          <Field
+            label={
+              v.kind === "school" ? "Section" : v.kind === "university" ? "Semester" : "Section / Sem"
+            }
+          >
             <input
               className="inp"
               maxLength={10}
@@ -372,7 +392,7 @@ function StudentForm({ student, onDone }: { student: Student | null; onDone: () 
           </Field>
         </div>
         <div className="form-grid">
-          <Field label="School transport">
+          <Field label={`${v.dest} transport`}>
             <select
               className="sel"
               value={f.transport ? "yes" : "no"}

@@ -60,7 +60,7 @@ function initials(name?: string | null): string {
 
 function pageTitle(pathname: string, items: NavItem[]): string {
   if (pathname === "/account") return "Account";
-  if (pathname === "/guardians/qr") return "School QR code";
+  if (pathname === "/guardians/qr") return "Campus QR code";
   if (pathname.startsWith("/routes/")) return "Route stops";
   if (pathname === "/fleet/crew") return "Fleet · Crew";
   const exact = items.find((n) => n.to === pathname);
@@ -87,7 +87,7 @@ export function Shell({ items, brand }: { items: NavItem[]; brand: string }) {
             <BrandMark size="lg" />
             <div>
               <div className="auth-brand-title">Sumarg</div>
-              <div className="auth-brand-sub">School transport portal</div>
+              <div className="auth-brand-sub">Campus transport portal</div>
             </div>
           </div>
           <ErrorBanner message={me.error.message} />
@@ -143,7 +143,7 @@ export function Shell({ items, brand }: { items: NavItem[]; brand: string }) {
     <div className="dk sf-shell">
       <div
         id={navigationId}
-        {...navigationSemantics("School navigation")[drawer.open ? "drawer" : "sidebar"]}
+        {...navigationSemantics("Campus navigation")[drawer.open ? "drawer" : "sidebar"]}
         ref={drawer.sidebar}
         className={drawer.open ? "sb open" : "sb"}
         inert={drawer.mobile && !drawer.open}

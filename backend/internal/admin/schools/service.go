@@ -128,12 +128,17 @@ func createSchool(ctx context.Context, p *adminauth.Principal, ip *netip.Addr, b
 			}
 		}
 		s := b.School
+		kind := s.InstitutionKind
+		if kind == "" {
+			kind = "school"
+		}
 		t, err := q.CreateTenant(ctx, platformq.CreateTenantParams{
-			Code: s.Code, LegalName: s.LegalName, DisplayName: s.DisplayName, ShortName: s.ShortName, Board: s.Board,
-			Gstin: s.GSTIN, Address: s.Address, City: s.City, StateCode: s.StateCode, ContactName: s.ContactName,
-			ContactMobile: s.ContactMobile, ContactEmail: s.ContactEmail, GoLiveOn: goLive,
-			PricePerStudentPaise: b.Package.PricePerStudentPaise, PriceIncludesGst: b.Package.PriceIncludesGST,
-			AgentID: b.Package.AgentID, Notes: s.Notes, CreatedBy: &p.UserID,
+			Code: s.Code, LegalName: s.LegalName, DisplayName: s.DisplayName, ShortName: s.ShortName,
+			InstitutionKind: kind, Board: s.Board, Gstin: s.GSTIN, Address: s.Address, City: s.City,
+			StateCode: s.StateCode, ContactName: s.ContactName, ContactMobile: s.ContactMobile,
+			ContactEmail: s.ContactEmail, GoLiveOn: goLive, PricePerStudentPaise: b.Package.PricePerStudentPaise,
+			PriceIncludesGst: b.Package.PriceIncludesGST, AgentID: b.Package.AgentID, Notes: s.Notes,
+			CreatedBy: &p.UserID,
 		})
 		if err != nil {
 			return dbError(err)
@@ -171,7 +176,7 @@ func createSchool(ctx context.Context, p *adminauth.Principal, ip *netip.Addr, b
 		if err != nil {
 			return dbError(err)
 		}
-		changes := map[string]any{"campuses": len(b.Campuses), "subscription_id": subID,
+		changes := map[string]any{"institution_kind": kind, "campuses": len(b.Campuses), "subscription_id": subID,
 			"students_committed": b.Package.StudentsCommitted, "price_per_student_paise": b.Package.PricePerStudentPaise,
 			"price_includes_gst": b.Package.PriceIncludesGST, "agent_id": b.Package.AgentID,
 			"period_start": b.Package.PeriodStart, "owner_user_id": ownerID}
@@ -205,8 +210,9 @@ func listSchools(ctx context.Context, after int64) ([]SchoolRow, *int64, error) 
 	}
 	out := make([]SchoolRow, 0, len(rows))
 	for _, r := range rows {
-		out = append(out, SchoolRow{ID: r.ID, Code: r.Code, Name: r.DisplayName, Status: r.Status,
-			Stage: r.OnboardingStage, GoLiveOn: dateOut(r.GoLiveOn), IsDemo: r.IsDemo, Created: r.CreatedAt})
+		out = append(out, SchoolRow{ID: r.ID, Code: r.Code, Name: r.DisplayName, InstitutionKind: r.InstitutionKind,
+			Status: r.Status, Stage: r.OnboardingStage, GoLiveOn: dateOut(r.GoLiveOn), IsDemo: r.IsDemo,
+			Created: r.CreatedAt})
 	}
 	return out, next, nil
 }
@@ -227,8 +233,9 @@ func getSchool(ctx context.Context, id int64) (*SchoolDetail, error) {
 			return err
 		}
 		d = SchoolDetail{
-			SchoolRow: SchoolRow{ID: s.ID, Code: s.Code, Name: s.DisplayName, Status: s.Status,
-				Stage: s.OnboardingStage, GoLiveOn: dateOut(s.GoLiveOn), IsDemo: s.IsDemo, Created: s.CreatedAt},
+			SchoolRow: SchoolRow{ID: s.ID, Code: s.Code, Name: s.DisplayName, InstitutionKind: s.InstitutionKind,
+				Status: s.Status, Stage: s.OnboardingStage, GoLiveOn: dateOut(s.GoLiveOn), IsDemo: s.IsDemo,
+				Created: s.CreatedAt},
 			LegalName: s.LegalName, ShortName: s.ShortName, Board: s.Board, GSTIN: s.Gstin, City: s.City,
 			StateCode: s.StateCode, ContactName: s.ContactName, ContactMobile: s.ContactMobile,
 			PriceIncludesGST: s.PriceIncludesGst, AgentID: s.AgentID, SuspendReason: s.SuspendReason,

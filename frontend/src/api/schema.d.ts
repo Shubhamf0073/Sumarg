@@ -3626,6 +3626,8 @@ export interface components {
             code: string;
             /** Format: int64 */
             id: number;
+            /** @enum {string} */
+            institution_kind: "school" | "university" | "trust";
             name: string;
         };
         SchoolBus: {
@@ -3651,6 +3653,8 @@ export interface components {
             gstin: string | null;
             /** Format: int64 */
             id: number;
+            /** @enum {string} */
+            institution_kind: "school" | "university" | "trust";
             is_demo: boolean;
             legal_name: string;
             logins: components["schemas"]["LoginRow"][] | null;
@@ -3670,7 +3674,7 @@ export interface components {
         SchoolIn: {
             address: string;
             /** @enum {string} */
-            board?: "CBSE" | "ICSE" | "GSEB" | "IB" | "IGCSE" | "other";
+            board?: "CBSE" | "ICSE" | "GSEB" | "IB" | "IGCSE" | "UGC" | "AICTE" | "state_university" | "autonomous" | "other";
             city: string;
             /** @description school code, typed at login and printed on invites */
             code: string;
@@ -3685,6 +3689,12 @@ export interface components {
              */
             go_live_on?: string;
             gstin?: string;
+            /**
+             * @description school, university, or trust (defaults to school)
+             * @default school
+             * @enum {string}
+             */
+            institution_kind: "school" | "university" | "trust";
             legal_name: string;
             notes: string;
             /** @description signs notifications */
@@ -3719,6 +3729,8 @@ export interface components {
             go_live_on: string | null;
             /** Format: int64 */
             id: number;
+            /** @enum {string} */
+            institution_kind: "school" | "university" | "trust";
             is_demo: boolean;
             /** @enum {string} */
             onboarding_stage: "setup" | "data" | "survey" | "install" | "training" | "live";

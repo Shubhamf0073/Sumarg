@@ -1,15 +1,17 @@
 import Ionicons from "@expo/vector-icons/Ionicons";
 import { ScrollView, StyleSheet, View } from "react-native";
-import { currentLang, initLang, LANG_NAMES, LANGS, t, useLang } from "../../src/i18n";
+import { useInstitutionKind } from "../../src/features";
+import { currentLang, initLang, LANG_NAMES, LANGS, tk, useLang } from "../../src/i18n";
 import { useSignOut } from "../../src/session/signOut";
-import { Button, Card, Chips, Section, s, ThemePicker } from "../../src/ui/kit";
+import { Button, Card, Chips, H, Section, s, ThemePicker } from "../../src/ui/kit";
 import { Text } from "../../src/ui/text";
 import { useTheme } from "../../src/ui/theme";
 
-/** More (school office): the app is for alerts only; everything else stays on the portal. Sign out. */
+/** More (school / transport office): the app is for alerts only; everything else stays on the portal. Sign out. */
 export default function StaffMore() {
   useLang();
   const theme = useTheme();
+  const kind = useInstitutionKind();
   const { signOut, leaving } = useSignOut();
   return (
     <ScrollView style={[s.page, { backgroundColor: theme.bg }]} contentContainerStyle={s.pageBody}>
@@ -19,7 +21,8 @@ export default function StaffMore() {
             <Ionicons name="information-circle-outline" size={20} color={theme.primaryInk} />
           </View>
           <View style={s.grow}>
-            <Text style={[s.line, { color: theme.ink }]}>{t("staff.portalHint")}</Text>
+            <H>{tk("inst.office", kind)}</H>
+            <Text style={[s.line, { color: theme.ink }]}>{tk("staff.portalHint", kind)}</Text>
           </View>
         </View>
       </Card>

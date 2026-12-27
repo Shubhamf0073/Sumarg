@@ -7,11 +7,11 @@ SELECT is_active FROM agents WHERE id = @id;
 
 -- name: CreateTenant :one
 -- Wizard → save: the school. Code clash → unique violation (409 in Go).
-INSERT INTO tenants (code, legal_name, display_name, short_name, board, gstin, address, city, state_code,
-                     contact_name, contact_mobile, contact_email, go_live_on, price_per_student_paise,
+INSERT INTO tenants (code, legal_name, display_name, short_name, institution_kind, board, gstin, address, city,
+                     state_code, contact_name, contact_mobile, contact_email, go_live_on, price_per_student_paise,
                      price_includes_gst, agent_id, notes, created_by)
-VALUES (@code, @legal_name, @display_name, @short_name, sqlc.narg(board), sqlc.narg(gstin), @address, @city,
-        @state_code, @contact_name, @contact_mobile, sqlc.narg(contact_email), sqlc.narg(go_live_on),
+VALUES (@code, @legal_name, @display_name, @short_name, @institution_kind, sqlc.narg(board), sqlc.narg(gstin),
+        @address, @city, @state_code, @contact_name, @contact_mobile, sqlc.narg(contact_email), sqlc.narg(go_live_on),
         @price_per_student_paise, @price_includes_gst, sqlc.narg(agent_id), @notes, @created_by)
 RETURNING id, onboarding_stage;
 
@@ -59,7 +59,7 @@ RETURNING id;
 
 -- name: ListSchools :many
 -- Onboarding board: schools by id after a cursor (limit+1 pages); the portal groups them by stage.
-SELECT id, code, display_name, status, onboarding_stage, go_live_on, is_demo, created_at
+SELECT id, code, display_name, institution_kind, status, onboarding_stage, go_live_on, is_demo, created_at
 FROM tenants
 WHERE id > @after
 ORDER BY id
@@ -67,9 +67,9 @@ LIMIT @lim;
 
 -- name: GetSchool :one
 -- School page: the school.
-SELECT id, code, legal_name, display_name, short_name, board, gstin, address, city, state_code, contact_name,
-       contact_mobile, contact_email, status, onboarding_stage, go_live_on, is_demo, price_per_student_paise,
-       price_includes_gst, agent_id, suspend_reason, created_at
+SELECT id, code, legal_name, display_name, short_name, institution_kind, board, gstin, address, city, state_code,
+       contact_name, contact_mobile, contact_email, status, onboarding_stage, go_live_on, is_demo,
+       price_per_student_paise, price_includes_gst, agent_id, suspend_reason, created_at
 FROM tenants
 WHERE id = @id;
 

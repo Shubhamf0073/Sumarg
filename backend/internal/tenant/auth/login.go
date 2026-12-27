@@ -306,6 +306,7 @@ func startSession(ctx context.Context, d Deps, req loginRequest, school tenantq.
 			return err
 		}
 		res.Principal.TenantCode, res.Principal.TenantName = s.Code, s.DisplayName
+		res.Principal.TenantInstitutionKind = institutionKindOrDefault(s.InstitutionKind)
 		return nil
 	})
 	if err != nil {

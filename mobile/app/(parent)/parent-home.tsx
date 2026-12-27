@@ -2,8 +2,8 @@ import Ionicons from "@expo/vector-icons/Ionicons";
 import { router } from "expo-router";
 import { Pressable, StyleSheet, View } from "react-native";
 import { type TodayTrip, useHome, useMarkRead, useSetLanguage } from "../../src/api/parent";
-import { useFeatures } from "../../src/features";
-import { LANG_NAMES, t, tf } from "../../src/i18n";
+import { useFeatures, useInstitutionKind } from "../../src/features";
+import { instKey, LANG_NAMES, t, tf, tk } from "../../src/i18n";
 import { istDate, istTime, plannedAt, tripStateKey } from "../../src/parent/format";
 import { useLangSuggestion } from "../../src/parent/langPrompt";
 import { bold } from "../../src/ui/font";
@@ -32,6 +32,7 @@ const TONE: Record<string, Tone> = {
 
 function TripRow({ trip }: { trip: TodayTrip }) {
   const theme = useTheme();
+  const kind = useInstitutionKind();
   const key = tripStateKey(trip);
   const pillTone: Tone = TONE[key] ?? "neutral";
   const live = useFeatures().live_location && trip.status === "started" && !trip.absent;
@@ -53,7 +54,7 @@ function TripRow({ trip }: { trip: TodayTrip }) {
             color={theme.sub}
           />
           <Text style={[st.dirText, { color: theme.sub }]}>
-            {t(trip.direction === "to_school" ? "dir.to_school" : "dir.from_school")}
+            {tk(trip.direction === "to_school" ? "dir.to_school" : "dir.from_school", kind)}
           </Text>
         </View>
         <StatusPill
@@ -106,6 +107,7 @@ function TripRow({ trip }: { trip: TodayTrip }) {
 
 export default function ParentHome() {
   const theme = useTheme();
+  const kind = useInstitutionKind();
   const q = useHome();
   const read = useMarkRead();
   const setLang = useSetLanguage();
@@ -143,7 +145,9 @@ export default function ParentHome() {
         </Card>
       ) : null}
 
-      {children.length === 0 ? <Empty text="home.noChildren" icon="people-outline" /> : null}
+      {children.length === 0 ? (
+        <Empty text={instKey("home.noChildren", kind)} icon="people-outline" />
+      ) : null}
 
       {children.map((c) => {
         const running = (c.trips ?? []).some((tr) => tr.status === "started" && !tr.absent);
@@ -160,7 +164,7 @@ export default function ParentHome() {
               <View style={s.grow}>
                 <H>{c.name}</H>
                 <Text style={[st.classText, { color: theme.sub }]}>
-                  {c.class_name} {c.section}
+                  {`${tk("inst.classLabel", kind)}: ${c.class_name} ${c.section}`.trim()}
                 </Text>
               </View>
               <Ionicons name="chevron-forward" size={18} color={theme.muted} />

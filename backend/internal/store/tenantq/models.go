@@ -558,6 +558,7 @@ type Tenant struct {
 	CreatedBy            *int64
 	CreatedAt            time.Time
 	UpdatedAt            time.Time
+	InstitutionKind      string
 }
 
 type TenantSetting struct {

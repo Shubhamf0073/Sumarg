@@ -2,7 +2,8 @@ import Ionicons from "@expo/vector-icons/Ionicons";
 import { router } from "expo-router";
 import { StyleSheet, View } from "react-native";
 import { useHome } from "../../src/api/parent";
-import { t } from "../../src/i18n";
+import { useInstitutionKind } from "../../src/features";
+import { instKey, t, tk } from "../../src/i18n";
 import { tripStateKey } from "../../src/parent/format";
 import { Avatar, Card, Empty, H, Page, StatusPill, s } from "../../src/ui/kit";
 import { Text } from "../../src/ui/text";
@@ -19,11 +20,14 @@ const STATUS_TONE: Record<string, Tone> = {
 /** My children (from home's list, no extra call); a tap opens the child's card. */
 export default function Children() {
   const theme = useTheme();
+  const kind = useInstitutionKind();
   const q = useHome();
   const children = q.data?.children ?? [];
   return (
     <Page q={q} hasData={Boolean(q.data)}>
-      {children.length === 0 ? <Empty text="home.noChildren" icon="people-outline" /> : null}
+      {children.length === 0 ? (
+        <Empty text={instKey("home.noChildren", kind)} icon="people-outline" />
+      ) : null}
       {children.map((c) => {
         const primaryTrip =
           (c.trips ?? []).find((tr) => tr.status === "started") ?? (c.trips ?? [])[0] ?? null;
@@ -41,7 +45,7 @@ export default function Children() {
               <View style={s.grow}>
                 <H>{c.name}</H>
                 <Text style={[st.sub, { color: theme.sub }]}>
-                  {c.class_name} {c.section}
+                  {`${tk("inst.classLabel", kind)}: ${c.class_name} ${c.section}`.trim()}
                 </Text>
                 {key ? (
                   <View style={st.pillWrap}>

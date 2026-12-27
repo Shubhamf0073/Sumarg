@@ -167,12 +167,12 @@ func (q *Queries) CreateSubscription(ctx context.Context, arg CreateSubscription
 }
 
 const createTenant = `-- name: CreateTenant :one
-INSERT INTO tenants (code, legal_name, display_name, short_name, board, gstin, address, city, state_code,
-                     contact_name, contact_mobile, contact_email, go_live_on, price_per_student_paise,
+INSERT INTO tenants (code, legal_name, display_name, short_name, institution_kind, board, gstin, address, city,
+                     state_code, contact_name, contact_mobile, contact_email, go_live_on, price_per_student_paise,
                      price_includes_gst, agent_id, notes, created_by)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8,
-        $9, $10, $11, $12, $13,
-        $14, $15, $16, $17, $18)
+VALUES ($1, $2, $3, $4, $5, $6, $7,
+        $8, $9, $10, $11, $12, $13, $14,
+        $15, $16, $17, $18, $19)
 RETURNING id, onboarding_stage
 `
 
@@ -181,6 +181,7 @@ type CreateTenantParams struct {
 	LegalName            string
 	DisplayName          string
 	ShortName            string
+	InstitutionKind      string
 	Board                *string
 	Gstin                *string
 	Address              string
@@ -209,6 +210,7 @@ func (q *Queries) CreateTenant(ctx context.Context, arg CreateTenantParams) (Cre
 		arg.LegalName,
 		arg.DisplayName,
 		arg.ShortName,
+		arg.InstitutionKind,
 		arg.Board,
 		arg.Gstin,
 		arg.Address,
@@ -277,9 +279,9 @@ func (q *Queries) DeactivateSchoolLogin(ctx context.Context, tenantID int64, use
 }
 
 const getSchool = `-- name: GetSchool :one
-SELECT id, code, legal_name, display_name, short_name, board, gstin, address, city, state_code, contact_name,
-       contact_mobile, contact_email, status, onboarding_stage, go_live_on, is_demo, price_per_student_paise,
-       price_includes_gst, agent_id, suspend_reason, created_at
+SELECT id, code, legal_name, display_name, short_name, institution_kind, board, gstin, address, city, state_code,
+       contact_name, contact_mobile, contact_email, status, onboarding_stage, go_live_on, is_demo,
+       price_per_student_paise, price_includes_gst, agent_id, suspend_reason, created_at
 FROM tenants
 WHERE id = $1
 `
@@ -290,6 +292,7 @@ type GetSchoolRow struct {
 	LegalName            string
 	DisplayName          string
 	ShortName            string
+	InstitutionKind      string
 	Board                *string
 	Gstin                *string
 	Address              string
@@ -319,6 +322,7 @@ func (q *Queries) GetSchool(ctx context.Context, id int64) (GetSchoolRow, error)
 		&i.LegalName,
 		&i.DisplayName,
 		&i.ShortName,
+		&i.InstitutionKind,
 		&i.Board,
 		&i.Gstin,
 		&i.Address,
@@ -563,7 +567,7 @@ func (q *Queries) ListSchoolPortalUsers(ctx context.Context, tenantID int64) ([]
 }
 
 const listSchools = `-- name: ListSchools :many
-SELECT id, code, display_name, status, onboarding_stage, go_live_on, is_demo, created_at
+SELECT id, code, display_name, institution_kind, status, onboarding_stage, go_live_on, is_demo, created_at
 FROM tenants
 WHERE id > $1
 ORDER BY id
@@ -574,6 +578,7 @@ type ListSchoolsRow struct {
 	ID              int64
 	Code            string
 	DisplayName     string
+	InstitutionKind string
 	Status          string
 	OnboardingStage string
 	GoLiveOn        pgtype.Date
@@ -595,6 +600,7 @@ func (q *Queries) ListSchools(ctx context.Context, after int64, lim int32) ([]Li
 			&i.ID,
 			&i.Code,
 			&i.DisplayName,
+			&i.InstitutionKind,
 			&i.Status,
 			&i.OnboardingStage,
 			&i.GoLiveOn,

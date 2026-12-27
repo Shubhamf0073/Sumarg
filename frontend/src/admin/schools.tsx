@@ -23,6 +23,7 @@ import {
 import { formatDate } from "../lib/dates";
 import { useAdminFeatures } from "../lib/features";
 import { paiseFromRupees, rupees } from "../lib/money";
+import { boardLabel, institutionKindLabel, institutionKindShort } from "../lib/vocab";
 import { Field } from "../shell/field";
 import { EmptyState, ErrorBanner, LoadingTable, PageHeader, TableWrap } from "../shell/ui";
 
@@ -99,6 +100,11 @@ export function SchoolsBoard() {
                             <Link className="link" to={`/admin/schools/${r.id}`}>
                               {r.display_name}
                             </Link>
+                            <span
+                              className={`bd ${r.institution_kind === "school" ? "bd-gray" : "bd-blue"}`}
+                            >
+                              {institutionKindShort(r.institution_kind)}
+                            </span>
                             {r.is_demo && <span className="bd bd-purple">demo</span>}
                           </div>
                         </td>
@@ -187,7 +193,10 @@ function SchoolView({ s }: { s: SchoolDetail }) {
         subtitle={
           <span className="row" style={{ gap: 8, flexWrap: "wrap" }}>
             <span>
-              {s.legal_name} · {s.city} · {s.board ?? "board not set"}
+              {s.legal_name} · {s.city} · {boardLabel(s.board)}
+            </span>
+            <span className={`bd ${s.institution_kind === "school" ? "bd-gray" : "bd-blue"}`}>
+              {institutionKindLabel(s.institution_kind)}
             </span>
             <span className={`bd ${STATUS_BADGE[s.status] ?? "bd-gray"}`}>{s.status}</span>
           </span>

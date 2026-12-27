@@ -55,3 +55,14 @@ func TestScopeAndAllCampuses(t *testing.T) {
 		t.Fatalf("Permissions: %v", got)
 	}
 }
+
+func TestMeFromInstitutionKind(t *testing.T) {
+	if got := meFrom(&Principal{TenantID: 1, TenantCode: "dps", TenantName: "DPS"}).School.InstitutionKind; got != "school" {
+		t.Fatalf("empty institution kind = %q, want school", got)
+	}
+	for _, kind := range []string{"school", "university", "trust"} {
+		if got := meFrom(&Principal{TenantID: 1, TenantInstitutionKind: kind}).School.InstitutionKind; got != kind {
+			t.Fatalf("institution kind = %q, want %q", got, kind)
+		}
+	}
+}

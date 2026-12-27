@@ -8,7 +8,8 @@ import {
   useHome,
   useSendRequest,
 } from "../../src/api/parent";
-import { t } from "../../src/i18n";
+import { useInstitutionKind } from "../../src/features";
+import { instKey, t, tk } from "../../src/i18n";
 import { errorKey } from "../../src/parent/format";
 import { requestDetails } from "../../src/parent/request";
 import { Button, Card, Chips, s } from "../../src/ui/kit";
@@ -30,6 +31,7 @@ const RELATIONS: readonly Relation[] = [
 /** New request to the school: one open per child per kind (the server says if one is already open). */
 export default function RequestNew() {
   const theme = useTheme();
+  const instKind = useInstitutionKind();
   const home = useHome();
   const children = home.data?.children ?? [];
   const send = useSendRequest();
@@ -72,7 +74,7 @@ export default function RequestNew() {
       <Card>
         {children.length > 1 ? (
           <>
-            <Text style={[s.label, { color: theme.sub }]}>{t("requests.child")}</Text>
+            <Text style={[s.label, { color: theme.sub }]}>{tk("requests.child", instKind)}</Text>
             <Chips
               options={children.map((c) => ({ value: String(c.id), label: c.name }))}
               value={child ? String(child) : null}
@@ -96,7 +98,7 @@ export default function RequestNew() {
             <Chips
               options={(["to_school", "from_school"] as const).map((d) => ({
                 value: d,
-                label: t(`dir.${d}`),
+                label: tk(`dir.${d}`, instKind),
               }))}
               value={direction}
               onChange={(d) => {
@@ -182,7 +184,7 @@ export default function RequestNew() {
         ) : null}
         <Button
           icon="send-outline"
-          label="requests.send"
+          label={instKey("requests.send", instKind)}
           busy={send.isPending}
           disabled={!child || !details}
           onPress={submit}

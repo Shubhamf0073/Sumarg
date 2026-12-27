@@ -19,6 +19,7 @@ import { Link, useNavigate } from "react-router";
 import { useMe } from "../api/auth";
 import { useDashboard } from "../api/inbox";
 import { can } from "../lib/perms";
+import { useVocab } from "../lib/vocab";
 import { ErrorBanner, LoadingCards, PageHeader } from "../shell/ui";
 
 type KpiDot = "red" | "amber" | "live";
@@ -77,6 +78,7 @@ const QUICK_LINKS = [
  */
 export function DashboardPage() {
   const me = useMe();
+  const v = useVocab();
   const dash = useDashboard();
   const c = dash.data;
   const perms = new Set(me.data?.permissions ?? []);
@@ -86,7 +88,7 @@ export function DashboardPage() {
     <>
       <PageHeader
         title="Dashboard"
-        subtitle="Today's school transport at a glance."
+        subtitle={`Today's ${v.destLower} transport at a glance.`}
         actions={
           <button
             className="btn btn-outline"

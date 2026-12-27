@@ -105,7 +105,7 @@ CREATE TABLE tenants (
     legal_name               text    NOT NULL,
     display_name             text    NOT NULL,
     short_name               text    NOT NULL,             -- signs notifications: "— DPS Bopal"
-    board                    text    CHECK (board IN ('CBSE','ICSE','GSEB','IB','IGCSE','other')),
+    board                    text    CHECK (board IN ('CBSE','ICSE','GSEB','IB','IGCSE','UGC','AICTE','state_university','autonomous','other')),
     gstin                    text    CHECK (gstin ~ '^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][1-9A-Z]Z[0-9A-Z]$'),
     address                  text    NOT NULL DEFAULT '',
     city                     text    NOT NULL DEFAULT '',
@@ -130,7 +130,9 @@ CREATE TABLE tenants (
     cancelled_at             timestamptz,
     created_by               bigint  REFERENCES platform_users(id),
     created_at               timestamptz NOT NULL DEFAULT now(),
-    updated_at               timestamptz NOT NULL DEFAULT now()
+    updated_at               timestamptz NOT NULL DEFAULT now(),
+    institution_kind         text    NOT NULL DEFAULT 'school'
+                             CHECK (institution_kind IN ('school','university','trust'))
 );
 
 CREATE TABLE subscriptions (                    -- 12-month packages (docs/05 §11)

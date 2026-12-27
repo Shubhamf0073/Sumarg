@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { type BoardBus, type Position, useLiveBoard } from "../api/live";
 import { formatTime } from "../lib/dates";
 import { loadMaps } from "../lib/maps";
+import { useVocab } from "../lib/vocab";
 import { EmptyState, ErrorBanner, LoadingTable, PageHeader, TableWrap } from "../shell/ui";
 
 /** A fix older than this shows as stale (units send every 10 s moving, every 60 s parked). */
@@ -26,6 +27,7 @@ function state(b: BoardBus, now: number): { key: BusStateKey; text: string; dotC
  * Without a Maps key only the list shows.
  */
 export function LivePage() {
+  const v = useVocab();
   const board = useLiveBoard();
   const buses = board.data?.items ?? [];
   const now = board.dataUpdatedAt || 0;
@@ -144,7 +146,9 @@ export function LivePage() {
                           <>
                             <span className="sb6">{b.trip.route.code}</span> {b.trip.route.name}{" "}
                             <span className="mut fs12">
-                              {b.trip.route.direction === "to_school" ? "to school" : "from school"}
+                              {b.trip.route.direction === "to_school"
+                                ? v.toDest.toLowerCase()
+                                : v.fromDest.toLowerCase()}
                             </span>
                           </>
                         ) : (

@@ -4,8 +4,8 @@ import { useMemo } from "react";
 import { RefreshControl, ScrollView, StyleSheet, View } from "react-native";
 import MapView, { Marker, Polyline, PROVIDER_GOOGLE } from "react-native-maps";
 import { ApiError, useHome, useLive, useTrip } from "../../src/api/parent";
-import { useFeatures } from "../../src/features";
-import { t, tf } from "../../src/i18n";
+import { type InstitutionKind, useFeatures, useInstitutionKind } from "../../src/features";
+import { instKey, t, tf, tk } from "../../src/i18n";
 import { decodePolyline, istTime, minutesUntil } from "../../src/parent/format";
 import { useScreenActive } from "../../src/parent/useScreenActive";
 import {
@@ -24,7 +24,7 @@ import { Text } from "../../src/ui/text";
 import { useTheme } from "../../src/ui/theme";
 
 /** Routes running now for my children, one entry per route (siblings on one bus share it). */
-function useRunningRoutes() {
+function useRunningRoutes(kind: InstitutionKind) {
   const home = useHome();
   const routes = useMemo(() => {
     const seen = new Map<
@@ -37,7 +37,7 @@ function useRunningRoutes() {
         const r = seen.get(trip.route.id) ?? {
           routeId: trip.route.id,
           tripId: trip.trip_id,
-          label: `${trip.route.code} · ${t(trip.direction === "to_school" ? "dir.to_school" : "dir.from_school")}`,
+          label: `${trip.route.code} · ${tk(trip.direction === "to_school" ? "dir.to_school" : "dir.from_school", kind)}`,
           stopIds: [],
         };
         if (trip.stop) r.stopIds.push(trip.stop.id);
@@ -45,7 +45,7 @@ function useRunningRoutes() {
       }
     }
     return [...seen.values()];
-  }, [home.data]);
+  }, [home.data, kind]);
   return { home, routes };
 }
 
@@ -56,9 +56,10 @@ export default function Tracking() {
 
 function TrackingOn() {
   const theme = useTheme();
+  const kind = useInstitutionKind();
   const params = useLocalSearchParams<{ route_id?: string; trip_id?: string }>();
   const active = useScreenActive();
-  const { home, routes } = useRunningRoutes();
+  const { home, routes } = useRunningRoutes(kind);
 
   const wanted =
     routes.find((r) => String(r.routeId) === params.route_id) ??
@@ -84,7 +85,7 @@ function TrackingOn() {
   if (!routeId) {
     return (
       <Page q={home} hasData={Boolean(home.data)}>
-        <Empty text="live.noneRunning" icon="map-outline" />
+        <Empty text={instKey("live.noneRunning", kind)} icon="map-outline" />
       </Page>
     );
   }

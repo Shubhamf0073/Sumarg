@@ -14,6 +14,7 @@ import {
   useUpdateGuardian,
 } from "../api/guardians";
 import { can } from "../lib/perms";
+import { useVocab } from "../lib/vocab";
 import { Field } from "../shell/field";
 import { EmptyState, ErrorBanner, LoadingTable, PageHeader, TableWrap } from "../shell/ui";
 
@@ -30,6 +31,7 @@ const MOBILE = /^[6-9][0-9]{9}$/;
 /** `/guardians`: the school's parents and pickup persons. `transport` edits (docs/05 §2); links are set per student. */
 export function GuardiansPage() {
   const me = useMe();
+  const v = useVocab();
   const [q, setQ] = useState("");
   const guardians = useGuardians(q);
   const [editing, setEditing] = useState<GuardianListItem | null>(null);
@@ -45,7 +47,7 @@ export function GuardiansPage() {
         actions={
           <Link className="btn btn-outline" to="/guardians/qr">
             <QrCode size={16} aria-hidden="true" />
-            School QR code
+            {v.dest} QR code
           </Link>
         }
       />

@@ -15,6 +15,7 @@ import {
 } from "../api/trips";
 import { formatTime, todayIST } from "../lib/dates";
 import { can } from "../lib/perms";
+import { useVocab, type Vocab } from "../lib/vocab";
 import { Field } from "../shell/field";
 import { EmptyState, ErrorBanner, LoadingTable, PageHeader, TableWrap } from "../shell/ui";
 
@@ -38,6 +39,7 @@ const SHIFT: Record<Trip["route"]["shift"], string> = {
  */
 export function TripsPage() {
   const me = useMe();
+  const v = useVocab();
   const perms = new Set(me.data?.permissions ?? []);
   const canEdit = can(perms, "transport") && !me.data?.read_only;
   const [date, setDate] = useState(todayIST());
@@ -68,7 +70,7 @@ export function TripsPage() {
           Today
         </button>
       </div>
-      {canEdit && <AddTrip date={date} />}
+      {canEdit && <AddTrip date={date} v={v} />}
       {trips.error && <ErrorBanner message={trips.error.message} />}
       <section className="card">
         <div className="card-h">
@@ -82,7 +84,7 @@ export function TripsPage() {
           <EmptyState
             icon={<RouteIcon size={22} />}
             title="No trips this day"
-            description="Regular routes schedule automatically on school days at 00:30."
+            description={`Regular routes schedule automatically on ${v.destLower} days at 00:30.`}
           />
         ) : (
           <TableWrap>
@@ -102,6 +104,7 @@ export function TripsPage() {
                   <TripRow
                     key={t.id}
                     trip={t}
+                    v={v}
                     open={open === t.id}
                     canEdit={canEdit}
                     onToggle={() => setOpen(open === t.id ? null : t.id)}
@@ -118,16 +121,18 @@ export function TripsPage() {
 
 function TripRow({
   trip: t,
+  v,
   open,
   canEdit,
   onToggle,
 }: {
   trip: Trip;
+  v: Vocab;
   open: boolean;
   canEdit: boolean;
   onToggle: () => void;
 }) {
-  const dir = t.route.direction === "to_school" ? "to school" : "from school";
+  const dir = t.route.direction === "to_school" ? v.toDest.toLowerCase() : v.fromDest.toLowerCase();
   const [label, cls] = STATUS[t.status];
   return (
     <>
@@ -314,7 +319,7 @@ function CabinScans({ trip: t }: { trip: Trip }) {
   );
 }
 
-function AddTrip({ date }: { date: string }) {
+function AddTrip({ date, v }: { date: string; v: Vocab }) {
   const routes = useRoutes();
   const add = useAddTrip();
   const [route, setRoute] = useState("");
@@ -360,7 +365,8 @@ function AddTrip({ date }: { date: string }) {
                 <option value="">Choose a route</option>
                 {usable.map((r) => (
                   <option key={r.id} value={r.id}>
-                    {r.code} {r.name} ({r.direction === "to_school" ? "to school" : "from school"}
+                    {r.code} {r.name} (
+                    {r.direction === "to_school" ? v.toDest.toLowerCase() : v.fromDest.toLowerCase()}
                     {r.shift !== "regular" && `, ${SHIFT[r.shift].toLowerCase()}`})
                   </option>
                 ))}
@@ -375,7 +381,7 @@ function AddTrip({ date }: { date: string }) {
         {note && <ErrorBanner className="mt8" tone="ok" message={note} />}
         <p className="mut fs12 mt8">
           For a half day or an activity, today up to 30 days ahead. The trip takes the route's bus
-          and crew as they are now; regular routes get their trips at 00:30 on school days.
+          and crew as they are now; regular routes get their trips at 00:30 on {v.destLower} days.
         </p>
       </div>
     </section>

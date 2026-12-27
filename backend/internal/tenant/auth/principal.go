@@ -27,9 +27,10 @@ type Principal struct {
 	// MustChangeSecret: the user still has the PIN an admin set; the app shows only the change-PIN screen until then.
 	MustChangeSecret bool
 	// ReadOnly: Previa support view or a suspended school. The request transaction is READ ONLY.
-	ReadOnly   bool
-	TenantCode string
-	TenantName string
+	ReadOnly              bool
+	TenantCode            string
+	TenantName            string
+	TenantInstitutionKind string // "school", "university", or "trust" (M8R.32)
 	// IP is this request's client address (X-Forwarded-For only from the Nginx hop), for the audit log. It comes
 	// from the connection, not the session; nil if it couldn't be read.
 	IP *netip.Addr

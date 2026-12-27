@@ -183,7 +183,8 @@ func principalFrom(tenantID int64, row tenantq.GetSessionRow) *Principal {
 	p := &Principal{
 		SessionID: row.ID, TenantID: tenantID, Client: row.Client, Name: row.PrincipalName,
 		CampusID: row.UserCampusID, TenantCode: row.TenantCode, TenantName: row.TenantName,
-		ReadOnly: row.ReadOnly || row.TenantStatus == "suspended",
+		TenantInstitutionKind: institutionKindOrDefault(row.TenantInstitutionKind),
+		ReadOnly:              row.ReadOnly || row.TenantStatus == "suspended",
 	}
 	if row.UserID != nil {
 		p.UserID = *row.UserID
@@ -217,6 +218,13 @@ func (d Deps) checkCSRF(r *http.Request) error {
 
 func (d Deps) originAllowed(origin string) bool {
 	return origin != "" && slices.Contains(d.Origins, origin)
+}
+
+func institutionKindOrDefault(k string) string {
+	if k == "" {
+		return "school"
+	}
+	return k
 }
 
 func safeMethod(m string) bool {

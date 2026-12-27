@@ -5,8 +5,8 @@ import { useMe } from "../api/auth";
 import { type StopIn, type StopsBody, useRouteStops, useSaveStops } from "../api/routes";
 import { loadMaps } from "../lib/maps";
 import { can } from "../lib/perms";
+import { useVocab } from "../lib/vocab";
 import { ErrorBanner, LoadingTable, PageHeader, TableWrap } from "../shell/ui";
-import { DIRECTION } from "./routes";
 
 /** Phase 1 limit (docs/05 §14); the API refuses more. */
 const MAX_STOPS = 25;
@@ -56,6 +56,7 @@ function mmss(sec: number): string {
 export function RouteEditorPage() {
   const id = Number(useParams().id);
   const me = useMe();
+  const v = useVocab();
   const stops = useRouteStops(id);
   const save = useSaveStops(id);
   const [draft, setDraft] = useState<Draft[] | null>(null);
@@ -127,7 +128,7 @@ export function RouteEditorPage() {
   return (
     <>
       <PageHeader
-        title={`Stops · ${DIRECTION[b.direction]}`}
+        title={`Stops · ${b.direction === "to_school" ? v.toDest : v.fromDest}`}
         subtitle={
           b.distance_m != null
             ? `${(b.distance_m / 1000).toFixed(1)} km by road · ${draft.length}/${MAX_STOPS} stops`

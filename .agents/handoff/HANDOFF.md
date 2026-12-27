@@ -4,9 +4,9 @@
 
 ## Current Snapshot
 - **Milestone**: `M8R` (Rev R tapless UHF boarding unit, vendor GPS, no SOS)
-- **Last Completed Task**: `M8R.6` — *Firmware Rev R logic in `src/logic/` (pure C++17, host tests, no board)*
-- **Active Task**: `M8R.32` — *Multi-institution metadata & `en`/`gu`/`hi` adaptive Campus/School vocabulary* (`[review]`)
-- **Next Candidate Task**: `M8R.33` — *Student login (4th mobile role `student`, `/api/student/*`)* (`[opus] [review]`)
+- **Last Completed Task**: `M8R.32` — *Multi-institution metadata & `en`/`gu`/`hi` adaptive Campus/School vocabulary*
+- **Active Task**: `M8R.33` — *Student login (4th mobile role `student`, `/api/student/*`)* (`[opus] [review]`)
+- **Next Candidate Task**: `M8R.34` — *Interactive dashboard aggregate APIs* (`[opus] [review]`)
 - **Hold Mode**: `false` (Active Antigravity multi-agent workflow enabled)
 - **Active Writer Lock**: `none`
 

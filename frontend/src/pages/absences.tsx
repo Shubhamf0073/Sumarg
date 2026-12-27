@@ -2,14 +2,9 @@ import { UserMinus } from "lucide-react";
 import { useState } from "react";
 import { type Absence, useAbsences } from "../api/inbox";
 import { formatDate, todayIST } from "../lib/dates";
+import { useVocab } from "../lib/vocab";
 import { Field } from "../shell/field";
 import { EmptyState, ErrorBanner, LoadingTable, PageHeader, TableWrap } from "../shell/ui";
-
-const DIRECTION: Record<Absence["direction"], string> = {
-  to_school: "To school",
-  from_school: "Home",
-  both: "Both ways",
-};
 
 function addDays(date: string, n: number): string {
   const d = new Date(`${date}T00:00:00Z`);
@@ -22,6 +17,12 @@ function addDays(date: string, n: number): string {
  * and cancel them in the app; the driver's list greys them out.
  */
 export function AbsencesPage() {
+  const v = useVocab();
+  const directionLabel: Record<Absence["direction"], string> = {
+    to_school: v.toDest,
+    from_school: v.fromDest,
+    both: "Both ways",
+  };
   const [from, setFrom] = useState(todayIST());
   const [to, setTo] = useState(addDays(todayIST(), 7));
   const list = useAbsences(from, to);
@@ -90,7 +91,7 @@ export function AbsencesPage() {
                 <thead>
                   <tr>
                     <th>Student</th>
-                    <th>Class</th>
+                    <th>{v.classCol}</th>
                     <th>Not on</th>
                     <th>Routes</th>
                     <th>Reason</th>
@@ -105,7 +106,7 @@ export function AbsencesPage() {
                         {a.student.class_name}
                         {a.student.section && `-${a.student.section}`}
                       </td>
-                      <td className="nowrap">{DIRECTION[a.direction]}</td>
+                      <td className="nowrap">{directionLabel[a.direction]}</td>
                       <td className="mut">
                         {[a.to_route?.label, a.from_route?.label].filter(Boolean).join(" / ") ||
                           "—"}

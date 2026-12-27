@@ -110,20 +110,21 @@ func Register(api huma.API) {
 
 // SchoolIn is the wizard's first step.
 type SchoolIn struct {
-	Code          string  `json:"code" pattern:"^[a-z0-9-]{3,30}$" doc:"school code, typed at login and printed on invites"`
-	LegalName     string  `json:"legal_name" minLength:"1" maxLength:"200"`
-	DisplayName   string  `json:"display_name" minLength:"1" maxLength:"120"`
-	ShortName     string  `json:"short_name" minLength:"1" maxLength:"40" doc:"signs notifications"`
-	Board         *string `json:"board,omitempty" enum:"CBSE,ICSE,GSEB,IB,IGCSE,other"`
-	GSTIN         *string `json:"gstin,omitempty" pattern:"^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][1-9A-Z]Z[0-9A-Z]$"`
-	Address       string  `json:"address" maxLength:"500"`
-	City          string  `json:"city" maxLength:"100"`
-	StateCode     string  `json:"state_code" pattern:"^[0-9]{2}$" doc:"GST state code, 24 = Gujarat"`
-	ContactName   string  `json:"contact_name" minLength:"1" maxLength:"120"`
-	ContactMobile string  `json:"contact_mobile" pattern:"^[6-9][0-9]{9}$"`
-	ContactEmail  *string `json:"contact_email,omitempty" format:"email" maxLength:"200"`
-	GoLiveOn      *string `json:"go_live_on,omitempty" format:"date" doc:"planned go-live (IST date)"`
-	Notes         string  `json:"notes" maxLength:"2000"`
+	Code            string  `json:"code" pattern:"^[a-z0-9-]{3,30}$" doc:"school code, typed at login and printed on invites"`
+	LegalName       string  `json:"legal_name" minLength:"1" maxLength:"200"`
+	DisplayName     string  `json:"display_name" minLength:"1" maxLength:"120"`
+	ShortName       string  `json:"short_name" minLength:"1" maxLength:"40" doc:"signs notifications"`
+	InstitutionKind string  `json:"institution_kind" enum:"school,university,trust" default:"school" required:"false" doc:"school, university, or trust (defaults to school)"`
+	Board           *string `json:"board,omitempty" enum:"CBSE,ICSE,GSEB,IB,IGCSE,UGC,AICTE,state_university,autonomous,other"`
+	GSTIN           *string `json:"gstin,omitempty" pattern:"^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][1-9A-Z]Z[0-9A-Z]$"`
+	Address         string  `json:"address" maxLength:"500"`
+	City            string  `json:"city" maxLength:"100"`
+	StateCode       string  `json:"state_code" pattern:"^[0-9]{2}$" doc:"GST state code, 24 = Gujarat"`
+	ContactName     string  `json:"contact_name" minLength:"1" maxLength:"120"`
+	ContactMobile   string  `json:"contact_mobile" pattern:"^[6-9][0-9]{9}$"`
+	ContactEmail    *string `json:"contact_email,omitempty" format:"email" maxLength:"200"`
+	GoLiveOn        *string `json:"go_live_on,omitempty" format:"date" doc:"planned go-live (IST date)"`
+	Notes           string  `json:"notes" maxLength:"2000"`
 }
 
 // CampusIn is one campus.
@@ -214,14 +215,15 @@ func create(ctx context.Context, in *createIn) (*createOut, error) {
 
 // SchoolRow is one school on the board.
 type SchoolRow struct {
-	ID       int64     `json:"id"`
-	Code     string    `json:"code"`
-	Name     string    `json:"display_name"`
-	Status   string    `json:"status" enum:"trial,active,past_due,suspended,cancelled"`
-	Stage    string    `json:"onboarding_stage" enum:"setup,data,survey,install,training,live"`
-	GoLiveOn *string   `json:"go_live_on" format:"date"`
-	IsDemo   bool      `json:"is_demo"`
-	Created  time.Time `json:"created_at"`
+	ID              int64     `json:"id"`
+	Code            string    `json:"code"`
+	Name            string    `json:"display_name"`
+	InstitutionKind string    `json:"institution_kind" enum:"school,university,trust"`
+	Status          string    `json:"status" enum:"trial,active,past_due,suspended,cancelled"`
+	Stage           string    `json:"onboarding_stage" enum:"setup,data,survey,install,training,live"`
+	GoLiveOn        *string   `json:"go_live_on" format:"date"`
+	IsDemo          bool      `json:"is_demo"`
+	Created         time.Time `json:"created_at"`
 }
 
 type listIn struct {

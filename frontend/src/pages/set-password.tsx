@@ -37,14 +37,14 @@ export function SetPassword() {
           <BrandMark size="lg" />
           <div>
             <div className="auth-brand-title">Sumarg</div>
-            <div className="auth-brand-sub">School transport portal</div>
+            <div className="auth-brand-sub">Campus transport portal</div>
           </div>
         </div>
         {set.isSuccess ? (
           <>
             <h1 className="fs20 b">Password set</h1>
             <p className="mut fs13 mt8">
-              Sign in with your school code, mobile number and the new password.
+              Sign in with your campus / institution code, mobile number and the new password.
             </p>
             <div className="mt16">
               <ErrorBanner tone="ok" message="Your account is ready to use." />

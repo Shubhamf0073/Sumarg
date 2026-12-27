@@ -9,13 +9,13 @@ a build on testers' phones. Accounts come first (docs/15 §1 R1–R5). The priva
 
 | Field | Limit | Value |
 |---|---|---|
-| App name (both stores) | 30 | Sumarg: School Bus Tracker |
+| App name (both stores) | 30 | Sumarg: Campus & Bus Safety |
 | Developer | — | Previa Softwares (organization accounts, docs/15 §2) |
 | iOS subtitle | 30 | Live bus and boarding alerts |
-| Play short description | 80 | Your school's bus live, boarding alerts and absences, for parents and bus staff. |
-| iOS keywords | 100 | school bus,bus tracker,school transport,parents,boarding,attendance,live location,driver |
+| Play short description | 80 | Live bus tracking, boarding alerts and absences for schools, colleges & trusts. |
+| iOS keywords | 100 | campus bus,school bus,bus tracker,college transport,boarding,attendance,live location,driver |
 | Category | — | Play: Education · App Store: Education (secondary: Navigation) |
-| Target audience | — | Adults: parents and school staff. The app is not directed at children (Play target audience 18+) |
+| Target audience | — | Adults: parents, students' families, and campus/school staff (Play target audience 18+) |
 | Contains ads / in-app purchases | — | No / No (the school pays Previa; parents pay nothing in the app) |
 | Privacy policy URL | — | https://sumarg.previasoftwares.com/privacy.html |
 | Support URL | — | https://sumarg.previasoftwares.com/support.html |
@@ -24,33 +24,34 @@ a build on testers' phones. Accounts come first (docs/15 §1 R1–R5). The priva
 
 ### Full description (en)
 ```
-Sumarg connects your school's buses with parents and bus staff. Your school gives you access. The app works only
-for schools that use Sumarg.
+Sumarg connects campus and school buses with families, drivers, attendants, and transport office staff. Welcoming
+schools, colleges/universities, and multi-campus trusts running Rev R boarding units — your institution gives you
+access.
 
-For parents
-• See your child's bus live on the map while their trip is running, with an ETA to your stop
-• Get a notification when your child boards and leaves the bus
-• See today's trip timeline and the school's announcements
+For families & guardians
+• See your child's or student's bus live on the map while the trip is running, with an ETA to your stop (where enabled)
+• Get an instant notification when boarding and leaving the bus via tapless Rev R UHF
+• See today's trip timeline and announcements from the transport or school office
 • Report an absence so the bus doesn't wait
-• Send requests to the transport office
+• Send stop-change and transport requests to the office
 • English, Gujarati and Hindi
 
-For drivers and attendants
-• Today's trips with a safety check before the start
-• The stop list with each child's status
-• Mark a child by hand or scan their ID card QR when the card reader fails
-• SOS button and incident reports with photos
+For drivers, attendants & transport staff
+• Today's trips with a pre-trip safety check before the start
+• The stop list with each student's status
+• Mark a student by hand or scan their ID card QR when needed
+• Incident reports with photos and urgent fleet alerts for transport office staff
 
 Privacy first
-Parents see only their own children, and the bus only during their child's trip. Location is used only during
-trips. The app has no ads, analytics or tracking. Your school decides about your data. Previa Softwares handles it
-for the school.
+Families see only their own linked students, and the bus only during a running trip. Location is used only during
+trips. The app has no ads, analytics or tracking. Your school or institution decides about your data. Previa
+Softwares handles it for your institution.
 ```
 
 ### Gujarati and Hindi (short description)
 Draft: a native speaker must check these before M9.5, like the app's gu/hi strings (M5.2 follow-up).
-- gu: `શાળાની બસ લાઇવ, બસમાં ચડ્યા-ઉતર્યાની સૂચના અને ગેરહાજરી — વાલીઓ અને બસ સ્ટાફ માટે.`
-- hi: `स्कूल बस लाइव, बस में चढ़ने-उतरने की सूचना और अनुपस्थिति — अभिभावकों और बस स्टाफ के लिए।`
+- gu: `શાળા, કોલેજ અને કેમ્પસ ટ્રસ્ટની બસ લાઇવ, બોર્ડિંગ સૂચના અને ગેરહાજરી — પરિવાર અને બસ સ્ટાફ માટે.`
+- hi: `स्कूल, कॉलेज और कैंपस ट्रस्ट की बस लाइव, बोर्डिंग सूचना और अनुपस्थिति — परिवार और बस स्टाफ के लिए।`
 
 Full gu/hi descriptions: translate the English text above when the native-speaker review happens.
 

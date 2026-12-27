@@ -4,7 +4,8 @@ import { View } from "react-native";
 import { type CrewTrip, useToday } from "../../src/api/crew";
 import { pickTrip, tally } from "../../src/driver/logic";
 import { SosButton } from "../../src/driver/SosButton";
-import { t, tf } from "../../src/i18n";
+import { useInstitutionKind } from "../../src/features";
+import { t, tf, tk } from "../../src/i18n";
 import { Card, Empty, H, Line, Page, StatBar, StatusPill, s } from "../../src/ui/kit";
 import { type Tone, useTheme } from "../../src/ui/theme";
 
@@ -33,6 +34,7 @@ export default function DriverHome() {
 
 function TripCard({ trip }: { trip: CrewTrip }) {
   const theme = useTheme();
+  const kind = useInstitutionKind();
   const n = tally(trip);
   const running = trip.status === "started";
   return (
@@ -54,7 +56,7 @@ function TripCard({ trip }: { trip: CrewTrip }) {
         <Ionicons name="chevron-forward" size={18} color={theme.muted} />
       </View>
       <Line tone="sub">
-        {trip.bus} · {t(`dir.${trip.route.direction}`)} ·{" "}
+        {trip.bus} · {tk(`dir.${trip.route.direction}`, kind)} ·{" "}
         {tf("crew.starts", { time: trip.planned_start })}
       </Line>
       <Line tone="sub">{t(`crew.role.${trip.role}`)}</Line>

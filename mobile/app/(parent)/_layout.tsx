@@ -3,8 +3,8 @@ import { router, Tabs } from "expo-router";
 import { useEffect } from "react";
 import { Pressable } from "react-native";
 import { registerPushToken } from "../../src/api/auth";
-import { useFeatures } from "../../src/features";
-import { t, useLang } from "../../src/i18n";
+import { useFeatures, useInstitutionKind } from "../../src/features";
+import { t, tk, useLang } from "../../src/i18n";
 import { tabIcon } from "../../src/ui/tabIcon";
 import { tabScreenOptions, useTheme } from "../../src/ui/theme";
 
@@ -22,6 +22,7 @@ const HIDDEN_TITLES = {
 export default function ParentLayout() {
   useLang(); // tab titles follow a language change
   const features = useFeatures();
+  const kind = useInstitutionKind();
   const theme = useTheme();
 
   // After sign-in and on every start with a stored session: FCM rotates tokens, the server keeps the newest.
@@ -59,7 +60,7 @@ export default function ParentLayout() {
       />
       <Tabs.Screen
         name="children"
-        options={{ title: t("tab.children"), tabBarIcon: tabIcon("people") }}
+        options={{ title: tk("tab.children", kind), tabBarIcon: tabIcon("people") }}
       />
       <Tabs.Screen
         name="tracking"
@@ -83,7 +84,7 @@ export default function ParentLayout() {
           name={name}
           options={{
             href: null,
-            title: t(HIDDEN_TITLES[name]),
+            title: tk(HIDDEN_TITLES[name], kind),
             headerLeft: backButton,
           }}
         />

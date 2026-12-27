@@ -21,19 +21,18 @@ export function InvitePage() {
           <BrandMark size="lg" />
           <div>
             <div className="auth-brand-title">Sumarg</div>
-            <div className="auth-brand-sub">School Bus Tracker</div>
+            <div className="auth-brand-sub">Campus &amp; Bus Safety</div>
           </div>
         </div>
-        <h1 className="fs20 b">Parent app invite</h1>
+        <h1 className="fs20 b">Transport app invite</h1>
         {!code ? (
           <div className="mt16">
-            <ErrorBanner message="This link is incomplete. Open it again from the SMS or scan the school's QR code." />
+            <ErrorBanner message="This link is incomplete. Open it again from the SMS or scan the campus QR code." />
           </div>
         ) : (
           <>
             <p className="mut fs13 mt8">
-              Your school uses Sumarg to show you where your child's bus is and when they board and
-              get off.
+              Your campus uses Sumarg to show live bus updates and boarding alerts.
             </p>
             <ol
               className="mt16 fs13"
@@ -41,8 +40,8 @@ export function InvitePage() {
             >
               <li>Install the app on your phone.</li>
               <li>
-                Sign in with school code <b className="m5">{code}</b> and the mobile number you gave
-                the school.
+                Sign in with campus / institution code <b className="m5">{code}</b> and the mobile
+                number registered with the office.
               </li>
               <li>Enter the 6-digit code we send you by SMS.</li>
             </ol>

@@ -34,13 +34,15 @@ export function Login() {
           <BrandMark size="lg" />
           <div>
             <div className="auth-brand-title">Sumarg</div>
-            <div className="auth-brand-sub">School transport portal</div>
+            <div className="auth-brand-sub">Campus transport portal</div>
           </div>
         </div>
         <h1 className="fs20 b">Sign in</h1>
-        <p className="mut fs13 mt4">Enter your school code, mobile number and password.</p>
+        <p className="mut fs13 mt4">
+          Enter your campus / institution code, mobile number and password.
+        </p>
         <form onSubmit={submit} className="auth-form">
-          <Field label="School code">
+          <Field label="Campus / institution code">
             <input
               className="inp"
               name="school_code"

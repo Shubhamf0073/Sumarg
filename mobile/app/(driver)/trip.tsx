@@ -19,8 +19,8 @@ import { CameraSheet } from "../../src/driver/CameraSheet";
 import { actions, newKey, type Place, pickTrip, placeOf, tally } from "../../src/driver/logic";
 import { phonePosition } from "../../src/driver/position";
 import { SosButton } from "../../src/driver/SosButton";
-import { useFeatures } from "../../src/features";
-import { type StringKey, t, tf } from "../../src/i18n";
+import { useFeatures, useInstitutionKind } from "../../src/features";
+import { type StringKey, t, tf, tk } from "../../src/i18n";
 import { errorKey, plannedAt } from "../../src/parent/format";
 import { bold } from "../../src/ui/font";
 import {
@@ -68,6 +68,7 @@ export default function Trip() {
 }
 
 function TripBody({ trip }: { trip: CrewTrip }) {
+  const kind = useInstitutionKind();
   const can = actions(trip);
   const n = tally(trip);
   return (
@@ -82,7 +83,7 @@ function TripBody({ trip }: { trip: CrewTrip }) {
           <StatusPill label={t(`crew.status.${trip.status}`)} tone={STATUS_TONE[trip.status]} />
         </View>
         <Line tone="sub">
-          {trip.bus} · {t(`dir.${trip.route.direction}`)} ·{" "}
+          {trip.bus} · {tk(`dir.${trip.route.direction}`, kind)} ·{" "}
           {tf("crew.starts", { time: trip.planned_start })}
         </Line>
         <Line tone="sub">{t(`crew.role.${trip.role}`)}</Line>
@@ -426,12 +427,13 @@ function StudentRow({
   onPick?: (s: CrewStudent) => void;
 }) {
   const theme = useTheme();
+  const kind = useInstitutionKind();
   const place = placeOf(student);
   const body = (
     <View style={[st.kid, { borderTopColor: theme.border }]}>
       <View style={s.grow}>
         <Text style={[st.studentName, { color: theme.ink }]}>
-          {student.first_name} · {student.class_name}
+          {student.first_name} · {tk("inst.classLabel", kind)}: {student.class_name}
           {student.section ? ` ${student.section}` : ""}
         </Text>
         {student.special_needs_note ? (

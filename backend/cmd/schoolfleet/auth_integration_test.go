@@ -324,7 +324,8 @@ func TestPortalLogin(t *testing.T) {
 	user, _ := me.body["user"].(map[string]any)
 	school, _ := me.body["school"].(map[string]any)
 	if me.body["client"] != "web" || user["role"] != "owner" || user["id"] != float64(a.ownerID) ||
-		school["id"] != float64(a.id) || school["code"] != a.code || me.body["read_only"] != false {
+		school["id"] != float64(a.id) || school["code"] != a.code || school["institution_kind"] != "school" ||
+		me.body["read_only"] != false {
 		t.Fatalf("me: %s", me.raw)
 	}
 

@@ -100,9 +100,10 @@ type guardianBody struct {
 }
 
 type schoolBody struct {
-	ID   int64  `json:"id"`
-	Code string `json:"code"`
-	Name string `json:"name"`
+	ID              int64  `json:"id"`
+	Code            string `json:"code"`
+	Name            string `json:"name"`
+	InstitutionKind string `json:"institution_kind" enum:"school,university,trust"`
 }
 
 type MeBody struct {
@@ -130,7 +131,8 @@ func FeaturesFrom(s features.Switches) *FeaturesBody {
 
 func meFrom(p *Principal) MeBody {
 	b := MeBody{Client: p.Client, ReadOnly: p.ReadOnly, Permissions: p.Permissions(),
-		School: schoolBody{ID: p.TenantID, Code: p.TenantCode, Name: p.TenantName}}
+		School: schoolBody{ID: p.TenantID, Code: p.TenantCode, Name: p.TenantName,
+			InstitutionKind: institutionKindOrDefault(p.TenantInstitutionKind)}}
 	if p.GuardianID != 0 {
 		b.Guardian = &guardianBody{ID: p.GuardianID, Name: p.Name}
 	} else {

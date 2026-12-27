@@ -508,3 +508,128 @@ func TestSchoolLoginCancelAndDeactivate(t *testing.T) {
 		}
 	}
 }
+
+// M8R.32: institution_kind defaults to 'school', accepts 'university'/'trust' with widened boards, records
+// institution_kind in platform_audit_log, surfaces on /api/admin/schools list+detail, login, OTP verify, and /api/me
+// under forced RLS without cross-tenant leakage.
+func TestSchoolInstitutionKindAndBoard(t *testing.T) {
+	e, _, _ := newAuthEnv(t)
+	sup := e.adminAs(t, adminauth.RoleSupport)
+
+	cases := []struct {
+		name     string
+		setKind  bool
+		kind     string
+		wantKind string
+		board    string
+	}{
+		{"default school", false, "", "school", "CBSE"},
+		{"university UGC", true, "university", "university", "UGC"},
+		{"university state", true, "university", "university", "state_university"},
+		{"trust AICTE", true, "trust", "trust", "AICTE"},
+		{"trust autonomous", true, "trust", "trust", "autonomous"},
+	}
+
+	type madeSchool struct {
+		id       int64
+		code     string
+		wantKind string
+		tok      string
+	}
+	made := make([]madeSchool, 0, len(cases))
+	for _, tc := range cases {
+		code := newCode()
+		body := wizardBody(code)
+		sch := body["school"].(map[string]any)
+		sch["board"] = tc.board
+		if tc.setKind {
+			sch["institution_kind"] = tc.kind
+		}
+		r := e.do(t, adminCall(sup, http.MethodPost, schools.PathSchools, body))
+		if r.code != http.StatusCreated {
+			t.Fatalf("%s create: %d %s", tc.name, r.code, r.raw)
+		}
+		sid := id(r)
+		var dbKind, dbBoard, auditKind string
+		e.q(t, `SELECT institution_kind FROM tenants WHERE id = $1`, &dbKind, sid)
+		e.q(t, `SELECT board FROM tenants WHERE id = $1`, &dbBoard, sid)
+		e.q(t, `SELECT changes->>'institution_kind' FROM platform_audit_log WHERE tenant_id = $1 AND action = 'school.created'`,
+			&auditKind, sid)
+		if dbKind != tc.wantKind || dbBoard != tc.board || auditKind != tc.wantKind {
+			t.Fatalf("%s dbKind=%q dbBoard=%q auditKind=%q, want %q/%q",
+				tc.name, dbKind, dbBoard, auditKind, tc.wantKind, tc.board)
+		}
+		det := e.do(t, adminCall(sup, http.MethodGet, schoolPath(sid, ""), nil))
+		if det.code != http.StatusOK || det.body["institution_kind"] != tc.wantKind || det.body["board"] != tc.board {
+			t.Fatalf("%s detail: %d %s", tc.name, det.code, det.raw)
+		}
+		made = append(made, madeSchool{id: sid, code: code, wantKind: tc.wantKind, tok: linkToken(t, r)})
+	}
+
+	// List endpoint includes institution_kind for every created tenant.
+	listResp := e.do(t, adminCall(sup, http.MethodGet, fmt.Sprintf("%s?after=%d", schools.PathSchools, made[0].id-1), nil))
+	if listResp.code != http.StatusOK {
+		t.Fatalf("list: %d %s", listResp.code, listResp.raw)
+	}
+	listed := map[int64]string{}
+	for _, raw := range listResp.body["schools"].([]any) {
+		row := raw.(map[string]any)
+		listed[int64(row["id"].(float64))] = row["institution_kind"].(string)
+	}
+	for _, m := range made {
+		if listed[m.id] != m.wantKind {
+			t.Fatalf("list id=%d institution_kind=%q, want %q", m.id, listed[m.id], m.wantKind)
+		}
+	}
+
+	// Invalid enum values are refused.
+	badKind := wizardBody(newCode())
+	badKind["school"].(map[string]any)["institution_kind"] = "coaching"
+	if r := e.do(t, adminCall(sup, http.MethodPost, schools.PathSchools, badKind)); r.code != http.StatusBadRequest {
+		t.Fatalf("bad institution_kind: %d %s", r.code, r.raw)
+	}
+	badBoard := wizardBody(newCode())
+	badBoard["school"].(map[string]any)["board"] = "INVALID"
+	if r := e.do(t, adminCall(sup, http.MethodPost, schools.PathSchools, badBoard)); r.code != http.StatusBadRequest {
+		t.Fatalf("bad board: %d %s", r.code, r.raw)
+	}
+
+	// Portal login, parent OTP verify, and GET /api/me return each tenant's own institution_kind with no leakage.
+	for _, m := range []madeSchool{made[0], made[1], made[3]} {
+		if r := e.do(t, setPasswordCall(m.tok, "a long password")); r.code != http.StatusNoContent {
+			t.Fatalf("set password %s: %d %s", m.wantKind, r.code, r.raw)
+		}
+		lr := e.do(t, portalLoginCall(m.code, newOwnerMobile, "a long password"))
+		if lr.code != http.StatusOK {
+			t.Fatalf("login %s: %d %s", m.wantKind, lr.code, lr.raw)
+		}
+		if sc, _ := lr.body["school"].(map[string]any); sc["id"] != float64(m.id) || sc["institution_kind"] != m.wantKind {
+			t.Fatalf("login school %s: %s", m.wantKind, lr.raw)
+		}
+		sidCookie := cookie(t, lr, auth.SessionCookie)
+		me := e.do(t, meWithCookie(sidCookie))
+		if me.code != http.StatusOK {
+			t.Fatalf("me %s: %d %s", m.wantKind, me.code, me.raw)
+		}
+		if sc, _ := me.body["school"].(map[string]any); sc["id"] != float64(m.id) || sc["institution_kind"] != m.wantKind {
+			t.Fatalf("me school %s: %s", m.wantKind, me.raw)
+		}
+
+		// Parent OTP verify on the same mobile across tenants also reports that tenant's institution_kind.
+		g := e.guardian(t, school{id: m.id, code: m.code}, parentMobile, true)
+		e.do(t, otpCall(m.code, parentMobile))
+		code := e.code(t, school{id: m.id, code: m.code}, g)
+		vr := e.do(t, verifyCall(m.code, parentMobile, code, installOne))
+		if vr.code != http.StatusOK {
+			t.Fatalf("otp verify %s: %d %s", m.wantKind, vr.code, vr.raw)
+		}
+		if sc, _ := vr.body["school"].(map[string]any); sc["id"] != float64(m.id) || sc["institution_kind"] != m.wantKind {
+			t.Fatalf("otp verify school %s: %s", m.wantKind, vr.raw)
+		}
+		tok := vr.body["token"].(string)
+		pme := e.do(t, meWithBearer(tok, installOne))
+		if sc, _ := pme.body["school"].(map[string]any); sc["id"] != float64(m.id) || sc["institution_kind"] != m.wantKind {
+			t.Fatalf("parent me school %s: %s", m.wantKind, pme.raw)
+		}
+	}
+}

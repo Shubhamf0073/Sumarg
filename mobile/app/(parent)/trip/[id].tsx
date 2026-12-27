@@ -2,8 +2,8 @@ import Ionicons from "@expo/vector-icons/Ionicons";
 import { useLocalSearchParams } from "expo-router";
 import { StyleSheet, View } from "react-native";
 import { useTrip } from "../../../src/api/parent";
-import { useFeatures } from "../../../src/features";
-import { t } from "../../../src/i18n";
+import { useFeatures, useInstitutionKind } from "../../../src/features";
+import { t, tk } from "../../../src/i18n";
 import { istTime } from "../../../src/parent/format";
 import { bold } from "../../../src/ui/font";
 import { Card, H, Line, Page, PhotoLink, Section, StatusPill, s } from "../../../src/ui/kit";
@@ -23,6 +23,7 @@ export default function TripScreen() {
   const id = Number(useLocalSearchParams<{ id: string }>().id) || 0;
   const q = useTrip(id);
   const features = useFeatures();
+  const kind = useInstitutionKind();
   const trip = q.data;
   const stops = trip?.stops ?? [];
 
@@ -44,8 +45,8 @@ export default function TripScreen() {
             </View>
             <Line tone="sub">
               {trip.service_date} ·{" "}
-              {t(trip.route.direction === "to_school" ? "dir.to_school" : "dir.from_school")} ·{" "}
-              {trip.bus.label} {trip.bus.reg_no}
+              {tk(trip.route.direction === "to_school" ? "dir.to_school" : "dir.from_school", kind)}{" "}
+              · {trip.bus.label} {trip.bus.reg_no}
             </Line>
             {trip.started_at ? (
               <View style={s.row}>

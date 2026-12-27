@@ -16,7 +16,7 @@ WHERE mobile = @mobile;
 
 -- name: CurrentSchool :one
 -- Login response: the school the session belongs to (RLS shows only the current tenant's row).
-SELECT id, code, display_name FROM tenants WHERE id = app_tenant();
+SELECT id, code, display_name, institution_kind FROM tenants WHERE id = app_tenant();
 
 -- name: SchoolFeatureSettings :one
 -- GET /api/me: this school's half of the live-location and photo switches (the server config is the other half).
@@ -95,7 +95,8 @@ SELECT s.id, s.client, s.user_id, s.guardian_id, s.platform_user_id, s.install_i
        (s.last_seen_at < now() - interval '5 minutes')::boolean AS touch_due,
        u.role AS user_role, u.campus_id AS user_campus_id, u.must_change_secret AS user_must_change_secret,
        coalesce(u.name, g.name, '')::text AS principal_name,
-       t.status AS tenant_status, t.code AS tenant_code, t.display_name AS tenant_name
+       t.status AS tenant_status, t.code AS tenant_code, t.display_name AS tenant_name,
+       t.institution_kind AS tenant_institution_kind
 FROM sessions s
 JOIN tenants t ON t.id = s.tenant_id
 LEFT JOIN users u ON u.tenant_id = s.tenant_id AND u.id = s.user_id

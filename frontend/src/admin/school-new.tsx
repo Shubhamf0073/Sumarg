@@ -4,6 +4,7 @@ import { Link } from "react-router";
 import { useCreateSchool, type WizardBody } from "../api/schools";
 import { useAdminFeatures } from "../lib/features";
 import { rupees } from "../lib/money";
+import { BOARD_OPTIONS, INSTITUTION_KIND_OPTIONS, type InstitutionKind } from "../lib/vocab";
 import { Field } from "../shell/field";
 import { ErrorBanner, PageHeader } from "../shell/ui";
 import { OneTimeLink } from "./schools";
@@ -27,6 +28,7 @@ const initial: WizardBody = {
     legal_name: "",
     display_name: "",
     short_name: "",
+    institution_kind: "school",
     address: "",
     city: "",
     state_code: "24",
@@ -168,15 +170,30 @@ export function SchoolWizard() {
                   onChange={(e) => school("short_name", e.target.value)}
                 />
               </Field>
-              <Field label="Board">
+              <Field label="Institution kind">
+                <select
+                  className="sel"
+                  value={b.school.institution_kind}
+                  onChange={(e) => school("institution_kind", e.target.value as InstitutionKind)}
+                >
+                  {INSTITUTION_KIND_OPTIONS.map((o) => (
+                    <option key={o.value} value={o.value}>
+                      {o.label}
+                    </option>
+                  ))}
+                </select>
+              </Field>
+              <Field label="Board / Affiliation">
                 <select
                   className="sel"
                   value={b.school.board ?? ""}
                   onChange={(e) => school("board", e.target.value)}
                 >
                   <option value="">—</option>
-                  {["CBSE", "ICSE", "GSEB", "IB", "IGCSE", "other"].map((x) => (
-                    <option key={x}>{x}</option>
+                  {BOARD_OPTIONS.map((o) => (
+                    <option key={o.value} value={o.value}>
+                      {o.label}
+                    </option>
                   ))}
                 </select>
               </Field>

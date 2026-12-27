@@ -5783,6 +5783,14 @@
             "format": "int64",
             "type": "integer"
           },
+          "institution_kind": {
+            "enum": [
+              "school",
+              "university",
+              "trust"
+            ],
+            "type": "string"
+          },
           "name": {
             "type": "string"
           }
@@ -5790,7 +5798,8 @@
         "required": [
           "id",
           "code",
-          "name"
+          "name",
+          "institution_kind"
         ],
         "type": "object"
       },
@@ -5879,6 +5888,14 @@
             "format": "int64",
             "type": "integer"
           },
+          "institution_kind": {
+            "enum": [
+              "school",
+              "university",
+              "trust"
+            ],
+            "type": "string"
+          },
           "is_demo": {
             "type": "boolean"
           },
@@ -5958,6 +5975,7 @@
           "id",
           "code",
           "display_name",
+          "institution_kind",
           "status",
           "onboarding_stage",
           "go_live_on",
@@ -5980,6 +5998,10 @@
               "GSEB",
               "IB",
               "IGCSE",
+              "UGC",
+              "AICTE",
+              "state_university",
+              "autonomous",
               "other"
             ],
             "type": "string"
@@ -6019,6 +6041,16 @@
           },
           "gstin": {
             "pattern": "^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][1-9A-Z]Z[0-9A-Z]$",
+            "type": "string"
+          },
+          "institution_kind": {
+            "default": "school",
+            "description": "school, university, or trust (defaults to school)",
+            "enum": [
+              "school",
+              "university",
+              "trust"
+            ],
             "type": "string"
           },
           "legal_name": {
@@ -6152,6 +6184,14 @@
             "format": "int64",
             "type": "integer"
           },
+          "institution_kind": {
+            "enum": [
+              "school",
+              "university",
+              "trust"
+            ],
+            "type": "string"
+          },
           "is_demo": {
             "type": "boolean"
           },
@@ -6181,6 +6221,7 @@
           "id",
           "code",
           "display_name",
+          "institution_kind",
           "status",
           "onboarding_stage",
           "go_live_on",

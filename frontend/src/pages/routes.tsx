@@ -14,6 +14,7 @@ import {
 import { useVehicles } from "../api/vehicles";
 import { daysUntil, todayIST } from "../lib/dates";
 import { can } from "../lib/perms";
+import { useVocab } from "../lib/vocab";
 import { Field } from "../shell/field";
 import { EmptyState, ErrorBanner, LoadingTable, PageHeader, TableWrap } from "../shell/ui";
 
@@ -48,6 +49,7 @@ function licenceFlag(c: CrewMember | undefined, today: string): string | null {
 /** `/routes`: the school's routes; `transport` adds and edits them, and opens a route's stops on the map. */
 export function RoutesPage() {
   const me = useMe();
+  const v = useVocab();
   const routes = useRoutes();
   const campuses = useCampuses();
   const vehicles = useVehicles();
@@ -124,7 +126,9 @@ export function RoutesPage() {
                         </div>
                       </td>
                       <td className="nowrap">
-                        {DIRECTION[r.direction]}
+                        {r.direction === "to_school"
+                          ? v.toDest.toLowerCase()
+                          : v.fromDest.toLowerCase()}
                         {r.shift !== "regular" && <div className="mut fs12">{SHIFT[r.shift]}</div>}
                       </td>
                       <td className="num nowrap">{r.planned_start}</td>
@@ -199,6 +203,7 @@ function clean(f: RouteFields): RouteFields {
 
 function RouteForm({ route, onDone }: { route: Route | null; onDone: () => void }) {
   const me = useMe();
+  const v = useVocab();
   const campuses = useCampuses();
   const vehicles = useVehicles();
   const crew = useCrew();
@@ -300,8 +305,8 @@ function RouteForm({ route, onDone }: { route: Route | null; onDone: () => void 
               value={f.direction}
               onChange={(e) => set("direction", e.target.value as RouteFields["direction"])}
             >
-              <option value="to_school">To school (morning)</option>
-              <option value="from_school">From school (afternoon)</option>
+              <option value="to_school">{v.toDest} (morning)</option>
+              <option value="from_school">{v.fromDest} (afternoon)</option>
             </select>
           </Field>
           <Field label="Shift">
