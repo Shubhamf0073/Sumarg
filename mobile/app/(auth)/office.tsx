@@ -1,4 +1,3 @@
-import Ionicons from "@expo/vector-icons/Ionicons";
 import { useRouter } from "expo-router";
 import { useState } from "react";
 import { ActivityIndicator, Pressable, TextInput, View } from "react-native";
@@ -10,7 +9,12 @@ import {
   useOfficeSignIn,
 } from "../../src/api/auth";
 import { t } from "../../src/i18n";
-import { AuthShell, useFormStyles } from "../../src/ui/form";
+import {
+  type AuthRoleOption,
+  AuthShell,
+  RoleSwitcher,
+  useFormStyles,
+} from "../../src/ui/form";
 import { Text } from "../../src/ui/text";
 import { useTheme } from "../../src/ui/theme";
 
@@ -31,6 +35,15 @@ export default function OfficeSignIn() {
     secret.length > 0 &&
     secret.length <= 128;
 
+  const onRoleSelect = (next: AuthRoleOption) => {
+    if (next === "office") return;
+    if (next === "crew") {
+      router.replace("/(auth)/staff");
+      return;
+    }
+    router.replace({ pathname: "/(auth)/login", params: { role: next } });
+  };
+
   const submit = () => {
     if (!valid || signIn.isPending) return;
     signIn.mutate({ ...input, password: secret }, { onError: () => setSecret("") });
@@ -39,6 +52,7 @@ export default function OfficeSignIn() {
 
   return (
     <AuthShell roleLabel={t("auth.role.office")}>
+      <RoleSwitcher active="office" onSelect={onRoleSelect} />
       <Text style={f.title}>{t("auth.title")}</Text>
       <Text style={f.sub}>{t("auth.officeSubtitle")}</Text>
 
@@ -107,26 +121,6 @@ export default function OfficeSignIn() {
         ) : (
           <Text style={f.buttonText}>{t("auth.signIn")}</Text>
         )}
-      </Pressable>
-
-      <View style={f.divider} />
-
-      <Pressable
-        style={({ pressed }) => [f.link, pressed && { opacity: 0.7 }]}
-        onPress={() => router.replace("/(auth)/login")}
-        accessibilityRole="button"
-      >
-        <Text style={f.linkText}>{t("auth.parentLink")}</Text>
-        <Ionicons name="chevron-forward" size={16} color={theme.primaryInk} />
-      </Pressable>
-
-      <Pressable
-        style={({ pressed }) => [f.link, pressed && { opacity: 0.7 }]}
-        onPress={() => router.replace("/(auth)/staff")}
-        accessibilityRole="button"
-      >
-        <Text style={f.linkText}>{t("auth.staffLink")}</Text>
-        <Ionicons name="chevron-forward" size={16} color={theme.primaryInk} />
       </Pressable>
     </AuthShell>
   );

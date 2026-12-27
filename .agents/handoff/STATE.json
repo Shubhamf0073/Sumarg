@@ -2,9 +2,8 @@
   "schema_version": 1,
   "project": "Sumarg",
   "milestone": "M8R",
-  "active_task": "M8R.36",
+  "active_task": "M8R.37",
   "active_task_tags": [
-    "deslop",
     "review"
   ],
   "phase": "IN_PROGRESS",
@@ -14,8 +13,8 @@
   "last_surface": "ide",
   "last_agent": "mgr-eng-lead",
   "last_model": "gemini-4-carbon",
-  "last_updated_utc": "2026-12-27T01:24:30Z",
-  "base_commit": "a1ce688",
+  "last_updated_utc": "2026-12-27T01:42:00Z",
+  "base_commit": "5a806fa",
   "step_limits": {
     "jr-repo-scout": 10,
     "exec-cto": 15,
@@ -48,10 +47,10 @@
   "modified_files": [],
   "recommended_next": {
     "surface": "cli",
-    "agent": "sr-client-ux",
+    "agent": "sr-backend-go",
     "model": "gemini-4-neon",
     "effort": "high",
-    "prompt": "/next Execute M8R.36: 4-role Mobile interactive dashboards + Student role & anti-screenshot live-ticking IST Digital Campus Bus Pass across mobile/, android/, and ios/ with en/gu/hi parity and zero new packages."
+    "prompt": "/next Execute M8R.37: add university + student-login demo personas alongside K-12 in migrate seed --staging-demo and update docs/05, docs/07 §3, frontend/public/privacy.html, mobile/store/listing.md, and infra/staging/demo-note.md."
   },
   "last_stop_verification": "CLEAN"
 }

@@ -49,7 +49,13 @@ jest.mock("../api/auth", () => ({
     key = "auth.err.network" as const;
   },
   registerPushToken: jest.fn(),
-  useRequestCode: () => ({ mutate: jest.fn(), isPending: false, error: null }),
+  useRequestCode: () => ({ mutate: jest.fn(), isPending: false, error: null, reset: jest.fn() }),
+  useRequestStudentCode: () => ({
+    mutate: jest.fn(),
+    isPending: false,
+    error: null,
+    reset: jest.fn(),
+  }),
 }));
 jest.mock("../session/signOut", () => ({
   useSignOut: () => ({ signOut: jest.fn(), leaving: false }),

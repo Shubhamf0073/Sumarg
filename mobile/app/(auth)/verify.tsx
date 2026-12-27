@@ -1,7 +1,14 @@
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { useEffect, useState } from "react";
 import { ActivityIndicator, Pressable, TextInput, View } from "react-native";
-import { CODE_RE, SignInError, useRequestCode, useVerifyCode } from "../../src/api/auth";
+import {
+  CODE_RE,
+  SignInError,
+  useRequestCode,
+  useRequestStudentCode,
+  useVerifyCode,
+  useVerifyStudentCode,
+} from "../../src/api/auth";
 import { t } from "../../src/i18n";
 import { AuthShell, useFormStyles } from "../../src/ui/form";
 import { Text } from "../../src/ui/text";
@@ -10,19 +17,29 @@ import { useTheme } from "../../src/ui/theme";
 /** Seconds before "send a new code" is offered (the server allows 3 codes per mobile per hour). */
 const RESEND_AFTER = 60;
 
-/** Parent sign-in, step 2: the 6-digit SMS code. On success the root layout moves to the parent tabs. */
+/** Parent or student sign-in, step 2: the 6-digit SMS code. On success the root layout moves to that role's tabs. */
 export default function Verify() {
   const router = useRouter();
   const theme = useTheme();
   const f = useFormStyles(theme);
-  const { school_code = "", mobile = "" } = useLocalSearchParams<{
+  const {
+    school_code = "",
+    mobile = "",
+    role = "parent",
+  } = useLocalSearchParams<{
     school_code: string;
     mobile: string;
+    role?: string;
   }>();
+  const isStudent = role === "student";
   const [code, setCode] = useState("");
   const [wait, setWait] = useState(RESEND_AFTER);
-  const verify = useVerifyCode();
-  const resend = useRequestCode();
+  const parentVerify = useVerifyCode();
+  const studentVerify = useVerifyStudentCode();
+  const parentResend = useRequestCode();
+  const studentResend = useRequestStudentCode();
+  const verify = isStudent ? studentVerify : parentVerify;
+  const resend = isStudent ? studentResend : parentResend;
 
   useEffect(() => {
     if (wait <= 0) return;
@@ -50,7 +67,7 @@ export default function Verify() {
   const err = failure instanceof SignInError ? failure.key : null;
 
   return (
-    <AuthShell roleLabel={t("auth.role.parent")}>
+    <AuthShell roleLabel={t(isStudent ? "auth.role.student" : "auth.role.parent")}>
       <Text style={f.title}>{t("auth.enterCode")}</Text>
       <Text style={f.sub}>
         {t("auth.codeSentTo")} +91 {mobile}

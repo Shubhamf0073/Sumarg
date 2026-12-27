@@ -4,8 +4,9 @@ import { Pressable, StyleSheet, View } from "react-native";
 import { type TodayTrip, useHome, useMarkRead, useSetLanguage } from "../../src/api/parent";
 import { useFeatures, useInstitutionKind } from "../../src/features";
 import { instKey, LANG_NAMES, t, tf, tk } from "../../src/i18n";
-import { istDate, istTime, plannedAt, tripStateKey } from "../../src/parent/format";
+import { istDate, istTime } from "../../src/parent/format";
 import { useLangSuggestion } from "../../src/parent/langPrompt";
+import { resolveStage } from "../../src/student/format";
 import { bold } from "../../src/ui/font";
 import {
   Avatar,
@@ -19,30 +20,17 @@ import {
   StatusPill,
   s,
 } from "../../src/ui/kit";
+import { JourneyStepper, RideStatStrip, stagePresentation } from "../../src/ui/ride";
 import { Text } from "../../src/ui/text";
-import { type Tone, toneColors, useTheme } from "../../src/ui/theme";
+import { toneColors, useTheme } from "../../src/ui/theme";
 
-const TONE: Record<string, Tone> = {
-  "trip.absent": "amber",
-  "trip.onBoard": "green",
-  "trip.alighted": "green",
-  "trip.running": "blue",
-  "trip.cancelled": "red",
-};
-
-function TripRow({ trip }: { trip: TodayTrip }) {
+function TripLeg({ trip }: { trip: TodayTrip }) {
   const theme = useTheme();
   const kind = useInstitutionKind();
-  const key = tripStateKey(trip);
-  const pillTone: Tone = TONE[key] ?? "neutral";
+  const stage = resolveStage(trip);
+  const meta = stagePresentation(stage);
   const live = useFeatures().live_location && trip.status === "started" && !trip.absent;
-  const times = [
-    trip.boarded_at ? tf("trip.boardedAt", { time: istTime(trip.boarded_at) }) : null,
-    trip.alighted_at ? tf("trip.alightedAt", { time: istTime(trip.alighted_at) }) : null,
-  ].filter(Boolean);
-  const stopLabel = trip.stop
-    ? `${trip.stop.name} · ${plannedAt(trip.planned_start, trip.stop.planned_offset_s)}`
-    : trip.planned_start;
+  const busText = [trip.bus_label, trip.bus_reg_no].filter(Boolean).join(" · ");
 
   return (
     <View style={[st.tripRow, { borderTopColor: theme.border }]}>
@@ -57,26 +45,30 @@ function TripRow({ trip }: { trip: TodayTrip }) {
             {tk(trip.direction === "to_school" ? "dir.to_school" : "dir.from_school", kind)}
           </Text>
         </View>
-        <StatusPill
-          label={t(key)}
-          tone={pillTone}
-          pulse={key === "trip.onBoard" || key === "trip.running"}
-        />
+        <StatusPill label={t(meta.labelKey)} tone={meta.tone} pulse={meta.pulse} />
       </View>
 
-      <View style={st.metaRow}>
-        <Ionicons name="bus-outline" size={14} color={theme.muted} />
-        <Text style={[st.metaText, { color: theme.sub }]}>
-          {trip.route.code} · {stopLabel}
-        </Text>
-      </View>
+      <Text style={[st.routeTitle, { color: theme.ink }]}>
+        {`${trip.route.code} · ${trip.route.name}`}
+      </Text>
 
-      {times.length ? (
+      {busText ? (
         <View style={st.metaRow}>
-          <Ionicons name="time-outline" size={14} color={theme.muted} />
-          <Text style={[st.metaText, { color: theme.ink }]}>{times.join(" · ")}</Text>
+          <Ionicons name="bus-outline" size={14} color={theme.muted} />
+          <Text style={[st.metaText, { color: theme.ink }]}>{busText}</Text>
         </View>
       ) : null}
+
+      {trip.driver_name ? (
+        <View style={st.metaRow}>
+          <Ionicons name="person-outline" size={14} color={theme.muted} />
+          <Text style={[st.metaText, { color: theme.sub }]}>
+            {tf("ride.driverLabel", { name: trip.driver_name })}
+          </Text>
+        </View>
+      ) : null}
+
+      <JourneyStepper trip={trip} />
 
       {live ? (
         <Button
@@ -116,6 +108,16 @@ export default function ParentHome() {
   const children = home?.children ?? [];
   const announcements = home?.announcements ?? [];
   const infoPalette = toneColors(theme, "primary");
+  const activeTripCount = children.reduce(
+    (sum, c) =>
+      sum +
+      (c.trips ?? []).filter((tr) => {
+        const stg = resolveStage(tr);
+        return stg === "in_transit" || stg === "boarded";
+      }).length,
+    0,
+  );
+  const unread = home?.unread_notifications ?? 0;
 
   return (
     <Page q={q} hasData={Boolean(home)}>
@@ -145,12 +147,33 @@ export default function ParentHome() {
         </Card>
       ) : null}
 
+      {children.length > 0 ? (
+        <RideStatStrip
+          items={[
+            { label: t("ride.stat.children"), value: children.length, tone: "primary" },
+            {
+              label: t("ride.stat.activeTrips"),
+              value: activeTripCount,
+              tone: activeTripCount > 0 ? "blue" : "neutral",
+            },
+            {
+              label: t("ride.stat.unread"),
+              value: unread,
+              tone: unread > 0 ? "amber" : "neutral",
+            },
+          ]}
+        />
+      ) : null}
+
       {children.length === 0 ? (
         <Empty text={instKey("home.noChildren", kind)} icon="people-outline" />
       ) : null}
 
       {children.map((c) => {
-        const running = (c.trips ?? []).some((tr) => tr.status === "started" && !tr.absent);
+        const running = (c.trips ?? []).some((tr) => {
+          const stg = resolveStage(tr);
+          return stg === "in_transit" || stg === "boarded";
+        });
         return (
           <Card key={c.id} accent={running ? "blue" : undefined}>
             <Pressable
@@ -172,7 +195,7 @@ export default function ParentHome() {
 
             {(c.trips ?? []).length === 0 ? <Line tone="sub">{t("home.noRoute")}</Line> : null}
             {(c.trips ?? []).map((trip) => (
-              <TripRow key={trip.direction} trip={trip} />
+              <TripLeg key={trip.direction} trip={trip} />
             ))}
 
             <View style={[st.cardFoot, { borderTopColor: theme.border }]}>
@@ -203,7 +226,7 @@ export default function ParentHome() {
             <View style={s.grow}>
               <H>{a.title}</H>
               <Text style={[st.dateText, { color: theme.muted }]}>
-                {istDate(a.created_at)} · {istTime(a.created_at)}
+                {`${istDate(a.created_at)} · ${istTime(a.created_at)}`}
               </Text>
             </View>
           </View>
@@ -239,6 +262,7 @@ const st = StyleSheet.create({
   },
   dirTag: { flexDirection: "row", alignItems: "center", gap: 5 },
   dirText: { fontSize: 13, ...bold("600") },
+  routeTitle: { fontSize: 16, ...bold("700") },
   metaRow: { flexDirection: "row", alignItems: "center", gap: 6 },
   metaText: { fontSize: 14, flexShrink: 1 },
   cardFoot: { paddingTop: 10, marginTop: 2, borderTopWidth: 1 },

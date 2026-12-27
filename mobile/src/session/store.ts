@@ -20,7 +20,10 @@ function parse(raw: string | null): Session | null {
     const v = JSON.parse(raw) as Partial<Session>;
     if (
       typeof v.token === "string" &&
-      (v.principal === "parent" || v.principal === "driver" || v.principal === "staff")
+      (v.principal === "parent" ||
+        v.principal === "student" ||
+        v.principal === "driver" ||
+        v.principal === "staff")
     ) {
       return {
         token: v.token,

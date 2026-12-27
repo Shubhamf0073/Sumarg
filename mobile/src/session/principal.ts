@@ -1,5 +1,5 @@
 /** staff: an owner, admin or transport manager on the staff app (alerts inbox and pushes, M8R.27). */
-export type Principal = "parent" | "driver" | "staff";
+export type Principal = "parent" | "student" | "driver" | "staff";
 
 export type Session = {
   /** `<tenant_id>.<token>`; sent as a bearer header, never logged. */
@@ -9,12 +9,13 @@ export type Session = {
   mustChangePin?: boolean;
 };
 
-export type Group = "(auth)" | "(parent)" | "(driver)" | "(staff)" | "(pin)";
+export type Group = "(auth)" | "(parent)" | "(student)" | "(driver)" | "(staff)" | "(pin)";
 
 /** Group URLs are shared, so each group's landing screen has a unique file name. */
 export const LANDING = {
   "(auth)": "/(auth)/login",
   "(parent)": "/(parent)/parent-home",
+  "(student)": "/(student)/student-home",
   "(driver)": "/(driver)/driver-home",
   "(staff)": "/(staff)/staff-alerts",
   "(pin)": "/(pin)/change-pin",
@@ -24,6 +25,7 @@ export const LANDING = {
 export function homeGroup(session: Session | null): Group {
   if (!session) return "(auth)";
   if (session.principal === "parent") return "(parent)";
+  if (session.principal === "student") return "(student)";
   if (session.principal === "staff") return "(staff)";
   return session.mustChangePin ? "(pin)" : "(driver)";
 }

@@ -3,6 +3,7 @@ import type { Session } from "../session/principal";
 import { pushData, tapTarget } from "./target";
 
 const parent: Session = { token: "1.a", principal: "parent" };
+const student: Session = { token: "1.s", principal: "student" };
 const driver: Session = { token: "1.b", principal: "driver" };
 const staff: Session = { token: "1.c", principal: "staff" };
 
@@ -72,5 +73,25 @@ describe("tapTarget", () => {
       pathname: "/(staff)/staff-alerts",
     });
     expect(tapTarget(req({ screen: "child", student_id: "7" }), staff)).toBeNull();
+  });
+
+  it("routes student pushes inside /(student) only and drops parent/staff screens", () => {
+    expect(tapTarget(req({ screen: "home" }), student)).toEqual({
+      pathname: "/(student)/student-home",
+    });
+    expect(tapTarget(req({ screen: "trip", trip_id: "11" }), student)).toEqual({
+      pathname: "/(student)/student-home",
+    });
+    expect(tapTarget(req({ screen: "pass" }), student)).toEqual({
+      pathname: "/(student)/student-pass",
+    });
+    expect(tapTarget(req({ screen: "announcements" }), student)).toEqual({
+      pathname: "/(student)/student-notices",
+    });
+    expect(tapTarget(req({ screen: "notifications" }), student)).toEqual({
+      pathname: "/(student)/student-notices",
+    });
+    expect(tapTarget(req({ screen: "alert", alert_id: "42" }), student)).toBeNull();
+    expect(tapTarget(req({ screen: "child", student_id: "7" }), student)).toBeNull();
   });
 });

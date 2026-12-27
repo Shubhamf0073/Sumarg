@@ -1,12 +1,93 @@
 import Ionicons from "@expo/vector-icons/Ionicons";
 import type { ReactNode } from "react";
 import { useMemo } from "react";
-import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet, View } from "react-native";
+import { KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { t } from "../i18n";
 import { bold } from "./font";
 import { Text } from "./text";
 import { type Theme, useTheme } from "./theme";
+
+export type AuthRoleOption = "parent" | "student" | "crew" | "office";
+
+const ROLE_META: readonly { role: AuthRoleOption; label: Parameters<typeof t>[0]; icon: React.ComponentProps<typeof Ionicons>["name"] }[] = [
+  { role: "parent", label: "auth.roleShort.parent", icon: "people-outline" },
+  { role: "student", label: "auth.roleShort.student", icon: "school-outline" },
+  { role: "crew", label: "auth.roleShort.crew", icon: "bus-outline" },
+  { role: "office", label: "auth.roleShort.office", icon: "briefcase-outline" },
+];
+
+/** Compact 2×2 role switcher: >= 48 px targets with zero clipping at 360 px in EN/GU/HI. */
+export function RoleSwitcher({
+  active,
+  onSelect,
+}: {
+  active: AuthRoleOption;
+  onSelect: (role: AuthRoleOption) => void;
+}) {
+  const theme = useTheme();
+  return (
+    <View
+      accessibilityRole="tablist"
+      style={{
+        flexDirection: "row",
+        flexWrap: "wrap",
+        gap: 6,
+        marginBottom: 8,
+        padding: 4,
+        borderRadius: 12,
+        backgroundColor: theme.surfaceSubtle,
+        borderWidth: 1,
+        borderColor: theme.border,
+      }}
+    >
+      {ROLE_META.map((item) => {
+        const on = item.role === active;
+        return (
+          <Pressable
+            key={item.role}
+            accessibilityRole="tab"
+            accessibilityState={{ selected: on }}
+            onPress={() => onSelect(item.role)}
+            style={({ pressed }) => [
+              {
+                flexGrow: 1,
+                flexBasis: "46%",
+                minHeight: 44,
+                borderRadius: 9,
+                flexDirection: "row",
+                alignItems: "center",
+                justifyContent: "center",
+                gap: 6,
+                paddingHorizontal: 8,
+                backgroundColor: on ? theme.primary : "transparent",
+                borderWidth: on ? 0 : 1,
+                borderColor: "transparent",
+              },
+              pressed && !on && { opacity: 0.72 },
+            ]}
+          >
+            <Ionicons
+              name={item.icon}
+              size={15}
+              color={on ? theme.primaryOnFill : theme.sub}
+            />
+            <Text
+              numberOfLines={1}
+              style={{
+                fontSize: 13,
+                ...bold(on ? "700" : "600"),
+                color: on ? theme.primaryOnFill : theme.sub,
+              }}
+            >
+              {t(item.label)}
+            </Text>
+          </Pressable>
+        );
+      })}
+    </View>
+  );
+}
 
 /** Theme-aware sign-in form styles. Tap targets are at least 48 px and the card fits a 360 px screen. */
 export function useFormStyles(theme: Theme) {

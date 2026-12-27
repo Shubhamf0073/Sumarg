@@ -1,6 +1,7 @@
 import { deepLink } from "../parent/format";
 import { homeGroup, type Session } from "../session/principal";
 import { staffDeepLink } from "../staff/format";
+import { studentDeepLink } from "../student/format";
 
 type Obj = Record<string, unknown>;
 
@@ -26,13 +27,16 @@ export function pushData(request: unknown): Obj | null {
 
 /**
  * Where a tapped push opens: for a signed-in parent, the parent screen its `data.screen` names (the notifications
- * list's own rule); for signed-in staff, the alerts inbox with the pushed alert picked out (M8R.27). Signed out, a
- * driver, or the PIN screen: nothing; the link is dropped, not kept for whoever signs in next.
+ * list's own rule); for a signed-in student, the student console screen; for signed-in staff, the alerts inbox with
+ * the pushed alert picked out (M8R.27). Signed out, a driver, or the PIN screen: nothing; the link is dropped, not
+ * kept for whoever signs in next.
  */
 export function tapTarget(request: unknown, session: Session | null): ReturnType<typeof deepLink> {
   const group = homeGroup(session);
-  if (group !== "(parent)" && group !== "(staff)") return null;
+  if (group !== "(parent)" && group !== "(student)" && group !== "(staff)") return null;
   const data = pushData(request);
   if (!data) return null;
-  return group === "(staff)" ? staffDeepLink(data) : deepLink(data);
+  if (group === "(staff)") return staffDeepLink(data);
+  if (group === "(student)") return studentDeepLink(data);
+  return deepLink(data);
 }

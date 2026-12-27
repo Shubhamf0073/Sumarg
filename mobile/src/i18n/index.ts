@@ -68,6 +68,7 @@ const CAMPUS_KEYS: Partial<Record<StringKey, StringKey>> = {
   "requests.send": "requests.sendCampus",
   "staff.portalHint": "staff.portalHintCampus",
   "live.noneRunning": "live.noneRunningCampus",
+  "pass.admissionNo": "pass.enrollmentNo",
 };
 
 /** Whether `institution_kind` uses campus/student vocabulary instead of K-12 school/child vocabulary. */

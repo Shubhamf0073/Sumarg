@@ -83,6 +83,37 @@ export function useVerifyCode() {
   });
 }
 
+/** Student OTP step 1: always answers 200 (anti-oracle) — distinct from parent OTP's 202. */
+export async function requestStudentCode(body: CodeRequest): Promise<void> {
+  try {
+    const { error, response } = await api.POST("/api/student/auth/otp/send", { body });
+    if (response.status !== 200) await fail(response, error);
+  } catch (e) {
+    throw e instanceof SignInError ? e : new SignInError("auth.err.network");
+  }
+}
+
+export function useRequestStudentCode() {
+  return useMutation({ mutationFn: requestStudentCode });
+}
+
+/** Student OTP step 2: scoped student code → a student session kept in the keystore. */
+export async function verifyStudentCode(input: CodeRequest & { code: string }): Promise<void> {
+  try {
+    const { data, error, response } = await api.POST("/api/student/auth/otp/verify", {
+      body: { ...input, install_id: await installId() },
+    });
+    if (!data) return await fail(response, error);
+    await saveSession({ token: data.token, principal: "student" });
+  } catch (e) {
+    throw e instanceof SignInError ? e : new SignInError("auth.err.network");
+  }
+}
+
+export function useVerifyStudentCode() {
+  return useMutation({ mutationFn: verifyStudentCode });
+}
+
 /** Driver/attendant sign-in: school code, mobile and PIN → a crew session; an admin-set PIN must be changed first. */
 export function useStaffSignIn() {
   return useMutation({
