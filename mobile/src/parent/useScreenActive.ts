@@ -10,7 +10,9 @@ export function pollingAllowed(focused: boolean, app: AppStateStatus): boolean {
 /** True while this screen is focused and the app is in front (docs: live polls only on a focused live screen). */
 export function useScreenActive(): boolean {
   const [focused, setFocused] = useState(false);
-  const [app, setApp] = useState<AppStateStatus>(AppState.currentState);
+  const [app, setApp] = useState<AppStateStatus>(
+    (AppState.currentState as AppStateStatus | null | undefined) ?? "active",
+  );
 
   useFocusEffect(
     useCallback(() => {

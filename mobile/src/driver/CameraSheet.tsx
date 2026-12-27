@@ -139,7 +139,7 @@ const st = StyleSheet.create({
   camWrap: { flex: 1, position: "relative" },
   cam: { flex: 1 },
   finderOverlay: {
-    ...StyleSheet.absoluteFillObject,
+    ...StyleSheet.absoluteFill,
     alignItems: "center",
     justifyContent: "center",
   },

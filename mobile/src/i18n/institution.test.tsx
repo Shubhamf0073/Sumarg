@@ -215,9 +215,9 @@ describe("pre-login institution-inclusive copy", () => {
     ["en", "Campus / institution code", /Campus transport & safety/],
     ["gu", "કેમ્પસ / સંસ્થા કોડ", /કેમ્પસ ટ્રાન્સપોર્ટ અને સુરક્ષા/],
     ["hi", "कैंपस / संस्था कोड", /कैंपस ट्रांसपोर्ट और सुरक्षा/],
-  ])("renders %s institution-inclusive login label and subtitle", (lang, label, subRe) => {
+  ])("renders %s institution-inclusive login label and subtitle", async (lang, label, subRe) => {
     initLang(lang);
-    show(<Login />);
+    await show(<Login />);
     expect(screen.getByText(label)).toBeTruthy();
     expect(screen.getByLabelText(label)).toBeTruthy();
     expect(screen.getByText(subRe)).toBeTruthy();
@@ -227,21 +227,21 @@ describe("pre-login institution-inclusive copy", () => {
 describe("post-login screens adapt to institution_kind", () => {
   it("renders school vocabulary for school and /api/me error fallback", async () => {
     serve("school");
-    show(<ParentHome />);
+    await show(<ParentHome />);
     expect(await screen.findByText("To school")).toBeTruthy();
     expect(screen.getByText("From school")).toBeTruthy();
     expect(screen.getByText("Class: CSE-4 A")).toBeTruthy();
 
     qc.clear();
     serve("error");
-    show(<ParentLayout />);
+    await show(<ParentLayout />);
     await meSettled();
     expect(mockTabOptions.children?.title).toBe("My Children");
   });
 
   it("renders university vocabulary on ParentHome, ParentLayout, DriverHome, and StaffMore", async () => {
     serve("university");
-    show(
+    await show(
       <>
         <ParentLayout />
         <ParentHome />
@@ -259,7 +259,7 @@ describe("post-login screens adapt to institution_kind", () => {
 
   it("renders trust vocabulary in Gujarati", async () => {
     serve("trust", "gu");
-    show(<ParentHome />);
+    await show(<ParentHome />);
     expect(await screen.findByText("કેમ્પસ તરફ")).toBeTruthy();
     expect(screen.getByText("કેમ્પસથી પરત")).toBeTruthy();
     expect(screen.getByText("વિભાગ / સેમ: CSE-4 A")).toBeTruthy();

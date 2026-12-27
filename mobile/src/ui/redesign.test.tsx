@@ -184,7 +184,7 @@ describe("SosButton feature switch", () => {
     "returns null when /api/me is %p",
     async (me) => {
       serve(me);
-      show(<SosButton tripId={42} />);
+      await show(<SosButton tripId={42} />);
       await meSettled(me === "pending" ? "pending" : "settled");
       expect(screen.queryByText("SOS")).toBeNull();
     },
@@ -192,7 +192,7 @@ describe("SosButton feature switch", () => {
 
   it("renders SOS button when /api/me enables sos: true", async () => {
     serve({ sos: true });
-    show(<SosButton tripId={42} />);
+    await show(<SosButton tripId={42} />);
     expect(await screen.findByText("SOS")).toBeTruthy();
   });
 });
@@ -204,31 +204,31 @@ describe("dark mode rendering", () => {
 
   it("renders ParentHome with Dark Midnight Royal background #0D1447", async () => {
     serve({});
-    const view = show(<ParentHome />);
+    await show(<ParentHome />);
     expect(await screen.findByText("Aarav Patel")).toBeTruthy();
-    const scroll = view.UNSAFE_getByType(ScrollView);
+    const scroll = screen.getByTestId("page-scroll");
     expect(StyleSheet.flatten(scroll.props.style).backgroundColor).toBe("#0D1447");
   });
 
   it("renders DriverHome with Dark Midnight Royal background #0D1447", async () => {
     serve({});
-    const view = show(<DriverHome />);
+    await show(<DriverHome />);
     expect(await screen.findByText("R1 · North Route")).toBeTruthy();
-    const scroll = view.UNSAFE_getByType(ScrollView);
+    const scroll = screen.getByTestId("page-scroll");
     expect(StyleSheet.flatten(scroll.props.style).backgroundColor).toBe("#0D1447");
   });
 
   it("renders StaffAlerts with Dark Midnight Royal background #0D1447", async () => {
     serve({});
-    const view = show(<StaffAlerts />);
+    await show(<StaffAlerts />);
     expect(await screen.findByText("Late start")).toBeTruthy();
-    const scroll = view.UNSAFE_getByType(ScrollView);
+    const scroll = screen.getByTestId("page-scroll");
     expect(StyleSheet.flatten(scroll.props.style).backgroundColor).toBe("#0D1447");
   });
 
   it("uses high-contrast dangerBg (#BB232B) on Button kind=danger and SosButton in Dark mode", async () => {
     serve({ sos: true });
-    render(<Button kind="danger" label="pin.signOut" onPress={() => {}} />);
+    await render(<Button kind="danger" label="pin.signOut" onPress={() => {}} />);
     const dangerBtn = screen.getByRole("button", { name: "Sign out" });
     expect(StyleSheet.flatten(dangerBtn.props.style).backgroundColor).toBe(DARK.dangerBg);
     expect(StyleSheet.flatten(dangerBtn.props.style).backgroundColor).not.toBe(DARK.red);
@@ -236,7 +236,7 @@ describe("dark mode rendering", () => {
       DARK.dangerOnFill,
     );
 
-    show(<SosButton tripId={42} />);
+    await show(<SosButton tripId={42} />);
     const sosBtn = await screen.findByRole("button", { name: "SOS" });
     expect(StyleSheet.flatten(sosBtn.props.style).backgroundColor).toBe(DARK.dangerBg);
     expect(StyleSheet.flatten(sosBtn.props.style).backgroundColor).not.toBe(DARK.red);
@@ -254,9 +254,9 @@ function ThemeProbe() {
 }
 
 describe("ThemePicker mode switching", () => {
-  it("switches between system, dark (#0D1447), and light (#20309A)", () => {
+  it("switches between system, dark (#0D1447), and light (#20309A)", async () => {
     jest.spyOn(RN, "useColorScheme").mockReturnValue("light");
-    render(
+    await render(
       <ThemeProvider>
         <ThemeProbe />
       </ThemeProvider>,
@@ -264,11 +264,11 @@ describe("ThemePicker mode switching", () => {
     expect(StyleSheet.flatten(screen.getByTestId("probe").props.style).backgroundColor).toBe(
       "#20309A",
     );
-    fireEvent.press(screen.getByText(t("more.themeDark")));
+    await fireEvent.press(screen.getByText(t("more.themeDark")));
     expect(StyleSheet.flatten(screen.getByTestId("probe").props.style).backgroundColor).toBe(
       "#0D1447",
     );
-    fireEvent.press(screen.getByText(t("more.themeLight")));
+    await fireEvent.press(screen.getByText(t("more.themeLight")));
     expect(StyleSheet.flatten(screen.getByTestId("probe").props.style).backgroundColor).toBe(
       "#20309A",
     );
@@ -276,19 +276,19 @@ describe("ThemePicker mode switching", () => {
 });
 
 describe("ParentLayout hidden-screen back button", () => {
-  it("falls back to /(parent)/parent-home when canGoBack is false, else calls back()", () => {
+  it("falls back to /(parent)/parent-home when canGoBack is false, else calls back()", async () => {
     serve({});
-    show(<ParentLayout />);
+    await show(<ParentLayout />);
     const headerLeft = mockTabOptions["child/[id]"]?.headerLeft;
     if (!headerLeft) throw new Error("headerLeft missing");
-    render(<RN.View>{headerLeft()}</RN.View>);
+    await render(<RN.View>{headerLeft()}</RN.View>);
 
-    fireEvent.press(screen.getByRole("button", { name: "Back" }));
+    await fireEvent.press(screen.getByRole("button", { name: "Back" }));
     expect(router.replace).toHaveBeenCalledWith("/(parent)/parent-home");
     expect(router.back).not.toHaveBeenCalled();
 
     (router.canGoBack as jest.Mock).mockReturnValue(true);
-    fireEvent.press(screen.getByRole("button", { name: "Back" }));
+    await fireEvent.press(screen.getByRole("button", { name: "Back" }));
     expect(router.back).toHaveBeenCalledTimes(1);
   });
 });
@@ -296,15 +296,15 @@ describe("ParentLayout hidden-screen back button", () => {
 describe("i18n rendering sanity", () => {
   it("renders ParentHome translated in Gujarati and Hindi", async () => {
     serve({}, "gu");
-    const guView = show(<ParentHome />);
+    const guView = await show(<ParentHome />);
     expect(await screen.findByText(gu["home.markAbsent"])).toBeTruthy();
-    guView.unmount();
+    await guView.unmount();
 
     qc.clear();
     serve({}, "hi");
-    const hiView = show(<ParentHome />);
+    const hiView = await show(<ParentHome />);
     expect(await screen.findByText(hi["home.markAbsent"])).toBeTruthy();
-    hiView.unmount();
+    await hiView.unmount();
   });
 });
 
@@ -315,24 +315,24 @@ describe("light mode rendering", () => {
 
   it("renders ParentHome with Royal Blue Light background #20309A", async () => {
     serve({});
-    const view = show(<ParentHome />);
+    await show(<ParentHome />);
     expect(await screen.findByText("Aarav Patel")).toBeTruthy();
-    const scroll = view.UNSAFE_getByType(ScrollView);
+    const scroll = screen.getByTestId("page-scroll");
     expect(StyleSheet.flatten(scroll.props.style).backgroundColor).toBe("#20309A");
   });
 });
 
 describe("ErrorBanner offline and retry", () => {
-  it("shows offline message and triggers onRetry", () => {
+  it("shows offline message and triggers onRetry", async () => {
     const onRetry = jest.fn();
-    render(<ErrorBanner error={new Error("Network")} cached={false} onRetry={onRetry} />);
+    await render(<ErrorBanner error={new Error("Network")} cached={false} onRetry={onRetry} />);
     expect(screen.getByText("You're offline. Pull down to try again.")).toBeTruthy();
-    fireEvent.press(screen.getByText("Try again"));
+    await fireEvent.press(screen.getByText("Try again"));
     expect(onRetry).toHaveBeenCalledTimes(1);
   });
 
-  it("shows cached offline message when data is present", () => {
-    render(<ErrorBanner error={new Error("Network")} cached={true} />);
+  it("shows cached offline message when data is present", async () => {
+    await render(<ErrorBanner error={new Error("Network")} cached={true} />);
     expect(screen.getByText("You're offline. Showing the last update.")).toBeTruthy();
   });
 });

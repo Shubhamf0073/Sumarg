@@ -208,7 +208,7 @@ describe("StudentHomeScreen", () => {
       return Promise.resolve({ response: { ok: false, status: 404 } });
     });
 
-    show(<StudentHomeScreen />);
+    await show(<StudentHomeScreen />);
     expect(await screen.findByText("Kabir Mehta")).toBeTruthy();
     expect(screen.getAllByText("Boarded").length).toBeGreaterThanOrEqual(1);
     expect(screen.getByText("Bus 12 · GJ-01-XX-1234")).toBeTruthy();
@@ -258,7 +258,7 @@ describe("StudentHomeScreen", () => {
     });
     mockDelete.mockResolvedValueOnce({ response: { ok: true, status: 204 } });
 
-    show(<StudentHomeScreen />);
+    await show(<StudentHomeScreen />);
     expect(await screen.findByText("Mark absent")).toBeTruthy();
     expect(
       screen.getByText("Linked parents / guardians are notified automatically."),
@@ -276,7 +276,7 @@ describe("StudentHomeScreen", () => {
     expect(cancelButtons).toHaveLength(1);
     const cancelBtn = cancelButtons[0];
     if (!cancelBtn) throw new Error("Cancel button missing");
-    fireEvent.press(cancelBtn);
+    await fireEvent.press(cancelBtn);
     await waitFor(() =>
       expect(mockDelete).toHaveBeenCalledWith("/api/student/absences/{id}", {
         params: { path: { id: 11 } },
@@ -302,7 +302,7 @@ describe("StudentPassScreen", () => {
       return Promise.resolve({ response: { ok: false, status: 404 } });
     });
 
-    const view = show(<StudentPassScreen />);
+    const view = await show(<StudentPassScreen />);
     expect(await screen.findByText("Kabir Mehta")).toBeTruthy();
     expect(screen.getByText("Enrollment no.")).toBeTruthy();
     expect(screen.getByText("2026-CS-042")).toBeTruthy();
@@ -311,14 +311,14 @@ describe("StudentPassScreen", () => {
     expect(screen.getByText("Live pass · screenshots not valid")).toBeTruthy();
     expect(screen.getByTestId("live-ist-clock").props.children).toBe("07:45:10 IST · 27 Dec 2026");
 
-    const scroll = view.UNSAFE_getByType(ScrollView);
+    const scroll = screen.getByTestId("page-scroll");
     expect(StyleSheet.flatten(scroll.props.style).backgroundColor).toBe("#0D1447");
 
-    act(() => {
+    await act(async () => {
       jest.advanceTimersByTime(1000);
     });
     expect(screen.getByTestId("live-ist-clock").props.children).toBe("07:45:11 IST · 27 Dec 2026");
-    view.unmount();
+    await view.unmount();
     jest.clearAllTimers();
   });
 });
@@ -346,12 +346,12 @@ describe("StudentNoticesScreen", () => {
     });
     mockPost.mockResolvedValueOnce({ response: { ok: true, status: 204 } });
 
-    show(<StudentNoticesScreen />);
+    await show(<StudentNoticesScreen />);
     expect(await screen.findByText("Gate 2 pickup")).toBeTruthy();
     expect(await screen.findByText("Boarded Bus 12")).toBeTruthy();
     expect(screen.getByText("Sign out")).toBeTruthy();
 
-    fireEvent.press(screen.getByRole("button", { name: "Mark as read" }));
+    await fireEvent.press(screen.getByRole("button", { name: "Mark as read" }));
     await waitFor(() =>
       expect(mockPost).toHaveBeenCalledWith("/api/student/announcements/{id}/read", {
         params: { path: { id: 77 } },
@@ -408,7 +408,7 @@ describe("ParentHome enriched ride card", () => {
       return Promise.resolve({ response: { ok: false, status: 404 } });
     });
 
-    show(<ParentHome />);
+    await show(<ParentHome />);
     expect(await screen.findByText("Aarav Patel")).toBeTruthy();
     expect(screen.getByText("4")).toBeTruthy();
     expect(screen.getByText("Bus on the way")).toBeTruthy();
@@ -444,7 +444,7 @@ describe("Student OpenStreetMap live tracking", () => {
 
   it("redirects student-tracking to student-home when live_location is off", async () => {
     resetFeatures();
-    show(<StudentTrackingScreen />);
+    await show(<StudentTrackingScreen />);
     expect(mockStudentRedirects).toEqual(["/(student)/student-home"]);
   });
 
@@ -498,10 +498,10 @@ describe("Student OpenStreetMap live tracking", () => {
     });
 
     // Prime /api/me feature flag first via StudentHomeScreen (shows Track the bus CTA too).
-    show(<StudentHomeScreen />);
+    await show(<StudentHomeScreen />);
     expect(await screen.findByText("Track the bus")).toBeTruthy();
 
-    show(<StudentTrackingScreen />);
+    await show(<StudentTrackingScreen />);
     expect(await screen.findByText("© OpenStreetMap contributors")).toBeTruthy();
     expect(screen.getAllByText(/Infocity Gate/).length).toBeGreaterThan(0);
   });

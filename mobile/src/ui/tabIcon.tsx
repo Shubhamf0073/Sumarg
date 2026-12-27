@@ -1,5 +1,6 @@
 import Ionicons from "@expo/vector-icons/Ionicons";
 import type { ComponentProps } from "react";
+import type { ColorValue } from "react-native";
 
 type Name = ComponentProps<typeof Ionicons>["name"];
 
@@ -8,7 +9,11 @@ type Name = ComponentProps<typeof Ionicons>["name"];
  * every tab label (M11.4).
  */
 export function tabIcon(name: string) {
-  return ({ focused, color, size }: { focused: boolean; color: string; size: number }) => (
-    <Ionicons name={(focused ? name : `${name}-outline`) as Name} color={color} size={size} />
+  return ({ focused, color, size }: { focused: boolean; color: ColorValue; size: number }) => (
+    <Ionicons
+      name={(focused ? name : `${name}-outline`) as Name}
+      color={typeof color === "string" ? color : undefined}
+      size={size}
+    />
   );
 }

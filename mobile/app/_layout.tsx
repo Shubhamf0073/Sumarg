@@ -71,13 +71,10 @@ function Gate() {
     if (target) router.replace(target);
   }, [target]);
 
-  // Theme-matched status bar over crisp alabaster light headers and true neutral carbon dark headers.
+  // Both Light (#20309A Royal Blue base) and Dark (#0D1447 Midnight Royal base) use crisp Pure White status-bar icons.
   return (
     <>
-      <StatusBar
-        barStyle={theme.dark ? "light-content" : "dark-content"}
-        backgroundColor={theme.headerBg}
-      />
+      <StatusBar barStyle={theme.dark ? "light-content" : "light-content"} />
       <Slot key={lang} />
     </>
   );

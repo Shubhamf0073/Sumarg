@@ -140,7 +140,7 @@ describe("parent Tracking tab", () => {
     "is hidden while /api/me is %p",
     async (me) => {
       serve(me);
-      show(<ParentLayout />);
+      await show(<ParentLayout />);
       await meSettled(me === "pending" ? "pending" : "settled");
       expect(mockScreens.tracking?.href).toBeNull();
     },
@@ -148,7 +148,7 @@ describe("parent Tracking tab", () => {
 
   it("shows when the school has live location", async () => {
     serve({ live_location: true });
-    show(<ParentLayout />);
+    await show(<ParentLayout />);
     await waitFor(() => expect(mockScreens.tracking?.href).toBeUndefined());
     expect(currentFeatures().live_location).toBe(true); // a tapped "tracking" push opens the live map too
   });
@@ -157,7 +157,7 @@ describe("parent Tracking tab", () => {
 describe("tracking screen", () => {
   it("sends a parent home when something routes to it with live location off", async () => {
     serve({});
-    show(<Tracking />);
+    await show(<Tracking />);
     await meSettled();
     expect(mockRedirects).toContain("/(parent)/parent-home");
   });
@@ -166,7 +166,7 @@ describe("tracking screen", () => {
 describe("child card boardings", () => {
   it("shows stop names the server matched, but no 'away from a stop' and no photo links while off", async () => {
     serve({});
-    show(<ChildScreen />);
+    await show(<ChildScreen />);
     await screen.findByText("Stop-2");
     await meSettled();
     expect(screen.queryByText("Away from a stop")).toBeNull();
@@ -175,7 +175,7 @@ describe("child card boardings", () => {
 
   it("stays hidden while /api/me fails", async () => {
     serve("error");
-    show(<ChildScreen />);
+    await show(<ChildScreen />);
     await screen.findByText("Stop-2");
     await meSettled();
     expect(screen.queryByText("Away from a stop")).toBeNull();
@@ -184,7 +184,7 @@ describe("child card boardings", () => {
 
   it("shows 'away from a stop' with live location and the photo link with boarding photos", async () => {
     serve({ live_location: true, boarding_photos: true });
-    show(<ChildScreen />);
+    await show(<ChildScreen />);
     expect(await screen.findByText("Away from a stop")).toBeTruthy();
     expect(screen.getAllByText("View photo")).toHaveLength(1); // only the boarding that has a photo
   });
@@ -193,7 +193,7 @@ describe("child card boardings", () => {
 describe("trip view", () => {
   it("lists events as 'On and off the bus' with no photo links while off", async () => {
     serve({});
-    show(<TripScreen />);
+    await show(<TripScreen />);
     expect(await screen.findByText("On and off the bus")).toBeTruthy();
     await meSettled();
     expect(screen.queryByText("Away from stops")).toBeNull();
@@ -202,7 +202,7 @@ describe("trip view", () => {
 
   it("says 'Away from stops' and links photos when both are on", async () => {
     serve({ live_location: true, boarding_photos: true });
-    show(<TripScreen />);
+    await show(<TripScreen />);
     expect(await screen.findByText("Away from stops")).toBeTruthy();
     expect(screen.getAllByText("View photo")).toHaveLength(1);
   });

@@ -249,11 +249,11 @@ describe("CrewTripLocationSync", () => {
     getBg.mockResolvedValueOnce({ granted: false }).mockResolvedValue({ granted: true });
     reqBg.mockResolvedValue({ granted: true });
 
-    wrap(<CrewTripLocationSync />);
+    await wrap(<CrewTripLocationSync />);
     await waitFor(() => expect(screen.getByText("Allow location to auto-end trips")).toBeTruthy());
     expect(Location.requestForegroundPermissionsAsync).not.toHaveBeenCalled();
 
-    fireEvent.press(screen.getByText("Continue"));
+    await fireEvent.press(screen.getByText("Continue"));
     await waitFor(() =>
       expect(Location.startLocationUpdatesAsync).toHaveBeenCalledWith(
         CREW_TRIP_LOCATION_TASK,
@@ -309,7 +309,7 @@ describe("CrewTripLocationSync", () => {
       Location.hasStartedLocationUpdatesAsync as jest.Mock<() => Promise<boolean>>
     ).mockResolvedValue(true);
 
-    wrap(<CrewTripLocationSync />);
+    await wrap(<CrewTripLocationSync />);
     await waitFor(() =>
       expect(Location.stopLocationUpdatesAsync).toHaveBeenCalledWith(CREW_TRIP_LOCATION_TASK),
     );

@@ -93,6 +93,7 @@ export function Page({
   const theme = useTheme();
   return (
     <ScrollView
+      testID="page-scroll"
       style={[s.page, { backgroundColor: theme.bg }]}
       contentContainerStyle={s.pageBody}
       refreshControl={
@@ -362,6 +363,7 @@ export function Button({
     <Animated.View style={{ transform: [{ scale }] }}>
       <Pressable
         accessibilityRole="button"
+        accessibilityLabel={t(label)}
         disabled={off}
         onPress={onPress}
         onPressIn={off ? undefined : onPressIn}
