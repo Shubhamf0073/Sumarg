@@ -61,15 +61,15 @@ function usePressScale() {
  * switches cleanly.
  */
 export const C = {
-  bg: "#FFFFFF",
-  card: "#FFFFFF",
-  ink: "#0B112B",
-  sub: "#5A6487",
-  line: "#D8DFF2",
-  blue: "#20309A",
-  green: "#137A3E",
-  amber: "#A16207",
-  red: "#BB232B",
+  bg: "#20309A",
+  card: "#2536A8",
+  ink: "#FFFFFF",
+  sub: "rgba(255, 255, 255, 0.74)",
+  line: "rgba(255, 255, 255, 0.22)",
+  blue: "#FFFFFF",
+  green: "#4ADE80",
+  amber: "#FBBF24",
+  red: "#FF9499",
 };
 
 type QueryLike = {

@@ -312,7 +312,7 @@ describe("StudentPassScreen", () => {
     expect(screen.getByTestId("live-ist-clock").props.children).toBe("07:45:10 IST · 27 Dec 2026");
 
     const scroll = view.UNSAFE_getByType(ScrollView);
-    expect(StyleSheet.flatten(scroll.props.style).backgroundColor).toBe("#101856");
+    expect(StyleSheet.flatten(scroll.props.style).backgroundColor).toBe("#0D1447");
 
     act(() => {
       jest.advanceTimersByTime(1000);

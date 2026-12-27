@@ -202,28 +202,28 @@ describe("dark mode rendering", () => {
     jest.spyOn(RN, "useColorScheme").mockReturnValue("dark");
   });
 
-  it("renders ParentHome with Dark Royal Blue background #101856", async () => {
+  it("renders ParentHome with Dark Midnight Royal background #0D1447", async () => {
     serve({});
     const view = show(<ParentHome />);
     expect(await screen.findByText("Aarav Patel")).toBeTruthy();
     const scroll = view.UNSAFE_getByType(ScrollView);
-    expect(StyleSheet.flatten(scroll.props.style).backgroundColor).toBe("#101856");
+    expect(StyleSheet.flatten(scroll.props.style).backgroundColor).toBe("#0D1447");
   });
 
-  it("renders DriverHome with Dark Royal Blue background #101856", async () => {
+  it("renders DriverHome with Dark Midnight Royal background #0D1447", async () => {
     serve({});
     const view = show(<DriverHome />);
     expect(await screen.findByText("R1 · North Route")).toBeTruthy();
     const scroll = view.UNSAFE_getByType(ScrollView);
-    expect(StyleSheet.flatten(scroll.props.style).backgroundColor).toBe("#101856");
+    expect(StyleSheet.flatten(scroll.props.style).backgroundColor).toBe("#0D1447");
   });
 
-  it("renders StaffAlerts with Dark Royal Blue background #101856", async () => {
+  it("renders StaffAlerts with Dark Midnight Royal background #0D1447", async () => {
     serve({});
     const view = show(<StaffAlerts />);
     expect(await screen.findByText("Late start")).toBeTruthy();
     const scroll = view.UNSAFE_getByType(ScrollView);
-    expect(StyleSheet.flatten(scroll.props.style).backgroundColor).toBe("#101856");
+    expect(StyleSheet.flatten(scroll.props.style).backgroundColor).toBe("#0D1447");
   });
 
   it("uses high-contrast dangerBg (#BB232B) on Button kind=danger and SosButton in Dark mode", async () => {
@@ -254,7 +254,7 @@ function ThemeProbe() {
 }
 
 describe("ThemePicker mode switching", () => {
-  it("switches between system, dark (#101856), and light (#FFFFFF)", () => {
+  it("switches between system, dark (#0D1447), and light (#20309A)", () => {
     jest.spyOn(RN, "useColorScheme").mockReturnValue("light");
     render(
       <ThemeProvider>
@@ -262,15 +262,15 @@ describe("ThemePicker mode switching", () => {
       </ThemeProvider>,
     );
     expect(StyleSheet.flatten(screen.getByTestId("probe").props.style).backgroundColor).toBe(
-      "#FFFFFF",
+      "#20309A",
     );
     fireEvent.press(screen.getByText(t("more.themeDark")));
     expect(StyleSheet.flatten(screen.getByTestId("probe").props.style).backgroundColor).toBe(
-      "#101856",
+      "#0D1447",
     );
     fireEvent.press(screen.getByText(t("more.themeLight")));
     expect(StyleSheet.flatten(screen.getByTestId("probe").props.style).backgroundColor).toBe(
-      "#FFFFFF",
+      "#20309A",
     );
   });
 });
@@ -313,12 +313,12 @@ describe("light mode rendering", () => {
     jest.spyOn(RN, "useColorScheme").mockReturnValue("light");
   });
 
-  it("renders ParentHome with Pure White Light background #FFFFFF", async () => {
+  it("renders ParentHome with Royal Blue Light background #20309A", async () => {
     serve({});
     const view = show(<ParentHome />);
     expect(await screen.findByText("Aarav Patel")).toBeTruthy();
     const scroll = view.UNSAFE_getByType(ScrollView);
-    expect(StyleSheet.flatten(scroll.props.style).backgroundColor).toBe("#FFFFFF");
+    expect(StyleSheet.flatten(scroll.props.style).backgroundColor).toBe("#20309A");
   });
 });
 

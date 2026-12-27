@@ -7,141 +7,141 @@
 
 :root,
 [data-theme="light"] {
-  /* Core surfaces & inks — Light: 100% Pure White (#FFFFFF) surfaces + Royal Blue (#20309A) main chrome */
-  --bg: #ffffff;
-  --surface: #ffffff;
-  --card: #ffffff;
-  --sb-bg: #20309a;
+  /* Core surfaces & inks — Light (Default): Royal Blue (#20309A) base main color + Pure White (#FFFFFF) font */
+  --bg: #20309a;
+  --surface: #2536a8;
+  --card: #2536a8;
+  --sb-bg: #1b2886;
   --sb-ink: #ffffff;
-  --sb-ink-soft: rgb(255 255 255 / 88%);
-  --sb-muted: rgb(255 255 255 / 70%);
-  --sb-line: rgb(255 255 255 / 16%);
-  --sb-hover: rgb(255 255 255 / 11%);
-  --sb-active-bg: rgb(255 255 255 / 18%);
-  --surface-2: #f4f6fd;
-  --surface-hover: #eaeffd;
-  --row-hover: #f7f9fe;
-  --line: #d8dff2;
-  --line-2: #bfc9e8;
-  --line-hover: #9aa9db;
+  --sb-ink-soft: rgb(255 255 255 / 90%);
+  --sb-muted: rgb(255 255 255 / 72%);
+  --sb-line: rgb(255 255 255 / 18%);
+  --sb-hover: rgb(255 255 255 / 12%);
+  --sb-active-bg: rgb(255 255 255 / 20%);
+  --surface-2: #1c2a8c;
+  --surface-hover: #2d40ba;
+  --row-hover: #2839ad;
+  --line: rgb(255 255 255 / 22%);
+  --line-2: rgb(255 255 255 / 34%);
+  --line-hover: rgb(255 255 255 / 56%);
 
-  --ink: #0b112b;
-  --ink-2: #2c3559;
-  --muted: #5a6487;
+  --ink: #ffffff;
+  --ink-2: rgb(255 255 255 / 90%);
+  --muted: rgb(255 255 255 / 72%);
 
-  /* Royal Blue (#20309A) main color + Pure White (#FFFFFF) font + Tomato Red (#BB232B) addition */
-  --brand: #20309a;
-  --brand-6: #18247a;
-  --brand-7: #121b5e;
-  --brand-soft: #eaeffd;
-  --brand-soft-hover: #dce4fb;
-  --brand-border: #c5d0f7;
-  --accent: #20309a;
-  --accent-6: #18247a;
-  --accent-soft: #eaeffd;
-  --accent-border: #c5d0f7;
+  /* Tomato Red (#BB232B) addition / accent color + Pure White (#FFFFFF) font */
+  --brand: #bb232b;
+  --brand-6: #d42a33;
+  --brand-7: #9e1b22;
+  --brand-soft: rgb(255 255 255 / 14%);
+  --brand-soft-hover: rgb(255 255 255 / 20%);
+  --brand-border: rgb(255 255 255 / 28%);
+  --accent: #ffffff;
+  --accent-6: #ffffff;
+  --accent-soft: rgb(255 255 255 / 14%);
+  --accent-border: rgb(255 255 255 / 28%);
   --signal: #bb232b;
   --signal-ink: #ffffff;
   --lime: var(--signal);
   --lime-ink: #ffffff;
   --step-cur-ink: #ffffff;
-  --focus-ring: rgb(32 48 154 / 24%);
+  --focus-ring: rgb(255 255 255 / 36%);
 
   /* Motion & tactile curves (emilkowalski/skills) */
   --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
   --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
 
-  /* Shell chrome — 100% Pure White topbar & workspace */
-  --tb-bg: #ffffff;
-  --nav-active-bg: #eaeffd;
+  /* Shell chrome — Royal Blue (#20309A) base */
+  --tb-bg: rgb(32 48 154 / 95%);
+  --nav-active-bg: rgb(255 255 255 / 20%);
   --nav-rail: #bb232b;
-  --card-sheen: none;
+  --card-sheen: inset 0 1px 0 rgb(255 255 255 / 10%);
   --ambient: none;
-  --auth-bg: #ffffff;
-  --backdrop: rgb(11 17 43 / 48%);
-  --select-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%2320309a' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
-  --skel-a: #eaeffd;
-  --skel-b: #f4f6fd;
+  --auth-bg: #20309a;
+  --backdrop: rgb(10 16 56 / 74%);
+  --select-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%23ffffff' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+  --skel-a: #2435a6;
+  --skel-b: #2d40ba;
   --pulse-rgb: 187 35 43;
 
-  /* Semantic status colors */
-  --green: #137a3e;
-  --green-0: #eaf7ef;
-  --green-6: #137a3e;
-  --green-border: #bfe3cd;
-  --orange: #b45309;
-  --orange-0: #fef6e4;
-  --orange-6: #a16207;
-  --orange-border: #f3dba8;
-  --yellow: #a16207;
-  --yellow-0: #fef6e4;
-  --yellow-6: #854d0e;
-  --yellow-border: #f1dca1;
-  --yellow-hover: #fcf0c8;
-  --red: #bb232b;
-  --red-0: #fdf0f0;
-  --red-6: #9e1b22;
-  --red-border: #f3c3c6;
+  /* Semantic status colors tuned for Royal Blue (#20309A) surfaces */
+  --green: #4ade80;
+  --green-0: rgb(74 222 128 / 18%);
+  --green-6: #86efac;
+  --green-border: rgb(74 222 128 / 38%);
+  --orange: #fbbf24;
+  --orange-0: rgb(251 191 36 / 18%);
+  --orange-6: #fde68a;
+  --orange-border: rgb(251 191 36 / 38%);
+  --yellow: #fbbf24;
+  --yellow-0: rgb(251 191 36 / 18%);
+  --yellow-6: #fde68a;
+  --yellow-border: rgb(251 191 36 / 38%);
+  --yellow-hover: rgb(251 191 36 / 28%);
+  --red: #ff9499;
+  --red-0: rgb(187 35 43 / 34%);
+  --red-6: #ffffff;
+  --red-border: rgb(255 148 153 / 44%);
   --btn-danger-bg: #bb232b;
-  --btn-danger-hover: #9e1b22;
-  --blue: #20309a;
-  --blue-0: #eaeffd;
-  --blue-1: #c5d0f7;
-  --blue-6: #18247a;
-  --blue-7: #121b5e;
-  --gray: #5a6487;
-  --gray-0: #f4f6fd;
+  --btn-danger-hover: #d42a33;
+  --blue: #ffffff;
+  --blue-0: rgb(255 255 255 / 14%);
+  --blue-1: rgb(255 255 255 / 28%);
+  --blue-6: #ffffff;
+  --blue-7: #ffffff;
+  --gray: rgb(255 255 255 / 78%);
+  --gray-0: rgb(255 255 255 / 12%);
 
   /* Legacy aliases */
-  --purple: #20309a;
-  --purple-0: #eaeffd;
-  --teal: #137a3e;
-  --teal-0: #eaf7ef;
-  --navy: #20309a;
-  --navy-2: #18247a;
-  --navy-3: #2c3559;
+  --purple: #ffffff;
+  --purple-0: rgb(255 255 255 / 14%);
+  --teal: #4ade80;
+  --teal-0: rgb(74 222 128 / 18%);
+  --navy: #ffffff;
+  --navy-2: rgb(255 255 255 / 90%);
+  --navy-3: rgb(255 255 255 / 74%);
   --mut: var(--muted);
 
-  /* Layout & multi-layer semi-transparent elevation (impeccable + emil-design-eng) */
+  /* Layout & multi-layer semi-transparent elevation */
   --sb-w: 248px;
   --tb-h: 58px;
   --r-sm: 6px;
   --r: 8px;
   --r-md: 10px;
   --r-lg: 12px;
-  --sh-sm: 0 1px 2px rgb(32 48 154 / 5%);
-  --sh: 0 1px 2px rgb(32 48 154 / 5%), 0 3px 8px rgb(32 48 154 / 5%);
-  --sh-md: 0 2px 6px rgb(32 48 154 / 6%), 0 12px 28px rgb(32 48 154 / 10%);
-  --sh-lg: 0 4px 12px rgb(32 48 154 / 8%), 0 24px 52px rgb(11 17 43 / 18%);
-  --sh-drawer: 8px 0 28px rgb(11 17 43 / 16%);
+  --sh-sm: inset 0 1px 0 rgb(255 255 255 / 8%);
+  --sh: 0 2px 10px rgb(9 14 54 / 28%), inset 0 1px 0 rgb(255 255 255 / 10%);
+  --sh-md: 0 12px 32px rgb(9 14 54 / 42%), inset 0 1px 0 rgb(255 255 255 / 10%);
+  --sh-lg: 0 24px 56px rgb(9 14 54 / 58%), inset 0 1px 0 rgb(255 255 255 / 10%);
+  --sh-drawer: 10px 0 36px rgb(9 14 54 / 52%);
   --font: Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
   --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
 }
 
 [data-theme="dark"] {
-  /* Core surfaces & inks — Dark: Full Royal Blue (#20309A / #101856) with Pure White (#FFFFFF) font */
-  --bg: #101856;
-  --surface: #172378;
-  --card: #172378;
-  --sb-bg: #20309a;
+  /* Core surfaces & inks — Dark: Deep Midnight Royal (#0D1447) + Pure White (#FFFFFF) font */
+  --bg: #0d1447;
+  --surface: #141e66;
+  --card: #141e66;
+  --sb-bg: #090e36;
   --sb-ink: #ffffff;
   --sb-ink-soft: rgb(255 255 255 / 90%);
-  --sb-muted: rgb(255 255 255 / 72%);
+  --sb-muted: rgb(255 255 255 / 70%);
   --sb-line: rgb(255 255 255 / 16%);
-  --sb-hover: rgb(255 255 255 / 12%);
-  --sb-active-bg: rgb(255 255 255 / 20%);
-  --surface-2: #1e2c8f;
-  --surface-hover: #2636a6;
-  --row-hover: #1b2885;
+  --sb-hover: rgb(255 255 255 / 11%);
+  --sb-active-bg: rgb(255 255 255 / 18%);
+  --surface-2: #1a2780;
+  --surface-hover: #213199;
+  --row-hover: #182475;
   --line: rgb(255 255 255 / 16%);
   --line-2: rgb(255 255 255 / 26%);
-  --line-hover: rgb(255 255 255 / 42%);
+  --line-hover: rgb(255 255 255 / 44%);
 
   --ink: #ffffff;
   --ink-2: rgb(255 255 255 / 88%);
-  --muted: rgb(255 255 255 / 70%);
+  --muted: rgb(255 255 255 / 68%);
 
-  /* Royal Blue + Pure White + Tomato Red (#BB232B / #E02F38) addition */
+  /* Tomato Red (#BB232B / #E02F38) addition + Pure White (#FFFFFF) font */
   --brand: #bb232b;
   --brand-6: #d42a33;
   --brand-7: #9e1b22;
@@ -163,16 +163,16 @@
   --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
 
   /* Shell chrome */
-  --tb-bg: rgb(16 24 86 / 94%);
+  --tb-bg: rgb(13 20 71 / 94%);
   --nav-active-bg: rgb(255 255 255 / 18%);
   --nav-rail: #e02f38;
   --card-sheen: inset 0 1px 0 rgb(255 255 255 / 8%);
   --ambient: none;
-  --auth-bg: #101856;
-  --backdrop: rgb(8 12 46 / 76%);
+  --auth-bg: #0d1447;
+  --backdrop: rgb(6 10 38 / 78%);
   --select-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%23ffffff' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
-  --skel-a: #1a2680;
-  --skel-b: #23329c;
+  --skel-a: #162170;
+  --skel-b: #1e2d91;
   --pulse-rgb: 224 47 56;
 
   /* Semantic status colors */
@@ -1259,6 +1259,12 @@ select.sel,
   cursor: pointer;
 }
 
+select.sel option,
+.sel select option {
+  background: #1b2886;
+  color: #ffffff;
+}
+
 .inp::placeholder {
   color: var(--muted);
 }
@@ -1399,7 +1405,7 @@ select.sel:disabled,
 .kpis > .kpi:nth-child(6) { animation-delay: 150ms; }
 
 .kpi.clk:hover {
-  border-color: #20309a;
+  border-color: rgb(255 255 255 / 62%);
   transform: translateY(-1px);
   box-shadow: var(--sh);
 }
@@ -1409,15 +1415,15 @@ select.sel:disabled,
 }
 
 .kpi.clk.is-active {
-  background: #20309a;
-  border-color: #20309a;
+  background: #bb232b;
+  border-color: rgb(255 255 255 / 42%);
   color: #ffffff;
-  box-shadow: 0 4px 14px rgb(32 48 154 / 22%);
+  box-shadow: 0 4px 16px rgb(9 14 54 / 34%);
 }
 
 [data-theme="dark"] .kpi.clk.is-active {
-  background: #20309a;
-  border-color: #bb232b;
+  background: #bb232b;
+  border-color: rgb(255 255 255 / 38%);
 }
 
 .kpi.clk.is-active .kpi-v,

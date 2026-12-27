@@ -20,7 +20,8 @@ function readStoredTheme(): PortalTheme {
 function applyTheme(theme: PortalTheme): void {
   if (typeof document === "undefined") return;
   document.documentElement.dataset.theme = theme;
-  document.documentElement.style.colorScheme = theme;
+  // Both Light (#20309A Royal Blue base) and Dark (#0D1447 Midnight Royal base) use Pure White (#FFFFFF) text.
+  document.documentElement.style.colorScheme = "dark";
 }
 
 function persistTheme(theme: PortalTheme): void {
