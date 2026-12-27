@@ -510,7 +510,7 @@ function StopsMap(props: {
       ? new google.maps.Polyline({
           map: map.current,
           path: google.maps.geometry.encoding.decodePath(props.polyline),
-          strokeColor: "#2563eb",
+          strokeColor: "#20309a",
           strokeWeight: 4,
           strokeOpacity: 0.8,
         })

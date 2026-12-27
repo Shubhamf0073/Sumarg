@@ -79,19 +79,19 @@ export default function StudentPassScreen() {
             },
           ]}
         >
-          {/* Cobalt credential header band with <= 1% Acid Lime live dot */}
-          <View style={[st.passHeader, { backgroundColor: theme.primary }]}>
+          {/* Royal Blue (#20309A) credential crest with Tomato Red (#BB232B) live IST seal */}
+          <View style={[st.passHeader, { backgroundColor: "#20309A" }]}>
             <View style={st.headerTextCol}>
-              <Text style={[st.kicker, { color: theme.primaryOnFill }]}>{t("pass.kicker")}</Text>
-              <Text numberOfLines={1} style={[st.campusName, { color: theme.primaryOnFill }]}>
+              <Text style={[st.kicker, { color: "#FFFFFF" }]}>{t("pass.kicker")}</Text>
+              <Text numberOfLines={1} style={[st.campusName, { color: "#FFFFFF" }]}>
                 {student.campus_name}
               </Text>
             </View>
-            <View style={st.liveBadge}>
+            <View style={[st.liveBadge, { backgroundColor: theme.signal, borderColor: "rgba(255, 255, 255, 0.28)" }]}>
               <Animated.View
-                style={[st.liveDot, { backgroundColor: theme.lime, opacity: pulse }]}
+                style={[st.liveDot, { backgroundColor: "#FFFFFF", opacity: pulse }]}
               />
-              <Text style={[st.liveBadgeText, { color: theme.primaryOnFill }]}>
+              <Text style={[st.liveBadgeText, { color: "#FFFFFF" }]}>
                 {t("pass.liveBadge")}
               </Text>
             </View>

@@ -9,7 +9,7 @@ export interface DonutSegment {
 
 /**
  * Pure-SVG DonutRing (ADR A41, M8R.35): zero third-party chart libraries,
- * semantic Hallway/Midnight CSS variables, and tabular numerals.
+ * semantic Light/Dark CSS variables, and tabular numerals.
  */
 export function DonutRing(props: {
   segments: readonly DonutSegment[];

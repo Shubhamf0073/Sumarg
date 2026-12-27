@@ -118,7 +118,6 @@ export function HeroRideCard({
           backgroundColor: theme.surface,
           borderColor: theme.border,
           borderTopColor: theme.cardTopEdge,
-          borderLeftColor: accentFg,
         },
       ]}
     >
@@ -127,7 +126,7 @@ export function HeroRideCard({
           <Ionicons
             name={trip.direction === "to_school" ? "sunny-outline" : "home-outline"}
             size={14}
-            color={theme.sub}
+            color={accentFg}
           />
           <Text style={[st.eyebrow, { color: theme.sub }]}>
             {eyebrow ? `${eyebrow} · ${tk(dirKey, kind)}` : tk(dirKey, kind)}
@@ -233,7 +232,7 @@ export function JourneyStepper({ trip }: { trip: RideLegData }) {
 
   const dotColor = (state: StepState): string => {
     if (state === "done") return theme.green;
-    if (state === "active") return theme.dark ? theme.lime : theme.primary;
+    if (state === "active") return theme.signal;
     if (state === "skipped") return theme.amber;
     return theme.border;
   };
@@ -317,7 +316,6 @@ const st = StyleSheet.create({
   heroCard: {
     borderRadius: 14,
     borderWidth: 1,
-    borderLeftWidth: 3,
     padding: 16,
     gap: 10,
   },

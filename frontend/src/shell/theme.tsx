@@ -1,24 +1,26 @@
 import { Moon, Sun } from "lucide-react";
 import { useCallback, useSyncExternalStore } from "react";
 
-export type PortalTheme = "hallway" | "midnight";
+export type PortalTheme = "light" | "dark";
 
 const STORAGE_KEY = "sf_portal_theme";
 const listeners = new Set<() => void>();
 
 function readStoredTheme(): PortalTheme {
-  if (typeof window === "undefined") return "hallway";
+  if (typeof window === "undefined") return "light";
   try {
-    return window.localStorage.getItem(STORAGE_KEY) === "midnight" ? "midnight" : "hallway";
+    const raw = window.localStorage.getItem(STORAGE_KEY);
+    if (raw === "dark" || raw === "midnight") return "dark";
+    return "light";
   } catch {
-    return "hallway";
+    return "light";
   }
 }
 
 function applyTheme(theme: PortalTheme): void {
   if (typeof document === "undefined") return;
   document.documentElement.dataset.theme = theme;
-  document.documentElement.style.colorScheme = theme === "midnight" ? "dark" : "light";
+  document.documentElement.style.colorScheme = theme;
 }
 
 function persistTheme(theme: PortalTheme): void {
@@ -30,7 +32,7 @@ function persistTheme(theme: PortalTheme): void {
   }
 }
 
-let currentTheme: PortalTheme = "hallway";
+let currentTheme: PortalTheme = "light";
 let initialized = false;
 
 function notify(): void {
@@ -47,7 +49,7 @@ function getSnapshot(): PortalTheme {
 }
 
 function getServerSnapshot(): PortalTheme {
-  return "hallway";
+  return "light";
 }
 
 function commitTheme(theme: PortalTheme, persist = true): void {
@@ -79,7 +81,7 @@ export function usePortalTheme() {
   }, []);
 
   const toggle = useCallback(() => {
-    commitTheme(currentTheme === "midnight" ? "hallway" : "midnight", true);
+    commitTheme(currentTheme === "dark" ? "light" : "dark", true);
   }, []);
 
   return { theme, setTheme, toggle };
@@ -87,8 +89,8 @@ export function usePortalTheme() {
 
 export function PortalThemeToggle() {
   const { theme, toggle } = usePortalTheme();
-  const isMidnight = theme === "midnight";
-  const label = isMidnight ? "Switch to Hallway mode" : "Switch to Midnight mode";
+  const isDark = theme === "dark";
+  const label = isDark ? "Switch to Light mode" : "Switch to Dark mode";
 
   return (
     <button
@@ -98,8 +100,8 @@ export function PortalThemeToggle() {
       aria-label={label}
       title={label}
     >
-      {isMidnight ? <Sun size={15} aria-hidden="true" /> : <Moon size={15} aria-hidden="true" />}
-      <span>{isMidnight ? "Hallway" : "Midnight"}</span>
+      {isDark ? <Sun size={15} aria-hidden="true" /> : <Moon size={15} aria-hidden="true" />}
+      <span>{isDark ? "Light" : "Dark"}</span>
     </button>
   );
 }

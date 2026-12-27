@@ -457,7 +457,7 @@ function BusMap(props: {
         path: google.maps.SymbolPath.FORWARD_CLOSED_ARROW,
         scale: 5,
         rotation: pos.heading ?? 0,
-        fillColor: b.online ? (b.trip ? "#16a34a" : "#2563eb") : "#94a3b8",
+        fillColor: b.online ? (b.trip ? "#137a3e" : "#20309a") : "#94a3b8",
         fillOpacity: 1,
         strokeColor: "#fff",
         strokeWeight: 1.5,

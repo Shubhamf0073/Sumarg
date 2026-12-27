@@ -122,7 +122,7 @@ function markerFill(tone: OsmMarker["tone"]): string {
     case "muted":
       return "#64748b";
     default:
-      return "#1558c9";
+      return "#20309a";
   }
 }
 
@@ -360,7 +360,7 @@ export function OsmSlippyMap(props: {
           <polyline
             points={svgPoints}
             fill="none"
-            stroke="#1558c9"
+            stroke="#20309a"
             strokeWidth={4}
             strokeLinecap="round"
             strokeLinejoin="round"
@@ -415,7 +415,7 @@ export function OsmSlippyMap(props: {
               height: isBus ? 28 : 26,
               padding: isBus ? "0 9px" : "0 6px",
               borderRadius: 999,
-              border: m.selected ? "2.5px solid #d4ff24" : "2px solid #ffffff",
+              border: m.selected ? "2.5px solid #bb232b" : "2px solid #ffffff",
               background: bg,
               color: "#ffffff",
               fontSize: 11.5,
@@ -513,7 +513,7 @@ export function OsmSlippyMap(props: {
           href="https://www.openstreetmap.org/copyright"
           target="_blank"
           rel="noreferrer"
-          style={{ color: "#1558c9", textDecoration: "none", fontWeight: 600 }}
+          style={{ color: "#20309a", textDecoration: "none", fontWeight: 600 }}
         >
           OpenStreetMap
         </a>{" "}

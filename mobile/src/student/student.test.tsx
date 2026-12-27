@@ -286,7 +286,7 @@ describe("StudentHomeScreen", () => {
 });
 
 describe("StudentPassScreen", () => {
-  it("renders live-ticking IST Digital Campus Bus Pass in Midnight mode", async () => {
+  it("renders live-ticking IST Digital Campus Bus Pass in Dark mode", async () => {
     jest.useFakeTimers();
     jest.setSystemTime(new Date("2026-12-27T02:15:10Z"));
     jest.spyOn(RN, "useColorScheme").mockReturnValue("dark");
@@ -312,7 +312,7 @@ describe("StudentPassScreen", () => {
     expect(screen.getByTestId("live-ist-clock").props.children).toBe("07:45:10 IST · 27 Dec 2026");
 
     const scroll = view.UNSAFE_getByType(ScrollView);
-    expect(StyleSheet.flatten(scroll.props.style).backgroundColor).toBe("#030407");
+    expect(StyleSheet.flatten(scroll.props.style).backgroundColor).toBe("#070A14");
 
     act(() => {
       jest.advanceTimersByTime(1000);

@@ -212,6 +212,6 @@ const st = StyleSheet.create({
     gap: 8,
     padding: 10,
     borderRadius: 10,
-    borderLeftWidth: 3,
+    borderWidth: 1,
   },
 });

@@ -274,7 +274,7 @@ export function OsmMapView({
                   left: Math.round(x),
                   top: Math.round(y),
                   backgroundColor: bg,
-                  borderColor: isBus && theme.dark ? theme.lime : "#ffffff",
+                  borderColor: isBus ? theme.signal : "#ffffff",
                   zIndex: isBus ? 4 : 3,
                 },
               ]}

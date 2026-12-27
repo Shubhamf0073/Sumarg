@@ -72,7 +72,7 @@ const styles = StyleSheet.create({
     gap: 8,
     padding: 12,
     borderRadius: 12,
-    borderLeftWidth: 3,
+    borderWidth: 1,
     marginTop: 4,
   },
 });

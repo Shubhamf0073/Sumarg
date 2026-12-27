@@ -38,8 +38,8 @@ function usePressScale() {
   const onPressIn = () => {
     if (IS_TEST) return;
     Animated.spring(scale, {
-      toValue: 0.985,
-      speed: 40,
+      toValue: 0.97,
+      speed: 44,
       bounciness: 0,
       useNativeDriver: true,
     }).start();
@@ -61,15 +61,15 @@ function usePressScale() {
  * switches cleanly.
  */
 export const C = {
-  bg: "#FCFCF5",
+  bg: "#F6F8FC",
   card: "#FFFFFF",
-  ink: "#0F0F0F",
-  sub: "#6D6D6D",
-  line: "#E4E4E0",
-  blue: "#1558C9",
-  green: "#15803D",
+  ink: "#0C1226",
+  sub: "#616B8A",
+  line: "#DFE4F0",
+  blue: "#20309A",
+  green: "#137A3E",
   amber: "#A16207",
-  red: "#B91C1C",
+  red: "#BB232B",
 };
 
 type QueryLike = {
@@ -477,7 +477,7 @@ export function StatusPill({
         <Animated.View
           style={[
             s.pillDot,
-            { backgroundColor: theme.dark ? theme.lime : c.fg, opacity: dotOpacity },
+            { backgroundColor: c.fg, opacity: dotOpacity },
           ]}
         />
       ) : null}

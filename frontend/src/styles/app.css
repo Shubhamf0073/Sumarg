@@ -1,158 +1,171 @@
 /* ==========================================================================
-   Sumarg School Fleet — Hallway (Light) & Midnight (Dark) Design System
-   Electric Cobalt Blue (#1558C9) + restrained Acid Lime pinch (#D4FF24)
+   Sumarg — Light & Dark Design System ("Royal Transit & Tomato Signal", A42)
+   Royal Blue (#20309A, oklch(0.36 0.17 266)) · Pure White (#FFFFFF) ·
+   Tomato Red Signal (#BB232B, oklch(0.49 0.18 25))
+   Crafted with pbakaus/impeccable, emilkowalski/skills & ehmo/platform-design-skills
    ========================================================================== */
 
 :root,
-[data-theme="hallway"] {
-  /* Core surfaces & inks — Hallway (Light) */
-  --bg: #fcfcf5;
+[data-theme="light"] {
+  /* Core surfaces & inks — Light (266° Royal-tinted OKLCH neutrals) */
+  --bg: #f6f8fc;
   --surface: #ffffff;
   --card: #ffffff;
-  --sb-bg: #f2f2f2;
-  --surface-2: #f2f2f2;
-  --surface-hover: #e8e8e4;
-  --row-hover: #f7f7f2;
-  --line: #e4e4e0;
-  --line-2: #cfcfca;
-  --line-hover: #b8b8b0;
+  --sb-bg: #ffffff;
+  --surface-2: #eef1f8;
+  --surface-hover: #e5eaf5;
+  --row-hover: #f3f6fc;
+  --line: #dfe4f0;
+  --line-2: #c9d2e6;
+  --line-hover: #adb9d6;
 
-  --ink: #0f0f0f;
-  --ink-2: #3d3d3d;
-  --muted: #6d6d6d;
+  --ink: #0c1226;
+  --ink-2: #3b4461;
+  --muted: #616b8a;
 
-  /* Electric Cobalt Blue primary + Acid Lime pinch */
-  --brand: #1558c9;
-  --brand-6: #1047a8;
-  --brand-7: #0d3a8c;
-  --brand-soft: #eaf1fd;
-  --brand-soft-hover: #dce8fc;
-  --brand-border: #c5d8fa;
-  --accent: #1558c9;
-  --accent-6: #1047a8;
-  --accent-soft: #eaf1fd;
-  --accent-border: #c5d8fa;
-  --lime: #d4ff24;
-  --lime-ink: #0f0f0f;
-  --step-cur-ink: #fcfcf5;
-  --focus-ring: rgb(21 88 201 / 18%);
+  /* Royal Blue (#20309A, 10.35:1 AAA) primary + Tomato Red (#BB232B, 6.24:1 AA+) signal */
+  --brand: #20309a;
+  --brand-6: #18247a;
+  --brand-7: #121b5e;
+  --brand-soft: #eaeffd;
+  --brand-soft-hover: #dce4fb;
+  --brand-border: #c5d0f7;
+  --accent: #20309a;
+  --accent-6: #18247a;
+  --accent-soft: #eaeffd;
+  --accent-border: #c5d0f7;
+  --signal: #bb232b;
+  --signal-ink: #ffffff;
+  --lime: var(--signal);
+  --lime-ink: #ffffff;
+  --step-cur-ink: #ffffff;
+  --focus-ring: rgb(32 48 154 / 24%);
+
+  /* Motion & tactile curves (emilkowalski/skills) */
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
 
   /* Shell chrome & studio lighting */
-  --tb-bg: rgb(252 252 245 / 90%);
-  --nav-active-bg: #e7e7e2;
-  --nav-rail: #1558c9;
+  --tb-bg: rgb(255 255 255 / 92%);
+  --nav-active-bg: #eaeffd;
+  --nav-rail: #bb232b;
   --card-sheen: none;
-  --ambient: radial-gradient(ellipse 65% 38% at 85% -8%, rgb(21 88 201 / 5%), transparent 70%);
+  --ambient: radial-gradient(ellipse 65% 38% at 85% -8%, rgb(32 48 154 / 6%), transparent 70%);
   --auth-bg: var(--ambient), var(--bg);
-  --backdrop: rgb(15 15 15 / 44%);
-  --select-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%236d6d6d' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
-  --skel-a: #ecece7;
-  --skel-b: #f5f5f0;
-  --pulse-rgb: 21 128 61;
+  --backdrop: rgb(12 18 38 / 46%);
+  --select-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%23616b8a' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+  --skel-a: #e8ecf6;
+  --skel-b: #f1f4fb;
+  --pulse-rgb: 187 35 43;
 
   /* Semantic status colors */
-  --green: #15803d;
-  --green-0: #eaf8ee;
-  --green-6: #15803d;
-  --green-border: #c2e5cc;
+  --green: #137a3e;
+  --green-0: #eaf7ef;
+  --green-6: #137a3e;
+  --green-border: #bfe3cd;
   --orange: #b45309;
-  --orange-0: #fef7e0;
+  --orange-0: #fef6e4;
   --orange-6: #a16207;
   --orange-border: #f3dba8;
   --yellow: #a16207;
-  --yellow-0: #fef7e0;
+  --yellow-0: #fef6e4;
   --yellow-6: #854d0e;
   --yellow-border: #f1dca1;
   --yellow-hover: #fcf0c8;
-  --red: #dc2626;
-  --red-0: #fdecec;
-  --red-6: #b91c1c;
-  --red-border: #f6c4c4;
-  --btn-danger-bg: #dc2626;
-  --btn-danger-hover: #b91c1c;
-  --blue: #1558c9;
-  --blue-0: #eaf1fd;
-  --blue-1: #c5d8fa;
-  --blue-6: #1047a8;
-  --blue-7: #0d3a8c;
-  --gray: #6d6d6d;
-  --gray-0: #f2f2f2;
+  --red: #bb232b;
+  --red-0: #fdf0f0;
+  --red-6: #9e1b22;
+  --red-border: #f3c3c6;
+  --btn-danger-bg: #bb232b;
+  --btn-danger-hover: #9e1b22;
+  --blue: #20309a;
+  --blue-0: #eaeffd;
+  --blue-1: #c5d0f7;
+  --blue-6: #18247a;
+  --blue-7: #121b5e;
+  --gray: #616b8a;
+  --gray-0: #eef1f8;
 
   /* Legacy aliases */
-  --purple: #1558c9;
-  --purple-0: #eaf1fd;
-  --teal: #15803d;
-  --teal-0: #eaf8ee;
-  --navy: #0f0f0f;
-  --navy-2: #1f1f1f;
-  --navy-3: #3d3d3d;
+  --purple: #20309a;
+  --purple-0: #eaeffd;
+  --teal: #137a3e;
+  --teal-0: #eaf7ef;
+  --navy: #0c1226;
+  --navy-2: #1c2542;
+  --navy-3: #3b4461;
   --mut: var(--muted);
 
-  /* Layout & elevation */
+  /* Layout & multi-layer semi-transparent elevation (impeccable + emil-design-eng) */
   --sb-w: 248px;
   --tb-h: 58px;
   --r-sm: 6px;
   --r: 8px;
   --r-md: 10px;
   --r-lg: 12px;
-  --sh-sm: 0 1px 2px rgb(15 15 15 / 4%);
-  --sh: 0 1px 3px rgb(15 15 15 / 5%);
-  --sh-md: 0 10px 28px rgb(15 15 15 / 9%);
-  --sh-lg: 0 20px 50px rgb(15 15 15 / 18%);
-  --sh-drawer: 8px 0 28px rgb(15 15 15 / 12%);
+  --sh-sm: 0 1px 2px rgb(12 18 38 / 4%);
+  --sh: 0 1px 2px rgb(12 18 38 / 4%), 0 3px 8px rgb(12 18 38 / 4%);
+  --sh-md: 0 2px 6px rgb(12 18 38 / 5%), 0 12px 28px rgb(12 18 38 / 9%);
+  --sh-lg: 0 4px 12px rgb(12 18 38 / 7%), 0 24px 52px rgb(12 18 38 / 16%);
+  --sh-drawer: 8px 0 28px rgb(12 18 38 / 12%);
   --font: Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
   --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
 }
 
-[data-theme="midnight"] {
-  /* Core surfaces & inks — Midnight (Dark) */
-  --bg: #030407;
-  --surface: #0c0f17;
-  --card: #0c0f17;
-  --sb-bg: #07090f;
-  --surface-2: #131826;
-  --surface-hover: #1a2133;
-  --row-hover: #111623;
-  --line: #1c2233;
-  --line-2: #2a334a;
-  --line-hover: #3c4866;
+[data-theme="dark"] {
+  /* Core surfaces & inks — Dark (Royal Night, never pure #000000) */
+  --bg: #070a14;
+  --surface: #0e1324;
+  --card: #0e1324;
+  --sb-bg: #0a0e1c;
+  --surface-2: #161d35;
+  --surface-hover: #1e2747;
+  --row-hover: #131a30;
+  --line: #222c4d;
+  --line-2: #313f6b;
+  --line-hover: #445690;
 
-  --ink: #fcfcf5;
-  --ink-2: #c7cbd6;
-  --muted: #7e8596;
+  --ink: #f8faff;
+  --ink-2: #c3cbe0;
+  --muted: #8591ad;
 
-  /* Electric Cobalt Blue primary + Acid Lime pinch */
-  --brand: #1558c9;
-  --brand-6: #1e68e6;
-  --brand-7: #1047a8;
-  --brand-soft: #0d1c3a;
-  --brand-soft-hover: #132852;
-  --brand-border: #1d3a73;
-  --accent: #5a97ff;
-  --accent-6: #7db0ff;
-  --accent-soft: #0d1c3a;
-  --accent-border: #1d3a73;
-  --lime: #d4ff24;
-  --lime-ink: #030407;
-  --step-cur-ink: #030407;
-  --focus-ring: rgb(90 151 255 / 26%);
+  /* Royal Blue primary + Luminous Tomato (#EE4B4B) surgical signal */
+  --brand: #2b3fbf;
+  --brand-6: #3950db;
+  --brand-7: #20309a;
+  --brand-soft: #141e42;
+  --brand-soft-hover: #1b2959;
+  --brand-border: #283a78;
+  --accent: #7b96ff;
+  --accent-6: #9bb0ff;
+  --accent-soft: #141e42;
+  --accent-border: #283a78;
+  --signal: #ee4b4b;
+  --signal-ink: #ffffff;
+  --lime: var(--signal);
+  --lime-ink: #ffffff;
+  --step-cur-ink: #ffffff;
+  --focus-ring: rgb(123 150 255 / 30%);
+
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
 
   /* Shell chrome & studio lighting */
-  --tb-bg: rgb(7 9 15 / 88%);
-  --nav-active-bg: #131826;
-  --nav-rail: #d4ff24;
+  --tb-bg: rgb(10 14 28 / 90%);
+  --nav-active-bg: #152046;
+  --nav-rail: #ee4b4b;
   --card-sheen: inset 0 1px 0 rgb(255 255 255 / 6%);
-  --ambient: radial-gradient(ellipse 65% 38% at 80% -10%, rgb(21 88 201 / 17%), transparent 70%);
+  --ambient: radial-gradient(ellipse 65% 38% at 80% -10%, rgb(43 63 191 / 18%), transparent 70%);
   --auth-bg: var(--ambient), var(--bg);
-  --backdrop: rgb(3 4 7 / 72%);
+  --backdrop: rgb(7 10 20 / 74%);
   --select-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%239ca3af' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
-  --skel-a: #121724;
-  --skel-b: #1c2436;
-  --pulse-rgb: 212 255 36;
+  --skel-a: #13192e;
+  --skel-b: #1c2542;
+  --pulse-rgb: 238 75 75;
 
   /* Semantic status colors */
   --green: #4ade80;
-  --green-0: #102216;
+  --green-0: #0f291c;
   --green-6: #4ade80;
   --green-border: #1f472d;
   --orange: #fbbf24;
@@ -164,27 +177,27 @@
   --yellow-6: #f59e0b;
   --yellow-border: #4d3b14;
   --yellow-hover: #32270f;
-  --red: #f87171;
-  --red-0: #2a1114;
+  --red: #ff7b7b;
+  --red-0: #2a1217;
   --red-6: #fca5a5;
-  --red-border: #5a2228;
-  --btn-danger-bg: #dc2626;
-  --btn-danger-hover: #b91c1c;
-  --blue: #60a5fa;
-  --blue-0: #0e1d3b;
-  --blue-1: #1d3a73;
-  --blue-6: #93c5fd;
-  --blue-7: #bfdbfe;
+  --red-border: #5c232c;
+  --btn-danger-bg: #c92a2a;
+  --btn-danger-hover: #b02222;
+  --blue: #7b96ff;
+  --blue-0: #141e42;
+  --blue-1: #283a78;
+  --blue-6: #9bb0ff;
+  --blue-7: #c2cfff;
   --gray: #9ca3af;
-  --gray-0: #141824;
+  --gray-0: #161d35;
 
   /* Legacy aliases */
-  --purple: #60a5fa;
-  --purple-0: #0e1d3b;
+  --purple: #7b96ff;
+  --purple-0: #141e42;
   --teal: #4ade80;
-  --teal-0: #102216;
-  --navy: #fcfcf5;
-  --navy-2: #c7cbd6;
+  --teal-0: #0f291c;
+  --navy: #f8faff;
+  --navy-2: #c3cbe0;
   --navy-3: #9ca3af;
   --mut: var(--muted);
 
@@ -425,7 +438,7 @@ svg {
   height: 32px;
   border-radius: 8px;
   background: var(--brand);
-  color: #fcfcf5;
+  color: #ffffff;
   box-shadow: inset 0 1px 0 rgb(255 255 255 / 18%);
   flex: none;
 }
@@ -498,10 +511,10 @@ svg {
   border: 1px solid var(--line);
 }
 
-[data-theme="midnight"] .sb-env-pill {
-  color: var(--lime);
-  background: rgb(212 255 36 / 10%);
-  border-color: rgb(212 255 36 / 28%);
+[data-theme="dark"] .sb-env-pill {
+  color: #ff8080;
+  background: rgb(238 75 75 / 14%);
+  border-color: rgb(238 75 75 / 32%);
 }
 
 .sb-nav {
@@ -725,12 +738,12 @@ svg {
 
 .tb-ic .n.n-muted {
   background: var(--muted);
-  color: #fcfcf5;
+  color: #ffffff;
 }
 
-[data-theme="midnight"] .tb-ic .n.n-muted {
+[data-theme="dark"] .tb-ic .n.n-muted {
   background: #4b5563;
-  color: #fcfcf5;
+  color: #ffffff;
 }
 
 .tb-ic:hover {
@@ -747,7 +760,7 @@ svg {
   padding: 0 4px;
   border-radius: 999px;
   background: var(--btn-danger-bg);
-  color: #fcfcf5;
+  color: #ffffff;
   font-size: 10px;
   font-weight: 700;
   line-height: 17px;
@@ -1063,14 +1076,19 @@ svg {
   background: var(--surface-2);
   color: var(--ink);
   transition:
-    background-color 0.14s ease,
-    border-color 0.14s ease,
-    color 0.14s ease,
-    transform 0.1s ease;
+    background-color 0.14s var(--ease-out),
+    border-color 0.14s var(--ease-out),
+    color 0.14s var(--ease-out),
+    transform 0.12s var(--ease-out);
 }
 
 .btn:active:not(:disabled) {
-  transform: scale(0.985);
+  transform: scale(0.97);
+}
+
+.btn:focus-visible {
+  outline: 2.5px solid var(--accent);
+  outline-offset: 2px;
 }
 
 .btn:hover:not(:disabled) {
@@ -1085,13 +1103,13 @@ svg {
 .btn-primary {
   background: var(--brand);
   border-color: var(--brand);
-  color: #fcfcf5;
+  color: #ffffff;
 }
 
 .btn-primary:hover:not(:disabled) {
   background: var(--brand-6);
   border-color: var(--brand-6);
-  color: #fcfcf5;
+  color: #ffffff;
 }
 
 .btn-outline {
@@ -1120,13 +1138,13 @@ svg {
 .btn-danger {
   background: var(--btn-danger-bg);
   border-color: var(--btn-danger-bg);
-  color: #fcfcf5;
+  color: #ffffff;
 }
 
 .btn-danger:hover:not(:disabled) {
   background: var(--btn-danger-hover);
   border-color: var(--btn-danger-hover);
-  color: #fcfcf5;
+  color: #ffffff;
 }
 
 .btn-sm {
@@ -1493,7 +1511,7 @@ select.sel:disabled,
 .chipf.on {
   background: var(--brand);
   border-color: var(--brand);
-  color: #fcfcf5;
+  color: #ffffff;
 }
 
 .tabs {
@@ -1585,8 +1603,8 @@ select.sel:disabled,
   animation: sf-live-pulse 2s ease-out infinite;
 }
 
-[data-theme="midnight"] .dotc.live-pulse {
-  background: var(--lime);
+[data-theme="dark"] .dotc.live-pulse {
+  background: var(--signal);
 }
 
 .status-pills {
@@ -2645,8 +2663,8 @@ select.sel:disabled,
 /* ── Print rules (/guardians/qr poster only, crisp light paper always) ──── */
 @media print {
   :root,
-  [data-theme="hallway"],
-  [data-theme="midnight"] {
+  [data-theme="light"],
+  [data-theme="dark"] {
     --bg: #ffffff;
     --surface: #ffffff;
     --card: #ffffff;
