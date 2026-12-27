@@ -26,7 +26,7 @@ such as `Student-1` or `Parent A of Student-1`, and no real SMS or pushes are se
 | Transport Manager, Campus 1 | 9800000003 | the demo password |
 | Transport Manager, Campus 2 | 9800000004 | the demo password |
 
-**Phone app (Android):** https://expo.dev/accounts/previasoftwares-in/projects/sumarg/builds/c1f1a26e-5ba0-4ba6-b916-586168ae1b1c
+**Phone app (Android):** https://expo.dev/accounts/previasoftwares-in/projects/sumarg/builds/bc9a9998-91a0-4c10-9539-a1fbd40833e8
 Open the link on the phone, download it and allow the install ("Sumarg Staging" installs alongside production builds).
 The iPhone app comes through TestFlight once the Apple organization account is active; ask for a screen recording until
 then.
