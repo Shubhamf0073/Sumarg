@@ -312,6 +312,8 @@ WITH legs AS (
 SELECT l.direction, r.id AS route_id, r.code AS route_code, r.name AS route_name, r.planned_start,
        s.id AS stop_id, s.name AS stop_name, s.planned_offset_s AS stop_offset_s,
        t.id AS trip_id, t.status AS trip_status, t.started_at, t.ended_at,
+       v.label AS bus_label, v.reg_no AS bus_reg_no,
+       du.name AS driver_name,
        bd.at AS boarded_at, al.at AS alighted_at,
        EXISTS (SELECT 1 FROM absences a
                WHERE a.student_id = $1::bigint AND a.cancelled_at IS NULL
@@ -322,6 +324,10 @@ JOIN routes r ON r.id = l.route_id
 LEFT JOIN stops s ON s.tenant_id = r.tenant_id AND s.id = l.stop_id
 LEFT JOIN trips t ON t.tenant_id = r.tenant_id AND t.route_id = r.id
                  AND t.service_date = (now() AT TIME ZONE 'Asia/Kolkata')::date
+LEFT JOIN vehicles v ON v.tenant_id = r.tenant_id AND v.id = coalesce(t.vehicle_id, r.vehicle_id)
+LEFT JOIN crew dc ON dc.tenant_id = r.tenant_id AND dc.status = 'active'
+                 AND dc.id = CASE WHEN t.id IS NOT NULL THEN t.driver_crew_id ELSE r.driver_crew_id END
+LEFT JOIN users du ON du.tenant_id = dc.tenant_id AND du.id = dc.user_id
 LEFT JOIN boardings bd ON bd.tenant_id = t.tenant_id AND bd.id = (
     SELECT b.id FROM boardings b
     WHERE b.tenant_id = t.tenant_id AND b.trip_id = t.id AND b.student_id = $1::bigint AND b.kind = 'board'
@@ -348,6 +354,9 @@ type StudentHomeLegsRow struct {
 	TripStatus   *string
 	StartedAt    *time.Time
 	EndedAt      *time.Time
+	BusLabel     *string
+	BusRegNo     *string
+	DriverName   *string
 	BoardedAt    *time.Time
 	AlightedAt   *time.Time
 	Absent       bool
@@ -376,6 +385,9 @@ func (q *Queries) StudentHomeLegs(ctx context.Context, studentID int64) ([]Stude
 			&i.TripStatus,
 			&i.StartedAt,
 			&i.EndedAt,
+			&i.BusLabel,
+			&i.BusRegNo,
+			&i.DriverName,
 			&i.BoardedAt,
 			&i.AlightedAt,
 			&i.Absent,
@@ -401,6 +413,9 @@ SELECT st.id, st.name, split_part(st.name, ' ', 1)::text AS first_name,
                  ORDER BY rc.issued_at DESC LIMIT 1), '')::text AS card_last4,
        coalesce(ts.student_self_absence, false)::boolean AS self_absence_enabled,
        coalesce(ts.live_location, false)::boolean AS live_location,
+       (SELECT count(*)::int FROM notifications n
+        WHERE n.tenant_id = st.tenant_id AND n.student_id = st.id AND n.channel = 'push'
+          AND n.created_at > now() - interval '7 days') AS unread_notifications,
        (now() AT TIME ZONE 'Asia/Kolkata')::date AS today,
        now()::timestamptz AS server_time
 FROM students st
@@ -410,21 +425,22 @@ WHERE st.id = $1::bigint AND st.status = 'active'
 `
 
 type StudentHomeProfileRow struct {
-	ID                 int64
-	Name               string
-	FirstName          string
-	AdmissionNo        string
-	ClassName          string
-	Section            string
-	CampusID           int64
-	CampusName         string
-	Transport          bool
-	Language           string
-	CardLast4          string
-	SelfAbsenceEnabled bool
-	LiveLocation       bool
-	Today              pgtype.Date
-	ServerTime         time.Time
+	ID                  int64
+	Name                string
+	FirstName           string
+	AdmissionNo         string
+	ClassName           string
+	Section             string
+	CampusID            int64
+	CampusName          string
+	Transport           bool
+	Language            string
+	CardLast4           string
+	SelfAbsenceEnabled  bool
+	LiveLocation        bool
+	UnreadNotifications int32
+	Today               pgtype.Date
+	ServerTime          time.Time
 }
 
 // Student app queries (docs/04 /api/student/*, M8R.33). Run inside db.InTenant / InTenantReadOnly on sf_app.
@@ -447,6 +463,7 @@ func (q *Queries) StudentHomeProfile(ctx context.Context, studentID int64) (Stud
 		&i.CardLast4,
 		&i.SelfAbsenceEnabled,
 		&i.LiveLocation,
+		&i.UnreadNotifications,
 		&i.Today,
 		&i.ServerTime,
 	)

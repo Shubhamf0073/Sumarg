@@ -109,12 +109,16 @@ type StudentTodayTrip struct {
 	Stop         *StudentStopRef `json:"stop"`
 	TripID       *int64          `json:"trip_id"`
 	Status       string          `json:"status" enum:"scheduled,started,completed,cancelled,none"`
+	Stage        string          `json:"stage" enum:"scheduled,in_transit,boarded,completed,absent,cancelled,none" doc:"derived Hero Ride Card stage"`
 	PlannedStart string          `json:"planned_start" doc:"HH:MM, IST"`
 	StartedAt    *time.Time      `json:"started_at"`
 	EndedAt      *time.Time      `json:"ended_at"`
 	BoardedAt    *time.Time      `json:"boarded_at"`
 	AlightedAt   *time.Time      `json:"alighted_at"`
 	Absent       bool            `json:"absent"`
+	BusLabel     *string         `json:"bus_label" doc:"assigned bus label from today's trip else the route"`
+	BusRegNo     *string         `json:"bus_reg_no" doc:"assigned bus registration number from today's trip else the route"`
+	DriverName   *string         `json:"driver_name" doc:"assigned driver display name from today's trip else the route"`
 }
 
 type StudentAnnouncement struct {
@@ -125,12 +129,13 @@ type StudentAnnouncement struct {
 }
 
 type StudentHome struct {
-	Today              string                `json:"today" doc:"YYYY-MM-DD, IST"`
-	Language           string                `json:"language" enum:"en,gu,hi"`
-	SelfAbsenceEnabled bool                  `json:"self_absence_enabled"`
-	Student            StudentProfile        `json:"student"`
-	Trips              []StudentTodayTrip    `json:"trips"`
-	Announcements      []StudentAnnouncement `json:"announcements"`
+	Today               string                `json:"today" doc:"YYYY-MM-DD, IST"`
+	Language            string                `json:"language" enum:"en,gu,hi"`
+	SelfAbsenceEnabled  bool                  `json:"self_absence_enabled"`
+	UnreadNotifications int32                 `json:"unread_notifications" doc:"push notifications received in the last 7 days"`
+	Student             StudentProfile        `json:"student"`
+	Trips               []StudentTodayTrip    `json:"trips"`
+	Announcements       []StudentAnnouncement `json:"announcements"`
 }
 
 type StudentTripRoute struct {

@@ -100,17 +100,25 @@ func GetHome(ctx context.Context) (*StudentHome, error) {
 	liveOn := features.From(ctx).LiveLocation && prof.LiveLocation
 	trips := make([]StudentTodayTrip, 0, len(legs))
 	for _, l := range legs {
+		status := "none"
+		if l.TripStatus != nil {
+			status = *l.TripStatus
+		}
 		t := StudentTodayTrip{
 			Direction:    l.Direction,
 			Route:        StudentRouteRef{ID: l.RouteID, Code: l.RouteCode, Name: l.RouteName},
 			TripID:       l.TripID,
-			Status:       "none",
+			Status:       status,
+			Stage:        legStage(status, l.Absent, l.BoardedAt, l.AlightedAt),
 			PlannedStart: clockString(l.PlannedStart),
 			StartedAt:    l.StartedAt,
 			EndedAt:      l.EndedAt,
 			BoardedAt:    l.BoardedAt,
 			AlightedAt:   l.AlightedAt,
 			Absent:       l.Absent,
+			BusLabel:     trimOpt(l.BusLabel),
+			BusRegNo:     trimOpt(l.BusRegNo),
+			DriverName:   trimOpt(l.DriverName),
 		}
 		if l.StopID != nil {
 			sr := &StudentStopRef{ID: *l.StopID, PlannedOffsetS: deref(l.StopOffsetS)}
@@ -118,9 +126,6 @@ func GetHome(ctx context.Context) (*StudentHome, error) {
 				sr.Name = deref(l.StopName)
 			}
 			t.Stop = sr
-		}
-		if l.TripStatus != nil {
-			t.Status = *l.TripStatus
 		}
 		trips = append(trips, t)
 	}
@@ -134,9 +139,10 @@ func GetHome(ctx context.Context) (*StudentHome, error) {
 		cardLast4 = &c
 	}
 	return &StudentHome{
-		Today:              prof.Today.Time.Format(time.DateOnly),
-		Language:           prof.Language,
-		SelfAbsenceEnabled: prof.SelfAbsenceEnabled,
+		Today:               prof.Today.Time.Format(time.DateOnly),
+		Language:            prof.Language,
+		SelfAbsenceEnabled:  prof.SelfAbsenceEnabled,
+		UnreadNotifications: prof.UnreadNotifications,
 		Student: StudentProfile{
 			ID: prof.ID, Name: prof.Name, FirstName: prof.FirstName,
 			AdmissionNo: prof.AdmissionNo, ClassName: prof.ClassName, Section: prof.Section,
@@ -387,4 +393,43 @@ func deref[T any](p *T) T {
 		return zero
 	}
 	return *p
+}
+
+func trimOpt(s *string) *string {
+	if s == nil {
+		return nil
+	}
+	v := strings.TrimSpace(*s)
+	if v == "" {
+		return nil
+	}
+	return &v
+}
+
+func legStage(status string, absent bool, boardedAt, alightedAt *time.Time) string {
+	if status == "cancelled" {
+		return "cancelled"
+	}
+	if alightedAt != nil && (boardedAt == nil || !boardedAt.After(*alightedAt)) {
+		return "completed"
+	}
+	if boardedAt != nil {
+		if status == "completed" {
+			return "completed"
+		}
+		return "boarded"
+	}
+	if absent {
+		return "absent"
+	}
+	switch status {
+	case "completed":
+		return "completed"
+	case "started":
+		return "in_transit"
+	case "scheduled":
+		return "scheduled"
+	default:
+		return "none"
+	}
 }

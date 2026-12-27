@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -60,8 +61,13 @@ func GetHome(ctx context.Context) (*ParentHome, error) {
 	if err != nil {
 		return nil, fmt.Errorf("parent home: announcements: %w", err)
 	}
-	out := &ParentHome{Today: today.Today.Time.Format(time.DateOnly), Language: today.Language, Children: homeChildren(legs),
-		Announcements: make([]ParentAnnouncement, 0, len(ann))}
+	out := &ParentHome{
+		Today:               today.Today.Time.Format(time.DateOnly),
+		Language:            today.Language,
+		UnreadNotifications: today.UnreadNotifications,
+		Children:            homeChildren(legs),
+		Announcements:       make([]ParentAnnouncement, 0, len(ann)),
+	}
 	for _, a := range ann {
 		out.Announcements = append(out.Announcements, ParentAnnouncement{ID: a.ID, Title: a.Title, Body: a.Body,
 			CreatedAt: a.CreatedAt})
@@ -115,15 +121,28 @@ func homeChildren(legs []tenantq.ParentHomeLegsRow) []ParentHomeChild {
 		if l.Direction == nil || l.RouteID == nil {
 			continue // a child with no route
 		}
-		t := ParentTodayTrip{Direction: *l.Direction, Route: ParentRouteRef{ID: *l.RouteID, Code: deref(l.RouteCode),
-			Name: deref(l.RouteName)}, TripID: l.TripID, Status: "none", PlannedStart: clockString(l.PlannedStart),
-			StartedAt: l.StartedAt, EndedAt: l.EndedAt, BoardedAt: l.BoardedAt, AlightedAt: l.AlightedAt,
-			Absent: l.Absent}
+		status := "none"
+		if l.TripStatus != nil {
+			status = *l.TripStatus
+		}
+		t := ParentTodayTrip{
+			Direction:    *l.Direction,
+			Route:        ParentRouteRef{ID: *l.RouteID, Code: deref(l.RouteCode), Name: deref(l.RouteName)},
+			TripID:       l.TripID,
+			Status:       status,
+			Stage:        legStage(status, l.Absent, l.BoardedAt, l.AlightedAt),
+			PlannedStart: clockString(l.PlannedStart),
+			StartedAt:    l.StartedAt,
+			EndedAt:      l.EndedAt,
+			BoardedAt:    l.BoardedAt,
+			AlightedAt:   l.AlightedAt,
+			Absent:       l.Absent,
+			BusLabel:     trimOpt(l.BusLabel),
+			BusRegNo:     trimOpt(l.BusRegNo),
+			DriverName:   trimOpt(l.DriverName),
+		}
 		if l.StopID != nil {
 			t.Stop = &ParentStopRef{ID: *l.StopID, Name: deref(l.StopName), PlannedOffsetS: deref(l.StopOffsetS)}
-		}
-		if l.TripStatus != nil {
-			t.Status = *l.TripStatus
 		}
 		c := &out[len(out)-1]
 		c.Trips = append(c.Trips, t)
@@ -332,4 +351,43 @@ func deref[T any](p *T) T {
 		return zero
 	}
 	return *p
+}
+
+func trimOpt(s *string) *string {
+	if s == nil {
+		return nil
+	}
+	v := strings.TrimSpace(*s)
+	if v == "" {
+		return nil
+	}
+	return &v
+}
+
+func legStage(status string, absent bool, boardedAt, alightedAt *time.Time) string {
+	if status == "cancelled" {
+		return "cancelled"
+	}
+	if alightedAt != nil && (boardedAt == nil || !boardedAt.After(*alightedAt)) {
+		return "completed"
+	}
+	if boardedAt != nil {
+		if status == "completed" {
+			return "completed"
+		}
+		return "boarded"
+	}
+	if absent {
+		return "absent"
+	}
+	switch status {
+	case "completed":
+		return "completed"
+	case "started":
+		return "in_transit"
+	case "scheduled":
+		return "scheduled"
+	default:
+		return "none"
+	}
 }

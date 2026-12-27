@@ -4,13 +4,13 @@
 
 ## Current Snapshot
 - **Milestone**: `M8R` (Rev R tapless UHF boarding unit, vendor GPS, no SOS)
-- **Last Completed Task**: `M8R.33` — *Student login (4th mobile role `student`, `/api/student/*`)*
-- **Active Task**: `M8R.34` — *Interactive dashboard aggregate APIs* (`[opus] [review]`)
-- **Next Candidate Task**: `M8R.35` — *Web Portal interactive command-center & Master-Detail split workspaces* (`[deslop] [review]`)
+- **Last Completed Task**: `M8R.34` — *Interactive dashboard aggregate APIs*
+- **Active Task**: `M8R.35` — *Web Portal interactive command-center & Master-Detail split workspaces* (`[deslop] [review]`)
+- **Next Candidate Task**: `M8R.36` — *4-role Mobile interactive dashboards + `Student` role & Live Digital Bus Pass* (`[deslop] [review]`)
 - **Hold Mode**: `false` (Active Antigravity multi-agent workflow enabled)
 - **Active Writer Lock**: `none`
 
-## Carbon Adversarial, Verification & Customer Gates (for `M8R.6`)
+## Carbon Adversarial, Verification & Customer Gates (for `M8R.35`)
 - **Resilience & Traffic Challenger (`chaos-breaker` on Carbon)**: `PENDING`
 - **Adversarial AppSec Auditor (`security-hacker` on Carbon)**: `PENDING`
 - **Code & Integration (`qa-verifier` on Carbon)**: `PENDING`

@@ -1193,7 +1193,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** The dashboard's counts in my scope */
+        /** The interactive dashboard aggregates in my scope (<= 4 SQL statements) */
         get: operations["dashboard-get"];
         put?: never;
         post?: never;
@@ -2025,6 +2025,50 @@ export interface components {
             /** @enum {string} */
             status: "open" | "acknowledged" | "resolved";
         };
+        ActiveTrip: {
+            /** Format: int32 */
+            absent_count: number;
+            /** Format: int32 */
+            alighted_count: number;
+            /** Format: int32 */
+            boarded_count: number;
+            bus_label: string;
+            bus_reg_no: string;
+            /** @enum {string} */
+            direction: "to_school" | "from_school";
+            empty_sweep_clear: boolean;
+            /** Format: date-time */
+            ended_at: string | null;
+            /** Format: int32 */
+            expected_riders: number;
+            /** Format: date-time */
+            last_event_at: string | null;
+            /** @description HH:MM, IST */
+            planned_start: string;
+            route_code: string;
+            /** Format: int64 */
+            route_id: number;
+            route_name: string;
+            /** Format: date-time */
+            started_at: string | null;
+            started_by: string | null;
+            /** @enum {string} */
+            status: "scheduled" | "started" | "completed" | "cancelled";
+            /** Format: int64 */
+            trip_id: number;
+            unit_online: boolean;
+            unit_uid: string | null;
+            /** Format: int64 */
+            vehicle_id: number;
+        };
+        ActivityBucket: {
+            /** Format: int32 */
+            alights: number;
+            /** Format: int32 */
+            boards: number;
+            /** @description HH:MM, IST (30-min slot start) */
+            bucket_ist: string;
+        };
         AdminFeaturesBody: {
             boarding_photos: boolean;
             live_location: boolean;
@@ -2302,6 +2346,12 @@ export interface components {
             status: "queued" | "sent" | "acked" | "failed" | "expired";
             type: string;
         };
+        ComplianceSummary: {
+            /** Format: int32 */
+            crew_licences_expiring_30d: number;
+            /** Format: int32 */
+            vehicle_docs_expiring_30d: number;
+        };
         CreateBody: {
             campuses: components["schemas"]["CampusIn"][] | null;
             owner: components["schemas"]["OwnerIn"];
@@ -2513,15 +2563,21 @@ export interface components {
         Dashboard: {
             /** Format: int32 */
             absences_today: number;
+            active_trips: components["schemas"]["ActiveTrip"][] | null;
+            activity_buckets: components["schemas"]["ActivityBucket"][] | null;
             alerts: components["schemas"]["DashboardAlertsStruct"];
             buses: components["schemas"]["DashboardBusesStruct"];
+            compliance: components["schemas"]["ComplianceSummary"];
             /**
              * Format: int32
              * @description open or in progress
              */
             incidents_open: number;
+            open_alerts: components["schemas"]["OpenAlert"][] | null;
             /** Format: int32 */
             requests_open: number;
+            riders: components["schemas"]["RiderSummary"];
+            sweeps: components["schemas"]["SweepSummary"];
             /** @description today (IST) */
             trips: components["schemas"]["DashboardTripsStruct"];
         };
@@ -3111,6 +3167,22 @@ export interface components {
             route_id?: number;
             title: string;
         };
+        OpenAlert: {
+            /** Format: date-time */
+            at: string;
+            /** Format: int64 */
+            id: number;
+            kind: string;
+            message: string;
+            route_code: string | null;
+            /** @enum {string} */
+            severity: "critical" | "high" | "normal";
+            /** @enum {string} */
+            status: "open" | "acknowledged";
+            /** Format: int64 */
+            trip_id: number | null;
+            vehicle_label: string | null;
+        };
         OtpRequestInBody: {
             mobile: string;
             school_code: string;
@@ -3276,6 +3348,11 @@ export interface components {
             language: "en" | "gu" | "hi";
             /** @description YYYY-MM-DD, IST */
             today: string;
+            /**
+             * Format: int32
+             * @description push notifications received in the last 7 days
+             */
+            unread_notifications: number;
         };
         ParentHomeChild: {
             class_name: string;
@@ -3419,13 +3496,24 @@ export interface components {
              * @description the child's latest board on this trip
              */
             boarded_at: string | null;
+            /** @description assigned bus label from today's trip else the route */
+            bus_label: string | null;
+            /** @description assigned bus registration number from today's trip else the route */
+            bus_reg_no: string | null;
             /** @enum {string} */
             direction: "to_school" | "from_school";
+            /** @description assigned driver display name from today's trip else the route */
+            driver_name: string | null;
             /** Format: date-time */
             ended_at: string | null;
             /** @description HH:MM, IST */
             planned_start: string;
             route: components["schemas"]["ParentRouteRef"];
+            /**
+             * @description derived Hero Ride Card stage
+             * @enum {string}
+             */
+            stage: "scheduled" | "in_transit" | "boarded" | "completed" | "absent" | "cancelled" | "none";
             /** Format: date-time */
             started_at: string | null;
             /** @enum {string} */
@@ -3642,6 +3730,18 @@ export interface components {
         ReturnInBody: {
             /** @description the new secret from re-provisioning */
             secret: string;
+        };
+        RiderSummary: {
+            /** Format: int32 */
+            absent_today: number;
+            /** Format: int32 */
+            alighted_today: number;
+            /** Format: int32 */
+            boarded_today: number;
+            /** Format: int32 */
+            expected_today: number;
+            /** Format: int32 */
+            not_on_bus_today: number;
         };
         Route: {
             /**
@@ -4302,6 +4402,11 @@ export interface components {
             /** @description YYYY-MM-DD, IST */
             today: string;
             trips: components["schemas"]["StudentTodayTrip"][] | null;
+            /**
+             * Format: int32
+             * @description push notifications received in the last 7 days
+             */
+            unread_notifications: number;
         };
         StudentNotification: {
             /** Format: date-time */
@@ -4352,13 +4457,24 @@ export interface components {
             alighted_at: string | null;
             /** Format: date-time */
             boarded_at: string | null;
+            /** @description assigned bus label from today's trip else the route */
+            bus_label: string | null;
+            /** @description assigned bus registration number from today's trip else the route */
+            bus_reg_no: string | null;
             /** @enum {string} */
             direction: "to_school" | "from_school";
+            /** @description assigned driver display name from today's trip else the route */
+            driver_name: string | null;
             /** Format: date-time */
             ended_at: string | null;
             /** @description HH:MM, IST */
             planned_start: string;
             route: components["schemas"]["StudentRouteRef"];
+            /**
+             * @description derived Hero Ride Card stage
+             * @enum {string}
+             */
+            stage: "scheduled" | "in_transit" | "boarded" | "completed" | "absent" | "cancelled" | "none";
             /** Format: date-time */
             started_at: string | null;
             /** @enum {string} */
@@ -4486,6 +4602,14 @@ export interface components {
             transport: boolean;
             /** Format: int32 */
             version: number;
+        };
+        SweepSummary: {
+            /** Format: int32 */
+            empty_scans_clear: number;
+            /** Format: int32 */
+            left_on_bus_open: number;
+            /** Format: int32 */
+            units_antenna_warn: number;
         };
         Switches: {
             /** @description live map, ETA and stop names; with config LIVE_LOCATION_ENABLED */
@@ -10253,7 +10377,10 @@ export interface operations {
     };
     "dashboard-get": {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description optional campus filter (0 or absent = all in scope); out-of-scope or unknown campus returns 404 */
+                campus_id?: number;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -10280,6 +10407,24 @@ export interface operations {
             };
             /** @description Forbidden */
             403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
                 headers: {
                     [name: string]: unknown;
                 };

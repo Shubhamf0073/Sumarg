@@ -188,6 +188,157 @@
         ],
         "type": "object"
       },
+      "ActiveTrip": {
+        "additionalProperties": false,
+        "properties": {
+          "absent_count": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "alighted_count": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "boarded_count": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "bus_label": {
+            "type": "string"
+          },
+          "bus_reg_no": {
+            "type": "string"
+          },
+          "direction": {
+            "enum": [
+              "to_school",
+              "from_school"
+            ],
+            "type": "string"
+          },
+          "empty_sweep_clear": {
+            "type": "boolean"
+          },
+          "ended_at": {
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "expected_riders": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "last_event_at": {
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "planned_start": {
+            "description": "HH:MM, IST",
+            "type": "string"
+          },
+          "route_code": {
+            "type": "string"
+          },
+          "route_id": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "route_name": {
+            "type": "string"
+          },
+          "started_at": {
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "started_by": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "status": {
+            "enum": [
+              "scheduled",
+              "started",
+              "completed",
+              "cancelled"
+            ],
+            "type": "string"
+          },
+          "trip_id": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "unit_online": {
+            "type": "boolean"
+          },
+          "unit_uid": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "vehicle_id": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "trip_id",
+          "route_id",
+          "route_code",
+          "route_name",
+          "direction",
+          "status",
+          "planned_start",
+          "started_at",
+          "ended_at",
+          "started_by",
+          "vehicle_id",
+          "bus_label",
+          "bus_reg_no",
+          "unit_uid",
+          "unit_online",
+          "expected_riders",
+          "boarded_count",
+          "alighted_count",
+          "absent_count",
+          "empty_sweep_clear",
+          "last_event_at"
+        ],
+        "type": "object"
+      },
+      "ActivityBucket": {
+        "additionalProperties": false,
+        "properties": {
+          "alights": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "boards": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "bucket_ist": {
+            "description": "HH:MM, IST (30-min slot start)",
+            "type": "string"
+          }
+        },
+        "required": [
+          "bucket_ist",
+          "boards",
+          "alights"
+        ],
+        "type": "object"
+      },
       "AdminFeaturesBody": {
         "additionalProperties": false,
         "properties": {
@@ -1118,6 +1269,24 @@
         ],
         "type": "object"
       },
+      "ComplianceSummary": {
+        "additionalProperties": false,
+        "properties": {
+          "crew_licences_expiring_30d": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "vehicle_docs_expiring_30d": {
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "vehicle_docs_expiring_30d",
+          "crew_licences_expiring_30d"
+        ],
+        "type": "object"
+      },
       "CreateBody": {
         "additionalProperties": false,
         "properties": {
@@ -1770,20 +1939,56 @@
             "format": "int32",
             "type": "integer"
           },
+          "active_trips": {
+            "items": {
+              "$ref": "#/components/schemas/ActiveTrip"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "activity_buckets": {
+            "items": {
+              "$ref": "#/components/schemas/ActivityBucket"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
           "alerts": {
             "$ref": "#/components/schemas/DashboardAlertsStruct"
           },
           "buses": {
             "$ref": "#/components/schemas/DashboardBusesStruct"
           },
+          "compliance": {
+            "$ref": "#/components/schemas/ComplianceSummary"
+          },
           "incidents_open": {
             "description": "open or in progress",
             "format": "int32",
             "type": "integer"
           },
+          "open_alerts": {
+            "items": {
+              "$ref": "#/components/schemas/OpenAlert"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
           "requests_open": {
             "format": "int32",
             "type": "integer"
+          },
+          "riders": {
+            "$ref": "#/components/schemas/RiderSummary"
+          },
+          "sweeps": {
+            "$ref": "#/components/schemas/SweepSummary"
           },
           "trips": {
             "$ref": "#/components/schemas/DashboardTripsStruct",
@@ -1796,7 +2001,13 @@
           "buses",
           "incidents_open",
           "requests_open",
-          "absences_today"
+          "absences_today",
+          "riders",
+          "sweeps",
+          "compliance",
+          "active_trips",
+          "activity_buckets",
+          "open_alerts"
         ],
         "type": "object"
       },
@@ -3656,6 +3867,71 @@
         ],
         "type": "object"
       },
+      "OpenAlert": {
+        "additionalProperties": false,
+        "properties": {
+          "at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "id": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          },
+          "route_code": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "severity": {
+            "enum": [
+              "critical",
+              "high",
+              "normal"
+            ],
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "open",
+              "acknowledged"
+            ],
+            "type": "string"
+          },
+          "trip_id": {
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "vehicle_label": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "severity",
+          "status",
+          "message",
+          "at",
+          "vehicle_label",
+          "route_code",
+          "trip_id"
+        ],
+        "type": "object"
+      },
       "OtpRequestInBody": {
         "additionalProperties": false,
         "properties": {
@@ -4167,11 +4443,17 @@
           "today": {
             "description": "YYYY-MM-DD, IST",
             "type": "string"
+          },
+          "unread_notifications": {
+            "description": "push notifications received in the last 7 days",
+            "format": "int32",
+            "type": "integer"
           }
         },
         "required": [
           "today",
           "language",
+          "unread_notifications",
           "children",
           "announcements"
         ],
@@ -4588,12 +4870,33 @@
               "null"
             ]
           },
+          "bus_label": {
+            "description": "assigned bus label from today's trip else the route",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "bus_reg_no": {
+            "description": "assigned bus registration number from today's trip else the route",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "direction": {
             "enum": [
               "to_school",
               "from_school"
             ],
             "type": "string"
+          },
+          "driver_name": {
+            "description": "assigned driver display name from today's trip else the route",
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "ended_at": {
             "format": "date-time",
@@ -4608,6 +4911,19 @@
           },
           "route": {
             "$ref": "#/components/schemas/ParentRouteRef"
+          },
+          "stage": {
+            "description": "derived Hero Ride Card stage",
+            "enum": [
+              "scheduled",
+              "in_transit",
+              "boarded",
+              "completed",
+              "absent",
+              "cancelled",
+              "none"
+            ],
+            "type": "string"
           },
           "started_at": {
             "format": "date-time",
@@ -4645,12 +4961,16 @@
           "stop",
           "trip_id",
           "status",
+          "stage",
           "planned_start",
           "started_at",
           "ended_at",
           "boarded_at",
           "alighted_at",
-          "absent"
+          "absent",
+          "bus_label",
+          "bus_reg_no",
+          "driver_name"
         ],
         "type": "object"
       },
@@ -5348,6 +5668,39 @@
         },
         "required": [
           "secret"
+        ],
+        "type": "object"
+      },
+      "RiderSummary": {
+        "additionalProperties": false,
+        "properties": {
+          "absent_today": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "alighted_today": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "boarded_today": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "expected_today": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "not_on_bus_today": {
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "expected_today",
+          "boarded_today",
+          "alighted_today",
+          "absent_today",
+          "not_on_bus_today"
         ],
         "type": "object"
       },
@@ -7293,12 +7646,18 @@
               "array",
               "null"
             ]
+          },
+          "unread_notifications": {
+            "description": "push notifications received in the last 7 days",
+            "format": "int32",
+            "type": "integer"
           }
         },
         "required": [
           "today",
           "language",
           "self_absence_enabled",
+          "unread_notifications",
           "student",
           "trips",
           "announcements"
@@ -7458,12 +7817,33 @@
               "null"
             ]
           },
+          "bus_label": {
+            "description": "assigned bus label from today's trip else the route",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "bus_reg_no": {
+            "description": "assigned bus registration number from today's trip else the route",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "direction": {
             "enum": [
               "to_school",
               "from_school"
             ],
             "type": "string"
+          },
+          "driver_name": {
+            "description": "assigned driver display name from today's trip else the route",
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "ended_at": {
             "format": "date-time",
@@ -7478,6 +7858,19 @@
           },
           "route": {
             "$ref": "#/components/schemas/StudentRouteRef"
+          },
+          "stage": {
+            "description": "derived Hero Ride Card stage",
+            "enum": [
+              "scheduled",
+              "in_transit",
+              "boarded",
+              "completed",
+              "absent",
+              "cancelled",
+              "none"
+            ],
+            "type": "string"
           },
           "started_at": {
             "format": "date-time",
@@ -7513,12 +7906,16 @@
           "stop",
           "trip_id",
           "status",
+          "stage",
           "planned_start",
           "started_at",
           "ended_at",
           "boarded_at",
           "alighted_at",
-          "absent"
+          "absent",
+          "bus_label",
+          "bus_reg_no",
+          "driver_name"
         ],
         "type": "object"
       },
@@ -7857,6 +8254,29 @@
           "section",
           "transport",
           "status"
+        ],
+        "type": "object"
+      },
+      "SweepSummary": {
+        "additionalProperties": false,
+        "properties": {
+          "empty_scans_clear": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "left_on_bus_open": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "units_antenna_warn": {
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "empty_scans_clear",
+          "left_on_bus_open",
+          "units_antenna_warn"
         ],
         "type": "object"
       },
@@ -16075,6 +16495,20 @@
     "/api/school/dashboard": {
       "get": {
         "operationId": "dashboard-get",
+        "parameters": [
+          {
+            "description": "optional campus filter (0 or absent = all in scope); out-of-scope or unknown campus returns 404",
+            "explode": false,
+            "in": "query",
+            "name": "campus_id",
+            "schema": {
+              "description": "optional campus filter (0 or absent = all in scope); out-of-scope or unknown campus returns 404",
+              "format": "int64",
+              "minimum": 0,
+              "type": "integer"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "content": {
@@ -16106,6 +16540,26 @@
             },
             "description": "Forbidden"
           },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
           "500": {
             "content": {
               "application/json": {
@@ -16117,7 +16571,7 @@
             "description": "Internal Server Error"
           }
         },
-        "summary": "The dashboard's counts in my scope",
+        "summary": "The interactive dashboard aggregates in my scope (\u003c= 4 SQL statements)",
         "tags": [
           "school"
         ]

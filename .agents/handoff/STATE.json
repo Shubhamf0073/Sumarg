@@ -2,9 +2,9 @@
   "schema_version": 1,
   "project": "Sumarg",
   "milestone": "M8R",
-  "active_task": "M8R.34",
+  "active_task": "M8R.35",
   "active_task_tags": [
-    "opus",
+    "deslop",
     "review"
   ],
   "phase": "IN_PROGRESS",
@@ -14,8 +14,8 @@
   "last_surface": "ide",
   "last_agent": "mgr-eng-lead",
   "last_model": "gemini-4-carbon",
-  "last_updated_utc": "2026-12-27T00:05:00Z",
-  "base_commit": "5caaa7c",
+  "last_updated_utc": "2026-12-27T01:08:00Z",
+  "base_commit": "585c60e",
   "step_limits": {
     "jr-repo-scout": 10,
     "exec-cto": 15,
@@ -45,27 +45,13 @@
     "sec_auditor": "PENDING",
     "customer_india": "PENDING"
   },
-  "modified_files": [
-    "docs/01-scope.md",
-    "docs/02-architecture.md",
-    "docs/08-plan.md",
-    "docs/09-open-questions.md",
-    "docs/15-accounts-and-registrations.md",
-    "firmware/include/build_config.h",
-    "firmware/src/logic/codec.cpp",
-    "firmware/src/logic/codec.h",
-    "firmware/src/logic/codec_impl.h",
-    "firmware/src/logic/rev_r.cpp",
-    "firmware/src/logic/rev_r.h",
-    "firmware/test/test_native_codec/test_main.cpp",
-    "firmware/test/test_native_rev_r/test_main.cpp"
-  ],
+  "modified_files": [],
   "recommended_next": {
-    "surface": "cli",
-    "agent": "qa-verifier",
-    "model": "gemini-4-carbon",
+    "surface": "ide",
+    "agent": "sr-client-ux",
+    "model": "gemini-4-neon",
     "effort": "high",
-    "prompt": "/verify Re-verify M8R.6 (make fw-test: all 9 /break SEV-0/1/2 findings patched in firmware/src/logic/ & build_config.h, 37/37 native C++17 tests passing), then /ship M8R.6 and run /next on M8R.32–M8R.37 (ADRs A40–A41: school|university|trust vocabulary, 4th role student login, and interactive command-center dashboards)."
+    "prompt": "/next Execute M8R.35: Web Portal interactive command-center (/dashboard) & persistent 62%/38% Master-Detail split workspaces (/live, /trips, /fleet, /routes, /students) with pure-SVG charts, DR-07 empty-bus sweep & 4-antenna unit health card, inline alert triage, and 30 s foreground refresh."
   },
   "last_stop_verification": "CLEAN"
 }
