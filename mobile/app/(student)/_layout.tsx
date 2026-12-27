@@ -31,6 +31,10 @@ export default function StudentLayout() {
         name="student-notices"
         options={{ title: t("student.tab.notices"), tabBarIcon: tabIcon("notifications") }}
       />
+      <Tabs.Screen
+        name="student-tracking"
+        options={{ href: null, title: t("tab.tracking") }}
+      />
     </Tabs>
   );
 }

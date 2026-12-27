@@ -8,6 +8,7 @@ import ParentHome from "../../app/(parent)/parent-home";
 import StudentHomeScreen from "../../app/(student)/student-home";
 import StudentNoticesScreen from "../../app/(student)/student-notices";
 import StudentPassScreen from "../../app/(student)/student-pass";
+import StudentTrackingScreen from "../../app/(student)/student-tracking";
 import { requestStudentCode, SignInError, verifyStudentCode } from "../api/auth";
 import { api } from "../api/client";
 import { FEATURES_OFF, resetFeatures } from "../features";
@@ -21,7 +22,12 @@ jest.mock("expo-secure-store", () => ({
   setItemAsync: jest.fn(() => Promise.resolve()),
   deleteItemAsync: jest.fn(() => Promise.resolve()),
 }));
+const mockStudentRedirects: string[] = [];
 jest.mock("expo-router", () => ({
+  Redirect: ({ href }: { href: string }) => {
+    mockStudentRedirects.push(href);
+    return null;
+  },
   router: { push: jest.fn(), replace: jest.fn(), back: jest.fn() },
   useLocalSearchParams: () => ({}),
 }));
@@ -427,5 +433,76 @@ describe("Session store student principal persistence", () => {
     expect(actualStore.currentPrincipal()).toBe("student");
     expect(actualStore.currentToken()).toBe("42.student-tok");
     await actualStore.clearSession();
+  });
+});
+
+describe("Student OpenStreetMap live tracking", () => {
+  afterEach(() => {
+    mockStudentRedirects.length = 0;
+    resetFeatures();
+  });
+
+  it("redirects student-tracking to student-home when live_location is off", async () => {
+    resetFeatures();
+    show(<StudentTrackingScreen />);
+    expect(mockStudentRedirects).toEqual(["/(student)/student-home"]);
+  });
+
+  it("renders OpenStreetMap tiles, route stops, and live bus pin when live_location is on", async () => {
+    mockGet.mockImplementation((path: string) => {
+      if (path === "/api/me") {
+        return ok({
+          client: "student_app",
+          school: { id: 2, code: "demo-uni", name: "Sabarmati Tech", institution_kind: "university" },
+          features: { sos: false, live_location: true, boarding_photos: false },
+        });
+      }
+      if (path === "/api/student/home") {
+        return ok(studentHomeBase);
+      }
+      if (path === "/api/student/live/{route_id}") {
+        return ok({
+          trip_id: 55,
+          route: { id: 1, code: "R-12", name: "Navrangpura Express", polyline: null },
+          bus: { id: 12, reg_no: "GJ-01-XX-1234", label: "Bus 12" },
+          online: true,
+          position: {
+            lat: 23.1605,
+            lon: 72.658,
+            speed_kmh: 32,
+            heading: 65,
+            at: new Date().toISOString(),
+          },
+          next_stop: { id: 9, name: "Infocity Gate", eta_at: new Date(Date.now() + 240_000).toISOString() },
+          stops: [
+            { id: 8, ord: 1, name: "Kudasan", lat: 23.17, lon: 72.64 },
+            { id: 9, ord: 2, name: "Infocity Gate", lat: 23.16, lon: 72.66 },
+          ],
+        });
+      }
+      if (path === "/api/student/trips/{id}") {
+        return ok({
+          id: 55,
+          direction: "to_school",
+          status: "started",
+          route: { id: 1, code: "R-12", name: "Navrangpura Express" },
+          bus_label: "Bus 12",
+          bus_reg_no: "GJ-01-XX-1234",
+          started_at: "2026-12-27T02:00:00Z",
+          ended_at: null,
+          stops: [],
+          boardings: [],
+        });
+      }
+      return Promise.resolve({ response: { ok: false, status: 404 } });
+    });
+
+    // Prime /api/me feature flag first via StudentHomeScreen (shows Track the bus CTA too).
+    show(<StudentHomeScreen />);
+    expect(await screen.findByText("Track the bus")).toBeTruthy();
+
+    show(<StudentTrackingScreen />);
+    expect(await screen.findByText("© OpenStreetMap contributors")).toBeTruthy();
+    expect(screen.getAllByText(/Infocity Gate/).length).toBeGreaterThan(0);
   });
 });

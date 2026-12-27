@@ -2,7 +2,6 @@ import Ionicons from "@expo/vector-icons/Ionicons";
 import { Redirect, router, useLocalSearchParams } from "expo-router";
 import { useMemo } from "react";
 import { RefreshControl, ScrollView, StyleSheet, View } from "react-native";
-import MapView, { Marker, Polyline, PROVIDER_GOOGLE } from "react-native-maps";
 import { ApiError, useHome, useLive, useTrip } from "../../src/api/parent";
 import { type InstitutionKind, useFeatures, useInstitutionKind } from "../../src/features";
 import { instKey, t, tf, tk } from "../../src/i18n";
@@ -20,6 +19,7 @@ import {
   StatusPill,
   s,
 } from "../../src/ui/kit";
+import { type OsmMobilePin, OsmMapView } from "../../src/ui/osm-map";
 import { Text } from "../../src/ui/text";
 import { useTheme } from "../../src/ui/theme";
 
@@ -115,36 +115,33 @@ function TrackingOn() {
         <View style={styles.split}>
           {centre ? (
             <View style={[styles.mapWrap, { borderColor: theme.border }]}>
-              <MapView
-                provider={PROVIDER_GOOGLE}
-                style={styles.map}
-                initialRegion={{
-                  latitude: centre.lat,
-                  longitude: centre.lon,
-                  latitudeDelta: 0.03,
-                  longitudeDelta: 0.03,
-                }}
-              >
-                {line.length > 1 ? (
-                  <Polyline coordinates={line} strokeColor={theme.primary} strokeWidth={4} />
-                ) : null}
-                {myStops.map((st) => (
-                  <Marker
-                    key={st.id}
-                    coordinate={{ latitude: st.lat, longitude: st.lon }}
-                    title={st.name}
-                    pinColor="green"
-                  />
-                ))}
-                {pos ? (
-                  <Marker
-                    coordinate={{ latitude: pos.lat, longitude: pos.lon }}
-                    title={live.data?.bus.label}
-                    pinColor="blue"
-                    rotation={pos.heading ?? 0}
-                  />
-                ) : null}
-              </MapView>
+              <OsmMapView
+                center={{ latitude: centre.lat, longitude: centre.lon }}
+                polyline={line}
+                pins={[
+                  ...myStops.map(
+                    (st): OsmMobilePin => ({
+                      id: `stop-${st.id}`,
+                      latitude: st.lat,
+                      longitude: st.lon,
+                      label: st.name,
+                      tone: "stop",
+                    }),
+                  ),
+                  ...(pos
+                    ? [
+                        {
+                          id: "bus",
+                          latitude: pos.lat,
+                          longitude: pos.lon,
+                          label: live.data?.bus.label,
+                          tone: "bus" as const,
+                          heading: pos.heading,
+                        },
+                      ]
+                    : []),
+                ]}
+              />
             </View>
           ) : (
             <View

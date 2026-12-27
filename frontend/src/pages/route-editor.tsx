@@ -6,6 +6,7 @@ import { type StopIn, type StopsBody, useRouteStops, useSaveStops } from "../api
 import { loadMaps } from "../lib/maps";
 import { can } from "../lib/perms";
 import { useVocab } from "../lib/vocab";
+import { type OsmMarker, OsmSlippyMap } from "../shell/osm-map";
 import { ErrorBanner, LoadingTable, PageHeader, TableWrap } from "../shell/ui";
 
 /** Phase 1 limit (docs/05 §14); the API refuses more. */
@@ -179,9 +180,14 @@ export function RouteEditorPage() {
           onMove={(key, p) => edit(key, { lat: round6(p.lat), lon: round6(p.lon) })}
         />
       ) : (
-        <ErrorBanner
-          tone="info"
-          message="The map isn't configured here (no Maps key); enter each stop's coordinates below."
+        <OsmStopsEditorMap
+          campus={b.campus}
+          campusCode={v.dest.slice(0, 1).toUpperCase()}
+          stops={draft}
+          polyline={positionsSame ? b.polyline : null}
+          editable={canEdit}
+          onAdd={add}
+          onMove={(key, p) => edit(key, { lat: round6(p.lat), lon: round6(p.lon) })}
         />
       )}
       <section className="card mt12">
@@ -202,8 +208,7 @@ export function RouteEditorPage() {
               {draft.length === 0 && (
                 <tr>
                   <td colSpan={canEdit ? 7 : 6} className="mut">
-                    No stops yet.{" "}
-                    {canEdit && (b.maps_key ? "Click the map to add one." : "Add one below.")}
+                    No stops yet. {canEdit && "Click the map to add one, or use Add stop below."}
                   </td>
                 </tr>
               )}
@@ -357,6 +362,62 @@ export function RouteEditorPage() {
         </div>
       )}
     </>
+  );
+}
+
+function OsmStopsEditorMap(props: {
+  campus: LatLon;
+  campusCode: string;
+  stops: Draft[];
+  polyline: string | null | undefined;
+  editable: boolean;
+  onAdd: (p: LatLon) => void;
+  onMove: (key: string, p: LatLon) => void;
+}) {
+  const markers: OsmMarker[] = [
+    {
+      id: "campus",
+      lat: props.campus.lat,
+      lon: props.campus.lon,
+      label: props.campusCode,
+      title: "Campus",
+      tone: "green",
+      kind: "campus",
+    },
+    ...props.stops.map((s, i) => ({
+      id: s.key,
+      lat: s.lat,
+      lon: s.lon,
+      label: String(i + 1),
+      title: `${i + 1}. ${s.name}`,
+      tone: "blue" as const,
+      kind: "stop" as const,
+      draggable: props.editable,
+    })),
+  ];
+  const fallbackLine =
+    !props.polyline && props.stops.length > 0
+      ? [...props.stops.map((s) => ({ lat: s.lat, lon: s.lon })), props.campus]
+      : null;
+  return (
+    <OsmSlippyMap
+      height="clamp(300px, 45vh, 420px)"
+      ariaLabel={
+        props.editable ? "Route map: click to add a stop, drag a stop to move it" : "Route map"
+      }
+      markers={markers}
+      polyline={props.polyline}
+      fitPoints={
+        fallbackLine ?? [
+          props.campus,
+          ...props.stops.map((s) => ({ lat: s.lat, lon: s.lon })),
+        ]
+      }
+      onMapClick={props.editable ? props.onAdd : undefined}
+      onMarkerDragEnd={
+        props.editable ? (id, p) => props.onMove(String(id), p) : undefined
+      }
+    />
   );
 }
 

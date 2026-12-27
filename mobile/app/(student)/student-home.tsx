@@ -1,4 +1,5 @@
 import Ionicons from "@expo/vector-icons/Ionicons";
+import { router } from "expo-router";
 import { useState } from "react";
 import { StyleSheet, TextInput, View } from "react-native";
 import { ApiError } from "../../src/api/parent";
@@ -36,7 +37,7 @@ type DirectionChoice = "to_school" | "from_school" | "both";
 export default function StudentHomeScreen() {
   const theme = useTheme();
   const active = useScreenActive();
-  useFeatures();
+  const features = useFeatures();
   const kind = useInstitutionKind();
   const homeQ = useStudentHome(active);
   const home = homeQ.data;
@@ -106,7 +107,21 @@ export default function StudentHomeScreen() {
       ) : null}
 
       {heroTrip && heroTrip.status !== "none" ? (
-        <HeroRideCard trip={heroTrip} kind={kind} eyebrow={t("ride.nextRide")} />
+        <HeroRideCard trip={heroTrip} kind={kind} eyebrow={t("ride.nextRide")}>
+          {features.live_location && heroTrip.status === "started" ? (
+            <Button
+              compact
+              icon="navigate-outline"
+              label="home.trackBus"
+              onPress={() =>
+                router.push({
+                  pathname: "/(student)/student-tracking",
+                  params: { route_id: String(heroTrip.route.id) },
+                })
+              }
+            />
+          ) : null}
+        </HeroRideCard>
       ) : (
         <Empty text="ride.noLegToday" icon="bus-outline" />
       )}

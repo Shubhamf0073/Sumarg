@@ -29,6 +29,7 @@ import { can } from "../lib/perms";
 import { useVocab } from "../lib/vocab";
 import { ActivityBars, DonutRing } from "../shell/charts";
 import { InspectorKV, InspectorSection, SplitWorkspace, useInspector } from "../shell/inspector";
+import { type OsmMarker, OsmSlippyMap } from "../shell/osm-map";
 import { EmptyState, ErrorBanner, LoadingCards, PageHeader, TableWrap } from "../shell/ui";
 
 type KpiDot = "red" | "amber" | "live";
@@ -633,7 +634,10 @@ export function DashboardPage() {
               {inspectorOpen ? (
                 <>
                   {liveEnabled && canLive && (
-                    <DockedFleetMap focusVehicleId={inspectedTrip?.vehicle_id ?? null} />
+                    <DockedFleetMap
+                      focusVehicleId={inspectedTrip?.vehicle_id ?? null}
+                      onSelectTrip={(tripId) => inspector.openInspector(tripId)}
+                    />
                   )}
                   {tripsBoardCard}
                   <div className="mt12">{triageCard}</div>
@@ -641,7 +645,12 @@ export function DashboardPage() {
               ) : (
                 <div className="dash-ops-layout">
                   <div style={{ minWidth: 0 }}>
-                    {liveEnabled && canLive && <DockedFleetMap focusVehicleId={null} />}
+                    {liveEnabled && canLive && (
+                      <DockedFleetMap
+                        focusVehicleId={null}
+                        onSelectTrip={(tripId) => inspector.openInspector(tripId)}
+                      />
+                    )}
                     {tripsBoardCard}
                   </div>
                   {triageCard}
@@ -954,17 +963,47 @@ function TripInspectorBody(props: {
 
 /**
  * Rendered ONLY when `features.live_location` is enabled and the user has `live` permission.
- * Returns null cleanly if no Maps key is configured (zero broken-map info banner).
+ * Uses Google Maps when `maps_key` is configured, or free zero-key OpenStreetMap tiles otherwise.
  */
-function DockedFleetMap(props: { focusVehicleId: number | null }) {
+function DockedFleetMap(props: {
+  focusVehicleId: number | null;
+  onSelectTrip?: (tripId: number) => void;
+}) {
   const board = useLiveBoard();
+  const buses = board.data?.items ?? [];
   const mapsKey = board.data?.maps_key;
-  if (!mapsKey) return null;
+  const withFix = buses.filter((b) => b.position != null);
+  if (!board.data || withFix.length === 0) return null;
+  if (mapsKey) {
+    return <DockedMapCanvas mapsKey={mapsKey} buses={buses} focus={props.focusVehicleId} />;
+  }
+  const markers: OsmMarker[] = withFix.map((b) => ({
+    id: b.bus.id,
+    lat: b.position?.lat ?? 0,
+    lon: b.position?.lon ?? 0,
+    label: b.trip ? `${b.bus.label} · ${b.trip.route.code}` : b.bus.label,
+    title: `${b.bus.label} (${b.bus.reg_no})`,
+    tone: b.online ? (b.trip ? "green" : "blue") : "muted",
+    heading: b.position?.heading,
+    kind: "bus",
+    selected: props.focusVehicleId === b.bus.id,
+  }));
+  const focused =
+    props.focusVehicleId != null
+      ? withFix.find((b) => b.bus.id === props.focusVehicleId)?.position
+      : null;
   return (
-    <DockedMapCanvas
-      mapsKey={mapsKey}
-      buses={board.data?.items ?? []}
-      focus={props.focusVehicleId}
+    <OsmSlippyMap
+      className="card mb12"
+      height="clamp(240px, 34vh, 320px)"
+      ariaLabel="Live fleet map"
+      markers={markers}
+      focusKey={props.focusVehicleId}
+      focusPoint={focused ? { lat: focused.lat, lon: focused.lon } : null}
+      onSelectMarker={(id) => {
+        const match = withFix.find((b) => b.bus.id === Number(id));
+        if (match?.trip && props.onSelectTrip) props.onSelectTrip(match.trip.id);
+      }}
     />
   );
 }

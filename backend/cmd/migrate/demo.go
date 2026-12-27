@@ -189,10 +189,19 @@ func runSeed(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 			return 1
 		}
 		if !sum.Created {
-			fmt.Fprintf(stdout, "demo %s %q already exists (id %d); nothing changed\n", target.kind, target.code, sum.TenantID)
+			if err := refreshDemoLive(ctx, conn, sum.TenantID, now, pwHash); err != nil {
+				fmt.Fprintf(stderr, "migrate seed (%s live refresh): %v\n", target.code, err)
+				return 1
+			}
+			fmt.Fprintf(stdout, "demo %s %q already exists (id %d); refreshed today's live buses & positions\n",
+				target.kind, target.code, sum.TenantID)
 			continue
 		}
-		fmt.Fprintf(stdout, "demo %s %q (id %d): %d students, %d guardians, %d trips, %d boardings over %d school days\n",
+		if err := refreshDemoLive(ctx, conn, sum.TenantID, now, pwHash); err != nil {
+			fmt.Fprintf(stderr, "migrate seed (%s live refresh): %v\n", target.code, err)
+			return 1
+		}
+		fmt.Fprintf(stdout, "demo %s %q (id %d): %d students, %d guardians, %d trips, %d boardings over %d school days (+ live buses)\n",
 			target.kind, target.code, sum.TenantID, sum.Students, sum.Guardians, sum.Trips, sum.Boardings, sum.Days)
 	}
 	fmt.Fprintln(stdout, "logins: docs/06 §10 & infra/staging/demo-note.md (password DEMO_PASSWORD, crew PIN DEMO_PIN in infra/staging/.env)")
@@ -982,4 +991,268 @@ func pathMetres(pts [][2]float64) float64 {
 		m += 2 * r * math.Asin(math.Sqrt(h))
 	}
 	return m
+}
+
+type liveStopRow struct {
+	id       int64
+	lat, lon float64
+	offsetS  int
+}
+
+type liveNoticePayload struct {
+	TenantID  int64    `json:"tn"`
+	VehicleID int64    `json:"vh"`
+	UnitID    int64    `json:"un"`
+	TripID    *int64   `json:"tr,omitempty"`
+	At        int64    `json:"at"`
+	Lat       float64  `json:"la"`
+	Lon       float64  `json:"lo"`
+	SpeedKmh  *float64 `json:"sp,omitempty"`
+	Heading   *int     `json:"hd,omitempty"`
+	Online    bool     `json:"on"`
+}
+
+// refreshDemoLive idempotently switches tenant_settings.live_location on for a demo tenant, ensures every active
+// demo bus has an installed simulator-compatible unit (hw_rev = 'sim', 4-antenna online status), starts today's
+// morning trip (even on weekends), records boardings at the first two stops, and writes a fresh vehicle_live fix
+// (+ NOTIFY sf_live) so OpenStreetMap fleet and rider tracking views render moving buses immediately on staging.
+func refreshDemoLive(ctx context.Context, conn *pgx.Conn, tenantID int64, now time.Time, secretHash string) error {
+	return pgx.BeginTxFunc(ctx, conn, pgx.TxOptions{}, func(tx pgx.Tx) error {
+		var isDemo bool
+		if err := tx.QueryRow(ctx, `SELECT is_demo FROM tenants WHERE id = $1`, tenantID).Scan(&isDemo); err != nil {
+			return err
+		}
+		if !isDemo {
+			return fmt.Errorf("refused: tenant %d is not a demo tenant", tenantID)
+		}
+		if _, err := tx.Exec(ctx, `UPDATE tenant_settings SET live_location = true, updated_at = $2 WHERE tenant_id = $1`,
+			tenantID, now); err != nil {
+			return fmt.Errorf("enable live_location: %w", err)
+		}
+
+		vRows, err := tx.Query(ctx, `SELECT id FROM vehicles WHERE tenant_id = $1 AND status = 'active' ORDER BY id`, tenantID)
+		if err != nil {
+			return err
+		}
+		var vehicles []int64
+		for vRows.Next() {
+			var id int64
+			if err := vRows.Scan(&id); err != nil {
+				vRows.Close()
+				return err
+			}
+			vehicles = append(vehicles, id)
+		}
+		vRows.Close()
+		if err := vRows.Err(); err != nil {
+			return err
+		}
+
+		today := ymd(now)
+		const onlineStatus = `{"v":1,"online":true,"rdr":{"ok":true,"ant":"1111"}}`
+
+		for vi, vehID := range vehicles {
+			var unitID int64
+			err := tx.QueryRow(ctx, `SELECT id FROM bus_units
+				WHERE tenant_id = $1 AND vehicle_id = $2 AND status = 'installed'`, tenantID, vehID).Scan(&unitID)
+			switch {
+			case err == nil:
+				if _, err := tx.Exec(ctx, `UPDATE bus_units SET last_seen_at = $2, last_status = $3::jsonb WHERE id = $1`,
+					unitID, now, onlineStatus); err != nil {
+					return fmt.Errorf("refresh unit %d: %w", unitID, err)
+				}
+			case errors.Is(err, pgx.ErrNoRows):
+				uid := fmt.Sprintf("SB-%06X", int((tenantID*16+int64(vi+1))&0xFFFFFF))
+				allocAt := now.Add(-24 * time.Hour)
+				if err := tx.QueryRow(ctx, `INSERT INTO bus_units (uid, hw_rev, secret_hash, tenant_id, vehicle_id, status,
+						allocated_at, installed_at, last_seen_at, last_status)
+					VALUES ($1, 'sim', $2, $3, $4, 'installed', $5, $5, $6, $7::jsonb)
+					ON CONFLICT (uid) DO UPDATE
+						SET tenant_id = EXCLUDED.tenant_id,
+						    vehicle_id = EXCLUDED.vehicle_id,
+						    status = 'installed',
+						    allocated_at = COALESCE(bus_units.allocated_at, EXCLUDED.allocated_at),
+						    installed_at = COALESCE(bus_units.installed_at, EXCLUDED.installed_at),
+						    last_seen_at = EXCLUDED.last_seen_at,
+						    last_status = EXCLUDED.last_status
+					RETURNING id`, uid, secretHash, tenantID, vehID, allocAt, now, onlineStatus).Scan(&unitID); err != nil {
+					return fmt.Errorf("install demo unit %s: %w", uid, err)
+				}
+			default:
+				return err
+			}
+
+			var routeID int64
+			var driverCrew, attendantCrew *int64
+			err = tx.QueryRow(ctx, `SELECT id, driver_crew_id, attendant_crew_id FROM routes
+				WHERE tenant_id = $1 AND vehicle_id = $2 AND direction = 'to_school' AND is_active
+				ORDER BY id LIMIT 1`, tenantID, vehID).Scan(&routeID, &driverCrew, &attendantCrew)
+			if errors.Is(err, pgx.ErrNoRows) {
+				continue
+			}
+			if err != nil {
+				return err
+			}
+
+			var tripID int64
+			var activeRouteID int64
+			var startedAt time.Time
+			wantStart := now.Add(-time.Duration(12+vi*2) * time.Minute)
+			err = tx.QueryRow(ctx, `SELECT id, route_id, coalesce(started_at, $3) FROM trips
+				WHERE tenant_id = $1 AND vehicle_id = $2 AND status = 'started'`,
+				tenantID, vehID, wantStart).Scan(&tripID, &activeRouteID, &startedAt)
+			switch {
+			case err == nil:
+				if startedAt.After(now) {
+					startedAt = wantStart
+				}
+				if _, err := tx.Exec(ctx, `UPDATE trips SET unit_id = $3, started_at = $4 WHERE tenant_id = $1 AND id = $2`,
+					tenantID, tripID, unitID, startedAt); err != nil {
+					return err
+				}
+			case errors.Is(err, pgx.ErrNoRows):
+				activeRouteID = routeID
+				startedAt = wantStart
+				if err := tx.QueryRow(ctx, `INSERT INTO trips (tenant_id, route_id, service_date, vehicle_id, unit_id,
+						driver_crew_id, attendant_crew_id, status, started_at, started_by, inspection_ok)
+					VALUES ($1, $2, $3::date, $4, $5, $6, $7, 'started', $8, 'unit', true)
+					ON CONFLICT (tenant_id, route_id, service_date) DO UPDATE
+						SET status = 'started',
+						    vehicle_id = EXCLUDED.vehicle_id,
+						    unit_id = EXCLUDED.unit_id,
+						    started_at = EXCLUDED.started_at,
+						    started_by = 'unit',
+						    ended_at = NULL,
+						    ended_by = NULL,
+						    version = trips.version + 1
+					RETURNING id`,
+					tenantID, routeID, today, vehID, unitID, driverCrew, attendantCrew, startedAt).Scan(&tripID); err != nil {
+					return fmt.Errorf("start demo trip on route %d: %w", routeID, err)
+				}
+			default:
+				return err
+			}
+
+			sRows, err := tx.Query(ctx, `SELECT id, lat, lon, planned_offset_s FROM stops
+				WHERE tenant_id = $1 AND route_id = $2 AND is_active ORDER BY seq`, tenantID, activeRouteID)
+			if err != nil {
+				return err
+			}
+			var stops []liveStopRow
+			for sRows.Next() {
+				var st liveStopRow
+				if err := sRows.Scan(&st.id, &st.lat, &st.lon, &st.offsetS); err != nil {
+					sRows.Close()
+					return err
+				}
+				stops = append(stops, st)
+			}
+			sRows.Close()
+			if err := sRows.Err(); err != nil {
+				return err
+			}
+			if len(stops) == 0 {
+				continue
+			}
+
+			reached := min(2, len(stops)-1)
+			if reached < 1 {
+				reached = 1
+			}
+			reachedStopIDs := make([]int64, 0, reached)
+			for si := 0; si < reached; si++ {
+				arr := startedAt.Add(time.Duration(stops[si].offsetS) * time.Second)
+				if arr.After(now.Add(-2 * time.Minute)) {
+					arr = startedAt.Add(time.Duration(si*3+1) * time.Minute)
+				}
+				dep := arr.Add(45 * time.Second)
+				if _, err := tx.Exec(ctx, `INSERT INTO trip_stops (tenant_id, trip_id, stop_id, arrived_at, departed_at)
+					VALUES ($1, $2, $3, $4, $5)
+					ON CONFLICT (tenant_id, trip_id, stop_id) DO UPDATE
+						SET arrived_at = EXCLUDED.arrived_at, departed_at = EXCLUDED.departed_at`,
+					tenantID, tripID, stops[si].id, arr, dep); err != nil {
+					return fmt.Errorf("trip stop %d: %w", stops[si].id, err)
+				}
+				reachedStopIDs = append(reachedStopIDs, stops[si].id)
+			}
+
+			if _, err := tx.Exec(ctx, `INSERT INTO boardings (tenant_id, trip_id, student_id, unit_id, kind, method,
+					at, stop_id, lat, lon, source_key)
+				SELECT s.tenant_id, $2, s.id, $3, 'board', 'rfid',
+				       ts.arrived_at + interval '15 seconds', s.to_stop_id, st.lat, st.lon,
+				       'demo-live:' || $2::text || ':' || s.id::text || ':board'
+				FROM students s
+				JOIN stops st ON st.tenant_id = s.tenant_id AND st.id = s.to_stop_id
+				JOIN trip_stops ts ON ts.tenant_id = s.tenant_id AND ts.trip_id = $2 AND ts.stop_id = s.to_stop_id
+				WHERE s.tenant_id = $1 AND s.status = 'active' AND s.transport
+				  AND s.to_route_id = $4 AND s.to_stop_id = ANY($5)
+				  AND NOT EXISTS (
+				      SELECT 1 FROM absences ab
+				      WHERE ab.tenant_id = s.tenant_id AND ab.student_id = s.id AND ab.on_date = $6::date
+				        AND ab.direction IN ('to_school', 'both')
+				  )
+				ON CONFLICT (tenant_id, source_key) DO NOTHING`,
+				tenantID, tripID, unitID, activeRouteID, reachedStopIDs, today); err != nil {
+				return fmt.Errorf("live boardings on trip %d: %w", tripID, err)
+			}
+
+			fromIdx := reached - 1
+			toIdx := min(reached, len(stops)-1)
+			fromSt, toSt := stops[fromIdx], stops[toIdx]
+			const frac = 0.55
+			lat := round5(fromSt.lat + (toSt.lat-fromSt.lat)*frac)
+			lon := round5(fromSt.lon + (toSt.lon-fromSt.lon)*frac)
+			brg := int(math.Round(math.Atan2(toSt.lon-fromSt.lon, toSt.lat-fromSt.lat)*180/math.Pi)) % 360
+			if brg < 0 {
+				brg += 360
+			}
+			hdg16 := int16(brg)
+			spd32 := float32(26 + (vi%4)*3)
+			spd64 := float64(spd32)
+			fixAt := now.Add(-15 * time.Second)
+			if !fixAt.After(startedAt) {
+				fixAt = startedAt.Add(time.Second)
+			}
+			nextStopID := toSt.id
+			etaNext := now.Add(3 * time.Minute)
+
+			if _, err := tx.Exec(ctx, `INSERT INTO vehicle_live (tenant_id, vehicle_id, unit_id, trip_id, at, lat, lon,
+					speed_kmh, heading, next_stop_id, eta_next_at, online)
+				VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, true)
+				ON CONFLICT (tenant_id, vehicle_id) DO UPDATE
+					SET unit_id = EXCLUDED.unit_id,
+					    trip_id = EXCLUDED.trip_id,
+					    at = EXCLUDED.at,
+					    lat = EXCLUDED.lat,
+					    lon = EXCLUDED.lon,
+					    speed_kmh = EXCLUDED.speed_kmh,
+					    heading = EXCLUDED.heading,
+					    next_stop_id = EXCLUDED.next_stop_id,
+					    eta_next_at = EXCLUDED.eta_next_at,
+					    online = true`,
+				tenantID, vehID, unitID, tripID, fixAt, lat, lon, spd32, hdg16, nextStopID, etaNext); err != nil {
+				return fmt.Errorf("upsert vehicle_live for vehicle %d: %w", vehID, err)
+			}
+
+			noticeBytes, err := json.Marshal(liveNoticePayload{
+				TenantID:  tenantID,
+				VehicleID: vehID,
+				UnitID:    unitID,
+				TripID:    &tripID,
+				At:        fixAt.Unix(),
+				Lat:       lat,
+				Lon:       lon,
+				SpeedKmh:  &spd64,
+				Heading:   &brg,
+				Online:    true,
+			})
+			if err != nil {
+				return err
+			}
+			if _, err := tx.Exec(ctx, `SELECT pg_notify('sf_live', $1)`, string(noticeBytes)); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
 }

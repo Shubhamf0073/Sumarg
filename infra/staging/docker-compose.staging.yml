@@ -17,6 +17,8 @@ x-staging-app: &staging-app
   image: sumarg-staging-backend:local
   pull_policy: never              # built by `staging.sh up` (the api service's build section), never pulled
   platform: ${STAGING_PLATFORM:-linux/arm64}
+  environment:
+    LIVE_LOCATION_ENABLED: "true" # staging showcases zero-key OpenStreetMap fleet & rider tracking on demo + demo-uni
   volumes: !override
     - ${DATA_DIR:-../../.data/staging}/files:/data/files
 

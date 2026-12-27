@@ -43,13 +43,16 @@ code **`demo`** (K-12 school) or **`demo-uni`** (university):
 | **Office** (`demo` or `demo-uni`) | `9800000001` – `9800000004` | the demo password |
 
 **What you will see:** interactive command-center dashboard (trip & rider accountability rings, 30-min IST boarding
-cadence, empty-bus sweep & 4-antenna unit health, 1-click alert triage), `62% / 38%` Master-Detail split inspectors
-across Live, Trips, Fleet, Routes and Students, and on mobile the live-ticking IST Digital Campus Bus Pass, Hero Live
-Ride Card, Journey Stepper, absences, alerts, incidents, parent requests and announcements.
+cadence, empty-bus sweep & 4-antenna unit health, 1-click alert triage, and docked **OpenStreetMap** live fleet map),
+`62% / 38%` Master-Detail split inspectors across Live, Trips, Fleet, Routes (interactive OpenStreetMap stop editor)
+and Students, and on mobile the live-ticking IST Digital Campus Bus Pass, Hero Live Ride Card, live OpenStreetMap
+`"Track the bus"` view (Parent & Student), Journey Stepper, absences, alerts, incidents, parent requests and
+announcements.
 
-**What is switched off in Phase 1**, matching the first live installations: the live bus map & ETA (switched on per
-institution once its AIS-140 GPS tracker feed is connected), student boarding photos (Rev R units have no camera), and
-SOS. Push notifications are off in the staging APK.
+**What is switched off in Phase 1**, matching the first live Rev R installations: student boarding photos (Rev R units
+have no camera) and SOS. Live bus maps & ETA are switched **on** for `demo` and `demo-uni` in staging using active
+simulated buses; on a real campus they turn on once its AIS-140 GPS tracker feed is connected. Push notifications are
+off in the staging APK.
 
 **Availability:** the staging server runs on Shubham's laptop through a Cloudflare Tunnel; if a page does not load, it
 is asleep — message Shubham.

@@ -7,6 +7,7 @@ import { formatTime } from "../lib/dates";
 import { loadMaps } from "../lib/maps";
 import { useVocab } from "../lib/vocab";
 import { InspectorKV, InspectorSection, SplitWorkspace, useInspector } from "../shell/inspector";
+import { type OsmMarker, OsmSlippyMap } from "../shell/osm-map";
 import { EmptyState, ErrorBanner, LoadingTable, PageHeader, TableWrap } from "../shell/ui";
 
 /** A fix older than this shows as stale (units send every 10 s moving, every 60 s parked). */
@@ -158,15 +159,22 @@ export function LivePage() {
           )
         }
       >
-        {mapsKey && (
-          <BusMap
-            mapsKey={mapsKey}
-            buses={buses}
-            focus={inspector.inspectId}
-            onSelectBus={(id) => inspector.openInspector(id)}
-          />
-        )}
-        <section className={mapsKey ? "card mt12" : "card"}>
+        {liveEnabled &&
+          (mapsKey ? (
+            <BusMap
+              mapsKey={mapsKey}
+              buses={buses}
+              focus={inspector.inspectId}
+              onSelectBus={(id) => inspector.openInspector(id)}
+            />
+          ) : (
+            <OsmFleetBoardMap
+              buses={buses}
+              focus={inspector.inspectId}
+              onSelectBus={(id) => inspector.openInspector(id)}
+            />
+          ))}
+        <section className={liveEnabled ? "card mt12" : "card"}>
           <div className="card-h">
             <span className="card-t num">
               {counts.on_trip} of {buses.length} buses on a trip
@@ -364,6 +372,36 @@ function BusInspectorBody(props: {
         </div>
       </InspectorSection>
     </>
+  );
+}
+
+function OsmFleetBoardMap(props: {
+  buses: BoardBus[];
+  focus: number | null;
+  onSelectBus: (busId: number) => void;
+}) {
+  const withFix = props.buses.filter((b) => b.position != null);
+  const markers: OsmMarker[] = withFix.map((b) => ({
+    id: b.bus.id,
+    lat: b.position?.lat ?? 0,
+    lon: b.position?.lon ?? 0,
+    label: b.trip ? `${b.bus.label} · ${b.trip.route.code}` : b.bus.label,
+    title: `${b.bus.label} (${b.bus.reg_no})`,
+    tone: b.online ? (b.trip ? "green" : "blue") : "muted",
+    heading: b.position?.heading,
+    kind: "bus",
+    selected: props.focus === b.bus.id,
+  }));
+  const focused =
+    props.focus != null ? withFix.find((b) => b.bus.id === props.focus)?.position : null;
+  return (
+    <OsmSlippyMap
+      ariaLabel="Live bus map"
+      markers={markers}
+      focusKey={props.focus}
+      focusPoint={focused ? { lat: focused.lat, lon: focused.lon } : null}
+      onSelectMarker={(id) => props.onSelectBus(Number(id))}
+    />
   );
 }
 

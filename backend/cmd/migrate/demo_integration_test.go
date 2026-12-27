@@ -257,3 +257,76 @@ func TestSeedUniversityDemo(t *testing.T) {
 		t.Fatalf("%d cross-tenant rows in university demo", cross)
 	}
 }
+
+// TestRefreshDemoLive verifies that refreshDemoLive switches live_location on, installs 4-antenna online simulator
+// units, starts today's morning trips even on a Sunday, populates vehicle_live with fixes newer than trip start,
+// stays idempotent on repeat runs, and preserves two-school tenant isolation.
+func TestRefreshDemoLive(t *testing.T) {
+	url := os.Getenv("TEST_PLATFORM_URL")
+	if url == "" {
+		t.Skip("TEST_PLATFORM_URL not set")
+	}
+	ctx := t.Context()
+	conn, err := pgx.Connect(ctx, url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = conn.Close(ctx) })
+	pwHash, err := argon2id.Hash("demo-password-123")
+	if err != nil {
+		t.Fatal(err)
+	}
+	pinHash, err := argon2id.Hash("042917")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Sunday 27 Dec 2026, 13:15 IST = 07:45 UTC.
+	sunday := time.Date(2026, 12, 27, 7, 45, 0, 0, time.UTC)
+
+	k12Code := "demo-live-" + strings.ToLower(rand.Text()[:8])
+	uniCode := "demo-uni-live-" + strings.ToLower(rand.Text()[:8])
+	k12, err := seedDemo(ctx, conn, k12Code, sunday, pwHash, pinHash)
+	if err != nil {
+		t.Fatal(err)
+	}
+	uni, err := seedUniversityDemo(ctx, conn, uniCode, sunday, pwHash, pinHash)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for range 2 { // idempotent across re-runs
+		if err := refreshDemoLive(ctx, conn, k12.TenantID, sunday, pwHash); err != nil {
+			t.Fatalf("refreshDemoLive k12: %v", err)
+		}
+		if err := refreshDemoLive(ctx, conn, uni.TenantID, sunday, pwHash); err != nil {
+			t.Fatalf("refreshDemoLive uni: %v", err)
+		}
+	}
+
+	for _, tc := range []struct {
+		name     string
+		tenantID int64
+		wantBus  int
+	}{
+		{"k12", k12.TenantID, 4},
+		{"uni", uni.TenantID, 2},
+	} {
+		var liveOn bool
+		var units, startedTrips, liveFixes, liveBoardings int
+		if err := conn.QueryRow(ctx, `SELECT
+			(SELECT live_location FROM tenant_settings WHERE tenant_id = $1),
+			(SELECT count(*) FROM bus_units WHERE tenant_id = $1 AND status = 'installed'
+			   AND coalesce(last_status->>'online' = 'true', false)),
+			(SELECT count(*) FROM trips WHERE tenant_id = $1 AND status = 'started' AND service_date = '2026-12-27'),
+			(SELECT count(*) FROM vehicle_live vl JOIN trips tr ON tr.tenant_id = vl.tenant_id AND tr.id = vl.trip_id
+			   WHERE vl.tenant_id = $1 AND vl.online AND vl.at >= tr.started_at),
+			(SELECT count(*) FROM boardings WHERE tenant_id = $1 AND source_key LIKE 'demo-live:%')`,
+			tc.tenantID).Scan(&liveOn, &units, &startedTrips, &liveFixes, &liveBoardings); err != nil {
+			t.Fatal(err)
+		}
+		if !liveOn || units != tc.wantBus || startedTrips != tc.wantBus || liveFixes != tc.wantBus || liveBoardings == 0 {
+			t.Fatalf("%s live state wrong: liveOn=%v units=%d started=%d fixes=%d boardings=%d (want %d buses)",
+				tc.name, liveOn, units, startedTrips, liveFixes, liveBoardings, tc.wantBus)
+		}
+	}
+}
