@@ -3,6 +3,7 @@ package worker
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -11,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/Shubhamf0073/previa-school-fleet/backend/internal/config"
+	base "github.com/Shubhamf0073/previa-school-fleet/backend/platform/config"
 )
 
 func newWA(t *testing.T, srv *httptest.Server, buf *bytes.Buffer) *WhatsAppCloud {
@@ -45,7 +47,7 @@ func TestWhatsAppRequestShape(t *testing.T) {
 		t.Fatalf("request: %+v", got)
 	}
 	// One channel per code: a successful WhatsApp send never also logs the code, and logs the number masked.
-	if out := buf.String(); strings.Contains(out, "482913") || strings.Contains(out, "9825477411") || !strings.Contains(out, "98xxxxx411") {
+	if out := buf.String(); strings.Contains(out, "482913") || strings.Contains(out, "9825477411") || !strings.Contains(out, "******7411") {
 		t.Fatalf("log: %s", out)
 	}
 }
@@ -114,12 +116,50 @@ func TestDemoGuardSenders(t *testing.T) {
 }
 
 func TestNewWhatsAppSender(t *testing.T) {
-	cfg := config.Config{SMSProvider: config.SMSWhatsApp, WhatsAppAllowedTo: []string{"+91 98254 77411"}}
+	cfg := config.Config{SMSProvider: config.SMSWhatsApp, WhatsAppAllowedTo: []string{"+91 98254 77411"},
+		WhatsAppToken: "tok-secret-9"}
+	cfg.AppEnv = base.EnvStaging
 	s, err := NewSMSSender(cfg, slog.New(slog.DiscardHandler))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if wa, ok := s.(*WhatsAppCloud); !ok || !wa.Allowed["9825477411"] {
-		t.Fatalf("sender: %#v", s)
+	wa, ok := s.(*WhatsAppCloud)
+	if !ok || !wa.Allowed["9825477411"] {
+		t.Fatal("not a WhatsApp sender with the normalized allowlist")
+	}
+	// L1: the token never prints, whatever the verb.
+	if out := fmt.Sprintf("%v %+v %#v", wa, wa, wa); strings.Contains(out, "tok-secret-9") {
+		t.Fatalf("token leaked: %s", out)
+	}
+	// L2: the constructor itself refuses production even if config validation were bypassed.
+	cfg.AppEnv = base.EnvProduction
+	if _, err := NewSMSSender(cfg, slog.New(slog.DiscardHandler)); err == nil {
+		t.Fatal("whatsapp sender built for production")
+	}
+}
+
+// L3: masks keep only the last four digits and never panic on short input.
+func TestMaskMobile(t *testing.T) {
+	for in, want := range map[string]string{"9825477411": "******7411", "12": "******", "": "******"} {
+		if got := maskMobile(in); got != want {
+			t.Errorf("%q: %q", in, got)
+		}
+	}
+}
+
+// L4: a redirect is never followed (the bearer token stays on one host).
+func TestWhatsAppRefusesRedirect(t *testing.T) {
+	var hits atomic.Int32
+	other := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { hits.Add(1) }))
+	defer other.Close()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, other.URL, http.StatusTemporaryRedirect)
+	}))
+	defer srv.Close()
+	var buf bytes.Buffer
+	wa := newWA(t, srv, &buf)
+	wa.Client = &http.Client{CheckRedirect: noRedirect}
+	if err := wa.send(t.Context(), OTPSMS{Mobile: "9825477411", Code: "123123"}); err == nil || hits.Load() != 0 {
+		t.Fatalf("err %v hits %d", err, hits.Load())
 	}
 }

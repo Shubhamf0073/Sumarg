@@ -8,6 +8,8 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+
+	base "github.com/Shubhamf0073/previa-school-fleet/backend/platform/config"
 )
 
 // WhatsApp Cloud API (docs/02 A43): the staging-only login-code channel until DLT SMS is live. It sends from Meta's
@@ -24,7 +26,7 @@ const (
 // WhatsAppCloud sends the code with an approved AUTHENTICATION-category copy-code template: the body's {{1}} and
 // the copy-code button both carry the code, and nothing else (no school, child or route, docs/07 §3).
 type WhatsAppCloud struct {
-	Token         string
+	Token         base.Secret // prints as [redacted]; revealed only into the Authorization header
 	PhoneNumberID string
 	Template      string
 	Lang          string
@@ -35,9 +37,9 @@ type WhatsAppCloud struct {
 	BaseURL       string // tests; empty = graph.facebook.com
 }
 
-// OnlyReachesConsentedTesters: this sender messages only allowlisted testers (everyone else gets the stub log), so
-// demo schools may use it (worker.OTPSender's demo guard).
-func (w *WhatsAppCloud) OnlyReachesConsentedTesters() bool { return true }
+// onlyReachesConsentedTesters: this sender messages only allowlisted testers (everyone else gets the stub log), so
+// demo schools may use it (worker.OTPSender's demo guard). Unexported so no type outside this package can opt in.
+func (w *WhatsAppCloud) onlyReachesConsentedTesters() bool { return true }
 
 func (w *WhatsAppCloud) SendOTP(ctx context.Context, m OTPSMS) error {
 	if !w.Allowed[m.Mobile] {
@@ -111,7 +113,7 @@ func (w *WhatsAppCloud) send(ctx context.Context, m OTPSMS) error {
 	if err != nil {
 		return fmt.Errorf("whatsapp: request: %w", err)
 	}
-	req.Header.Set("Authorization", "Bearer "+w.Token)
+	req.Header.Set("Authorization", "Bearer "+w.Token.Reveal())
 	req.Header.Set("Content-Type", "application/json")
 	resp, err := w.Client.Do(req)
 	if err != nil {
@@ -119,6 +121,7 @@ func (w *WhatsAppCloud) send(ctx context.Context, m OTPSMS) error {
 		return fmt.Errorf("whatsapp: send: %w", err)
 	}
 	defer resp.Body.Close()
+	defer func() { _, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4096)) }() // drain for connection reuse
 	// Only the message id and Meta's numeric error code are read: error.message and error_data can echo the number.
 	var out struct {
 		Messages []struct {
@@ -135,10 +138,14 @@ func (w *WhatsAppCloud) send(ctx context.Context, m OTPSMS) error {
 	return nil
 }
 
-// maskMobile keeps the first two and last three digits (98xxxxx411) so an operator can tell testers apart.
+// maskMobile keeps only the last four digits, the same mask as the stub log, so two log lines never combine into
+// more of the number.
 func maskMobile(m string) string {
-	if len(m) != 10 {
-		return "**********"
+	if len(m) < 4 {
+		return "******"
 	}
-	return m[:2] + "xxxxx" + m[7:]
+	return "******" + m[len(m)-4:]
 }
+
+// noRedirect: Meta's Graph API never redirects a send; refusing redirects keeps the bearer token on one host.
+func noRedirect(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }

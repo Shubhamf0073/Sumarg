@@ -13,6 +13,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/Shubhamf0073/previa-school-fleet/backend/internal/config"
+	base "github.com/Shubhamf0073/previa-school-fleet/backend/platform/config"
 )
 
 // OTPSMS is one login-code SMS: the DLT OTP template (docs/15 §5) with the code and the school's short name.
@@ -49,6 +50,10 @@ func NewSMSSender(cfg config.Config, log *slog.Logger) (SMSSender, error) {
 		return &MSG91{APIKey: cfg.SMSAPIKey.Reveal(), TemplateID: cfg.SMSDLTTemplateOTP,
 			InviteTemplateID: cfg.SMSDLTTemplateInvite, Client: &http.Client{Timeout: smsTimeout}}, nil
 	case config.SMSWhatsApp:
+		// Defense in depth: config.Validate already refuses this provider outside local and staging (docs/02 A43).
+		if cfg.AppEnv != base.EnvLocal && cfg.AppEnv != base.EnvStaging {
+			return nil, fmt.Errorf("SMS_PROVIDER=%s refused for APP_ENV=%s (docs/02 A43)", config.SMSWhatsApp, cfg.AppEnv)
+		}
 		list, err := cfg.WhatsAppAllowlist()
 		if err != nil {
 			return nil, err
@@ -57,9 +62,10 @@ func NewSMSSender(cfg config.Config, log *slog.Logger) (SMSSender, error) {
 		for _, m := range list {
 			allowed[m] = true
 		}
-		return &WhatsAppCloud{Token: cfg.WhatsAppToken.Reveal(), PhoneNumberID: cfg.WhatsAppPhoneNumberID,
+		return &WhatsAppCloud{Token: cfg.WhatsAppToken, PhoneNumberID: cfg.WhatsAppPhoneNumberID,
 			Template: cfg.WhatsAppTemplateOTP, Lang: cfg.WhatsAppTemplateLang, Allowed: allowed,
-			Fallback: StubSMS{Log: log}, Log: log, Client: &http.Client{Timeout: smsTimeout}}, nil
+			Fallback: StubSMS{Log: log}, Log: log,
+			Client: &http.Client{Timeout: smsTimeout, CheckRedirect: noRedirect}}, nil
 	default:
 		return nil, fmt.Errorf("SMS_PROVIDER=%s is not built yet (use %s)", cfg.SMSProvider, config.SMSMsg91)
 	}
@@ -81,19 +87,19 @@ func dltVar(s string) string {
 // (neither reaches a real person), which is the only reason logging a code is acceptable here.
 type StubSMS struct{ Log *slog.Logger }
 
-// OnlyReachesConsentedTesters: the stub reaches nobody (it only logs), so demo schools may use it.
-func (s StubSMS) OnlyReachesConsentedTesters() bool { return true }
+// onlyReachesConsentedTesters: the stub reaches nobody (it only logs), so demo schools may use it.
+func (s StubSMS) onlyReachesConsentedTesters() bool { return true }
 
 func (s StubSMS) SendOTP(ctx context.Context, m OTPSMS) error {
 	s.Log.InfoContext(ctx, "stub sms: login code (APP_ENV=local or staging)",
-		slog.String("mobile", "******"+m.Mobile[len(m.Mobile)-4:]), slog.String("code", m.Code),
+		slog.String("mobile", maskMobile(m.Mobile)), slog.String("code", m.Code),
 		slog.String("school", dltVar(m.School)))
 	return nil
 }
 
 func (s StubSMS) SendInvite(ctx context.Context, m InviteSMS) error {
 	s.Log.InfoContext(ctx, "stub sms: invite (APP_ENV=local or staging)",
-		slog.String("mobile", "******"+m.Mobile[len(m.Mobile)-4:]), slog.String("school", dltVar(m.School)),
+		slog.String("mobile", maskMobile(m.Mobile)), slog.String("school", dltVar(m.School)),
 		slog.String("school_code", m.Code))
 	return nil
 }

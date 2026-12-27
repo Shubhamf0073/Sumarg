@@ -200,6 +200,6 @@ func oneRow(n int64, err error) error {
 // reachesOnlyTesters reports whether the sender can reach nobody but consenting testers: the stub (logs only) and
 // the WhatsApp test channel (allowlist + stub fallback). Both are refused by config outside local and staging.
 func reachesOnlyTesters(s SMSSender) bool {
-	t, ok := s.(interface{ OnlyReachesConsentedTesters() bool })
-	return ok && t.OnlyReachesConsentedTesters()
+	t, ok := s.(interface{ onlyReachesConsentedTesters() bool })
+	return ok && t.onlyReachesConsentedTesters()
 }
