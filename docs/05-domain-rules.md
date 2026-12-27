@@ -447,6 +447,17 @@ the child gets a `request_update` push; audited. Approving changes nothing by it
 staff make the change on the student or guardian by hand. One open request per child per kind,
 whichever guardian sent it; every guardian of the child sees the child's requests (sender by name).
 
+Student self-absence (M8R.33, docs/02 A40; human decision 2026-12-27):
+- Gated behind **both** `tenant_settings.student_login_enabled` and `tenant_settings.student_self_absence` (both default
+  `false` so K-12 primary schools stay guardian-only until explicitly turned on).
+- Follows the exact same date window (`today .. today + 30 days` IST), `06:00` morning / `12:00` afternoon IST cutoff,
+  and non-overlapping direction rule as parent absences. Recorded with `absences.by_student = true` and
+  `guardian_id = NULL`.
+- Cancel boundary: a student may cancel only their own student-marked absence (`by_student = true`); attempting to
+  cancel a parent-marked absence returns `409 parent_marked_absence`. Guardians and transport staff may cancel either.
+- Co-notification: creating or cancelling a student self-absence atomically queues localized (`en`/`gu`/`hi`)
+  attribution pushes (`"(marked by student)"`) to every active linked guardian of that student in the same transaction.
+
 ## 9. Retention (docs/07 §3)
 *(Rev R, 2026-12-18: units take no boarding photos; `photo_retention_days` then covers incident photos only.)*
 Boarding photos `photo_retention_days` (default 30; a shortened setting applies to photos already kept); raw
@@ -510,6 +521,19 @@ settled code-SMS rows are deleted by the worker after 24 h (the sealed code is w
   secret, the backoff and the cap all get the same 422. Success clears `must_change_secret` and the failure run,
   ends the user's other sessions (this one stays), spends unused set-password links, and writes `audit_log`.
 - Support view: Previa support gets a 30-min read-only session (`InTenantReadOnly`), shown in the school's audit.
+- Multi-institution vocabulary & 4th mobile role `student` (M8R.32–M8R.33, docs/02 A40; human decision 2026-12-27):
+  - `tenants.institution_kind IN ('school','university','trust')` (default `'school'`, exposed on `GET /api/me`) adapts
+    post-login UI labels (`To school` → `To campus`, `Admission no.` → `Enrollment no.`, `Class` → `Dept / Sem`) across
+    `en`/`gu`/`hi` while keeping `/api/school/*` wire paths, `school_code`, and SQL enums (`to_school`, `from_school`,
+    `arrived_school`, `school_days`) frozen.
+  - Student OTP sign-in (`POST /api/student/auth/otp/{send,verify}`) requires all three gates:
+    `tenant_settings.student_login_enabled = true`, `students.status = 'active' AND students.transport AND students.app_access`,
+    and a partial-unique 10-digit Indian `students.mobile`. Challenges use `otp_challenges.scope = 'student'` (domain-separated
+    HMAC from parent OTPs while sharing the per-mobile hourly SMS rate cap) and answer identically (`200` on send) for
+    unknown or ineligible mobiles (no oracle). Verified sessions (`client = 'student_app'`, 90 days, install-bound)
+    reach only self-scoped `/api/student/*` endpoints (`404 not_found` on any foreign student/route/trip or disabled
+    switch) and are revoked immediately whenever `student_login_enabled`, `app_access`, `transport`, `status`, or
+    `students.mobile` changes.
 
 ## 11. Packages and billing (Previa → school)
 - Package = 12 months from `period_start`; `students_committed` × `price_per_student_paise` (GST-inclusive by

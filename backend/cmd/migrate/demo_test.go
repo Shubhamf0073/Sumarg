@@ -101,3 +101,23 @@ func TestDemoShape(t *testing.T) {
 		}
 	}
 }
+
+func TestUniversityDemoShape(t *testing.T) {
+	if len(demoUniBuses) != 2 {
+		t.Fatalf("%d uni buses, want 2", len(demoUniBuses))
+	}
+	riders := 0
+	for _, b := range demoUniBuses {
+		seen := map[string]bool{}
+		for _, s := range b.stops {
+			if seen[s] {
+				t.Errorf("%s: stop %q twice", b.label, s)
+			}
+			seen[s] = true
+		}
+		riders += len(b.stops) * demoRidersPerStop
+	}
+	if riders != 32 {
+		t.Errorf("uni riders = %d, want 32", riders)
+	}
+}

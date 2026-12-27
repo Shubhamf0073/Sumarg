@@ -176,4 +176,84 @@ func TestStagingGuardRefusesLiveSchool(t *testing.T) {
 	if _, err := seedDemo(ctx, conn, code, time.Now(), "x", "y"); err == nil || !strings.Contains(err.Error(), "not a demo") {
 		t.Fatalf("seedDemo over a real school: %v", err)
 	}
+	if _, err := seedUniversityDemo(ctx, conn, code, time.Now(), "x", "y"); err == nil || !strings.Contains(err.Error(), "not a demo") {
+		t.Fatalf("seedUniversityDemo over a real school: %v", err)
+	}
+}
+
+// TestSeedUniversityDemo verifies M8R.37: two UGC university demo tenants seeded side by side with
+// institution_kind = 'university', student_login_enabled + student_self_absence, 32 app_access students with
+// 10-digit mobiles and 24-hex UHF EPC cards, standing by_student self-absence, zero photos, idempotency, and
+// strict tenant isolation.
+func TestSeedUniversityDemo(t *testing.T) {
+	url := os.Getenv("TEST_PLATFORM_URL")
+	if url == "" {
+		t.Skip("TEST_PLATFORM_URL not set")
+	}
+	ctx := t.Context()
+	conn, err := pgx.Connect(ctx, url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = conn.Close(ctx) })
+	pwHash, err := argon2id.Hash("demo-password-123")
+	if err != nil {
+		t.Fatal(err)
+	}
+	pinHash, err := argon2id.Hash("042917")
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Date(2026, 12, 16, 4, 30, 0, 0, time.UTC)
+
+	var ids []int64
+	for range 2 {
+		code := "demo-uni-it-" + strings.ToLower(rand.Text()[:8])
+		sum, err := seedUniversityDemo(ctx, conn, code, now, pwHash, pinHash)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !sum.Created || sum.Students != 32 || sum.Trips != 20 || sum.Days != 5 {
+			t.Fatalf("%s: %+v", code, sum)
+		}
+		again, err := seedUniversityDemo(ctx, conn, code, now, pwHash, pinHash)
+		if err != nil || again.Created || again.TenantID != sum.TenantID {
+			t.Fatalf("second run: %+v %v", again, err)
+		}
+		ids = append(ids, sum.TenantID)
+
+		var kind, board string
+		var loginOn, selfAbsOn bool
+		var appStudents, epc24Cards, selfAbsences, photos, openAlerts int
+		if err := conn.QueryRow(ctx, `SELECT
+			t.institution_kind, coalesce(t.board, ''),
+			ts.student_login_enabled, ts.student_self_absence,
+			(SELECT count(*) FROM students s WHERE s.tenant_id = t.id AND s.app_access AND s.mobile ~ '^92000[0-9]{5}$'),
+			(SELECT count(*) FROM rfid_cards rc WHERE rc.tenant_id = t.id AND length(rc.uid) = 24),
+			(SELECT count(*) FROM absences a WHERE a.tenant_id = t.id AND a.by_student AND a.guardian_id IS NULL),
+			(SELECT count(*) FROM boardings b WHERE b.tenant_id = t.id AND b.photo_file_id IS NOT NULL),
+			(SELECT count(*) FROM alerts al WHERE al.tenant_id = t.id AND al.status = 'open')
+			FROM tenants t JOIN tenant_settings ts ON ts.tenant_id = t.id
+			WHERE t.id = $1`, sum.TenantID).Scan(&kind, &board, &loginOn, &selfAbsOn, &appStudents, &epc24Cards,
+			&selfAbsences, &photos, &openAlerts); err != nil {
+			t.Fatal(err)
+		}
+		if kind != "university" || board != "UGC" || !loginOn || !selfAbsOn ||
+			appStudents != 32 || epc24Cards != 32 || selfAbsences != 1 || photos != 0 || openAlerts != 1 {
+			t.Fatalf("%s university shape wrong: kind=%s board=%s login=%v selfAbs=%v appStudents=%d epc24=%d selfAbsences=%d photos=%d open=%d",
+				code, kind, board, loginOn, selfAbsOn, appStudents, epc24Cards, selfAbsences, photos, openAlerts)
+		}
+	}
+
+	var cross int
+	if err := conn.QueryRow(ctx, `SELECT
+		(SELECT count(*) FROM boardings b JOIN trips t ON t.id = b.trip_id WHERE b.tenant_id = ANY($1)
+		   AND t.tenant_id <> b.tenant_id) +
+		(SELECT count(*) FROM students s JOIN stops st ON st.id = s.to_stop_id WHERE s.tenant_id = ANY($1)
+		   AND st.tenant_id <> s.tenant_id)`, ids).Scan(&cross); err != nil {
+		t.Fatal(err)
+	}
+	if cross != 0 {
+		t.Fatalf("%d cross-tenant rows in university demo", cross)
+	}
 }

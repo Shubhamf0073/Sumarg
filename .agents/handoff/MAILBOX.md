@@ -34,3 +34,9 @@ Append concise baton-pass tickets here via `/handoff-surface` whenever work shif
 - **ACTION**:
   1. In **`agy` CLI**, run `make fw-test` + `make agy-verify` (`/verify`, and `make agy-break` re-check if desired) on **`M8R.6`**, then `make agy-ship` (`/ship`) to close `M8R.6`.
   2. Immediately continue in **`agy` CLI** with `make agy-next` (`/next`) to execute **`M8R.32` → `M8R.37`** in vertical-slice order (`00041_institution_kind.sql` → `00042_student_login.sql` + `/api/student/*` → dashboard aggregate APIs → Web interactive cockpit & split drawers → 4-role mobile + Live Digital Bus Pass → multi-institution staging demo seed).
+
+### [DONE] 2026-12-27 — M8R.6 + M8R.32–M8R.37 Verified & Shipped Locally on `main`
+- **FROM**: `IDE / CLI @mgr-eng-lead + Carbon Gates (@sec-auditor, @qa-verifier, @chaos-breaker, @security-hacker, @customer-india)`
+- **FOR**: `CLI @sr-firmware-hw` (`M8R.17`) & `Human (/add-dependency Maven sign-off for android/ + ios/)`
+- **SNAPSHOT**: Shipped `M8R.6` (`979bcd9`, `make fw-test` `37/37`), `M8R.32` (`211d00d`, `00041_institution_kind.sql` + `en`/`gu`/`hi` adaptive vocabulary), `M8R.33` (`585c60e`, `00042_student_login.sql` + `/api/student/*` + `/hack` fixes), `M8R.34` (`a1ce688`, aggregate dashboard/home APIs `p95=41ms`), `M8R.35` (`5a806fa`, pure-SVG command center + `62%/38%` split workspaces), `M8R.36` (`47511ef`, 4-role Expo mobile + live-ticking IST Digital Campus Bus Pass; paired `android/` `:app:testStagingDebugUnitTest` & `ios/` Swift 6 `swift build` verified in working tree awaiting `2026-12-26` Maven `/add-dependency` sign-off), and `M8R.37` (`demo` + `demo-uni` staging seed & DPDP/privacy/store sweep).
+- **NEXT**: Run `make agy-next` (`/next`) in `agy` CLI to execute `M8R.17` (Rev R hardware record & review tooling), or approve `android/gradle/libs.versions.toml` Maven dependencies via `/add-dependency` to commit the staged `android/` + `ios/` native apps.

@@ -2,19 +2,19 @@
   "schema_version": 1,
   "project": "Sumarg",
   "milestone": "M8R",
-  "active_task": "M8R.37",
+  "active_task": "M8R.17",
   "active_task_tags": [
     "review"
   ],
-  "phase": "IN_PROGRESS",
+  "phase": "READY",
   "hold": false,
   "strict_surface_lock": false,
   "active_writer_surface": "none",
   "last_surface": "ide",
   "last_agent": "mgr-eng-lead",
   "last_model": "gemini-4-carbon",
-  "last_updated_utc": "2026-12-27T01:42:00Z",
-  "base_commit": "5a806fa",
+  "last_updated_utc": "2026-12-27T01:54:00Z",
+  "base_commit": "47511ef",
   "step_limits": {
     "jr-repo-scout": 10,
     "exec-cto": 15,
@@ -47,10 +47,10 @@
   "modified_files": [],
   "recommended_next": {
     "surface": "cli",
-    "agent": "sr-backend-go",
+    "agent": "sr-firmware-hw",
     "model": "gemini-4-neon",
     "effort": "high",
-    "prompt": "/next Execute M8R.37: add university + student-login demo personas alongside K-12 in migrate seed --staging-demo and update docs/05, docs/07 §3, frontend/public/privacy.html, mobile/store/listing.md, and infra/staging/demo-note.md."
+    "prompt": "/next Execute M8R.17: Rev R hardware record and review tooling (hardware/rev-r/SPEC.md + bom.csv matching docs/12 §0, and refresh /hw-design-review & /hw-bringup for Rev R)."
   },
   "last_stop_verification": "CLEAN"
 }

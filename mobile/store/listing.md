@@ -36,6 +36,12 @@ For families & guardians
 • Send stop-change and transport requests to the office
 • English, Gujarati and Hindi
 
+For students (colleges, universities & senior grades where enabled by the institution)
+• Sign in with your institution code and registered student mobile number
+• Show your live-ticking IST Digital Campus Bus Pass on boarding
+• Check today's shuttle or bus status, route schedule and campus announcements
+• Mark an upcoming absence when enabled by your institution (linked parents/guardians are notified automatically)
+
 For drivers, attendants & transport staff
 • Today's trips with a pre-trip safety check before the start
 • The stop list with each student's status
@@ -65,7 +71,7 @@ with `make sim` running:
 5. Report absence
 6. Driver: today's trips and safety check
 7. Driver: stop list with the mark sheet
-8. Driver: SOS confirm
+8. Student: live Digital Campus Bus Pass
 
 ## 2. Privacy answers (draft for M9.5, from docs/07 §3)
 
@@ -79,9 +85,9 @@ has a field for that split, so the answers describe the app's behaviour.
 
 | Data type | Collected | Purpose | Optional | Notes |
 |---|---|---|---|---|
-| Location — precise | yes | App functionality | yes | Crew only, only while a trip is running — including background when screen is locked (`ACCESS_BACKGROUND_LOCATION` + in-app prominent disclosure) solely to detect return to the school campus to end the trip automatically; never shown on a live map, never collected for parents or school staff |
-| Personal info — name | yes | App functionality, account management | no | parent, crew, staff |
-| Personal info — phone number | yes | Account management (OTP sign-in) | no | |
+| Location — precise | yes | App functionality | yes | Crew only, only while a trip is running — including background when screen is locked (`ACCESS_BACKGROUND_LOCATION` + in-app prominent disclosure) solely to detect return to the campus to end the trip automatically; never shown on a live map, never collected for parents, students or office staff |
+| Personal info — name | yes | App functionality, account management | no | parent, student (where enabled by institution), crew, office staff |
+| Personal info — phone number | yes | Account management (OTP / PIN / password sign-in) | no | parent, student (where enabled by institution), crew, office staff |
 | Photos | yes | App functionality | yes | crew incident photos (Rev R takes no child boarding photos) |
 | App activity — other user-generated content | yes | App functionality | yes | absences, requests, incidents |
 | Device or other IDs | yes | App functionality (push) | no | FCM token; crew/staff phone binding |
@@ -89,7 +95,7 @@ has a field for that split, so the answers describe the app's behaviour.
 
 ### Google Play — Background Location Declaration (`ACCESS_BACKGROUND_LOCATION`, M8R.30)
 - **Feature**: Automatic school-bus trip completion when the bus returns to the school campus while the driver's phone is locked in their pocket.
-- **Who**: Authenticated bus crew (driver / attendant) only — parents and school desk staff are never prompted and never run background location.
+- **Who**: Authenticated bus crew (driver / attendant) only — parents, students, and transport office staff are never prompted and never run background location.
 - **Prominent Disclosure**: Shown in-app in `en`/`gu`/`hi` before requesting location permission, explaining background collection during a running trip only; declining `"Allow all the time"` never blocks starting a trip or taking attendance.
 - **Stop Guarantee**: Foreground service and background location updates stop automatically as soon as the trip ends, the server answers `409 trip_not_started`, or the user signs out.
 

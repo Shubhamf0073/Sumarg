@@ -6,39 +6,50 @@
 
 ---
 
-**Sumarg** is Previa Softwares' school-transport product. Every bus gets a boarding unit. The unit sees each student
-get on and off and checks the cabin after every stop. Schools see it in a web portal, and parents and bus crew in one
-phone app. This is a **demo with made-up data**: one school (code `demo`), 4 buses, 8 routes and 64 students. Every
-name is a label such as "Student-7" or "Parent A of Student-7". Nothing here reaches a real child or parent.
+**Sumarg** is Previa Softwares' campus and school-transport platform. Every bus or shuttle gets a tapless Rev R UHF
+boarding unit that records each rider getting on and off and sweeps the cabin after stops and after parking.
+Institutions run operations in the web command center, and parents, students, bus crew, and transport office staff use
+one unified mobile app.
 
-**School portal:** https://staging-sumarg.previasoftwares.com (school code `demo`)
+This staging environment holds **two made-up demo institutions** (zero real personal data; every person is a role label
+such as `Student-1` or `Parent A of Student-1`, and no real SMS or pushes are sent):
+- **K-12 School (`demo`)**: 2 campuses (Bopal & Satellite), 4 buses, 8 routes, 64 students (guardian-only app access).
+- **University (`demo-uni`)**: 2 campuses (Engineering & Law/Management), 2 shuttles, 4 routes, 32 students with
+  **Student** app sign-in, live-ticking IST Digital Campus Bus Pass, and student self-absence enabled.
 
-| Sign in as | Mobile number | With |
+**Web command center:** https://staging-sumarg.previasoftwares.com (institution code `demo` or `demo-uni`)
+
+| Sign in as (works for both `demo` and `demo-uni`) | Mobile number | With |
 |---|---|---|
 | Owner | 9800000001 | the demo password |
 | Admin | 9800000002 | the demo password |
-| Transport Manager, Bopal campus | 9800000003 | the demo password |
-| Transport Manager, Satellite campus | 9800000004 | the demo password |
+| Transport Manager, Campus 1 | 9800000003 | the demo password |
+| Transport Manager, Campus 2 | 9800000004 | the demo password |
 
 **Phone app (Android):** https://expo.dev/accounts/previasoftwares-in/projects/sumarg/builds/c1f1a26e-5ba0-4ba6-b916-586168ae1b1c
-Open the link on the phone, download it and allow the install. The demo app is called "Sumarg Staging" and installs
-next to the real app, if you have that too. The iPhone app comes through TestFlight later. Until then, ask for a screen
-recording.
+Open the link on the phone, download it and allow the install ("Sumarg Staging" installs alongside production builds).
+The iPhone app comes through TestFlight once the Apple organization account is active; ask for a screen recording until
+then.
 
-In the app, enter school code `demo`. Drivers and attendants tap **"Driver or attendant? Sign in with your PIN"**
-at the bottom of the first screen. The first screen itself is the parent sign-in, which uses a one-time code.
+In the app, pick your role (`Parent · Student · Crew · Office`) at the top of the sign-in screen and enter institution
+code **`demo`** (K-12 school) or **`demo-uni`** (university):
 
-| Sign in as | Mobile number | With |
+| Role & institution | Mobile number | With |
 |---|---|---|
-| Driver of Bus 1–4 | 9800000101 – 9800000104 | the demo PIN |
-| Attendant of Bus 1–4 | 9800000201 – 9800000204 | the demo PIN |
-| Parent (e.g. Parent A of Student-1) | 9100000001, 9100000002, 9100000005, 9100000006, 9100000007, … (brothers and sisters share parents, so some numbers are skipped) | a one-time code: ask Shubham during the demo (the demo sends no SMS) |
+| **Parent** (`demo` or `demo-uni`) | `9100000001`, `9100000002`, `9100000005`, `9100000006`, … (siblings share parents) | one-time code: ask Shubham during the demo (staging sends no real SMS) |
+| **Student** (`demo-uni` university) | `9200000001` – `9200000032` (e.g. `Student-1` on `9200000001`) | one-time code: ask Shubham during the demo |
+| **Crew — Driver** (`demo`: Bus 1–4; `demo-uni`: Shuttle 1–2) | `9800000101` – `9800000104` (`demo-uni`: `101`–`102`) | the demo PIN |
+| **Crew — Attendant** (`demo`: Bus 1–4; `demo-uni`: Shuttle 1–2) | `9800000201` – `9800000204` (`demo-uni`: `201`–`202`) | the demo PIN |
+| **Office** (`demo` or `demo-uni`) | `9800000001` – `9800000004` | the demo password |
 
-**What you will see:** routes and stops, today's and past trips, who got on and off the bus, absences,
-alerts, incidents, parent requests and announcements. While the demo is up, simulated buses run the routes on weekday mornings and afternoons.
+**What you will see:** interactive command-center dashboard (trip & rider accountability rings, 30-min IST boarding
+cadence, empty-bus sweep & 4-antenna unit health, 1-click alert triage), `62% / 38%` Master-Detail split inspectors
+across Live, Trips, Fleet, Routes and Students, and on mobile the live-ticking IST Digital Campus Bus Pass, Hero Live
+Ride Card, Journey Stepper, absences, alerts, incidents, parent requests and announcements.
 
-**What is not in this version yet**, as for the first schools: the live bus map, arrival times, boarding photos and
-SOS. The live map comes once the bus's GPS tracker is connected. Push notifications are off in the demo app.
+**What is switched off in Phase 1**, matching the first live installations: the live bus map & ETA (switched on per
+institution once its AIS-140 GPS tracker feed is connected), student boarding photos (Rev R units have no camera), and
+SOS. Push notifications are off in the staging APK.
 
-**Availability:** the demo server runs on a laptop for now. If a page does not load, it is switched off, so message
-Shubham.
+**Availability:** the staging server runs on Shubham's laptop through a Cloudflare Tunnel; if a page does not load, it
+is asleep — message Shubham.

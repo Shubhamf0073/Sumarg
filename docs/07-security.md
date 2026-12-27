@@ -61,6 +61,20 @@ the app API · MDM-style app attestation (Play Integrity / App Attest) for drive
   the notice when M8R.2 goes live, together with the parent live map, ETA and stop names (`features.live_location` from
   `GET /api/me`: config `LIVE_LOCATION_ENABLED` and the school's `tenant_settings.live_location`, M8R.11 — the notice
   goes out before either is turned on for a school).
+- **Multi-institution & optional Student app login (M8R.32–M8R.33, M8R.36–M8R.37, docs/02 A40, 2026-12-27):**
+  - Institutions (`tenants.institution_kind IN ('school','university','trust')`) remain the data fiduciary; Previa
+    remains the data processor. `student_login_enabled` and `student_self_absence` both default to **`false`**, so K-12
+    schools keep minor students off direct app sign-in unless the institution explicitly enables student login and
+    enrolls individual students (`students.app_access = true` + 10-digit `students.mobile`).
+  - **Self-only `404` scope & minimization:** a `student_app` session sees only that student's own profile, last 4 hex
+    characters of their active UHF card (`card_last4` on the live-ticking IST Digital Campus Bus Pass — never the full
+    raw EPC or linked guardian phone numbers), own assigned routes/trips/boardings, own notifications, and own absences;
+    every foreign or disabled resource returns `404 not_found`. Student phones **never** collect or transmit GPS
+    location.
+  - **Audit & revocation hygiene:** disabling `student_login_enabled` or `app_access`, changing `status`/`transport`, or
+    rotating `students.mobile` revokes `sessions` for that student in the same transaction; append-only `audit_log`
+    records boolean flags (`has_mobile`, `mobile_changed`) rather than raw student phone numbers; student self-absence
+    creation and cancellation atomically co-notify active linked guardians.
 
 ## 4. Threats specific to this product
 

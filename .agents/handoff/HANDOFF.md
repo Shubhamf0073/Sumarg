@@ -4,13 +4,13 @@
 
 ## Current Snapshot
 - **Milestone**: `M8R` (Rev R tapless UHF boarding unit, vendor GPS, no SOS)
-- **Last Completed Task**: `M8R.36` — *4-role Mobile interactive dashboards + `Student` role & Live Digital Bus Pass*
-- **Active Task**: `M8R.37` — *Multi-institution staging demo seed & DPDP/docs sweep* (`[review]`)
-- **Next Candidate Task**: `M8R.17` — *Rev R hardware record and review tooling* (`[review]`)
+- **Last Completed Task**: `M8R.37` — *Multi-institution staging demo seed & DPDP/docs sweep*
+- **Active Task**: `M8R.17` — *Rev R hardware record and review tooling* (`[review]`)
+- **Next Candidate Task**: `M8R.18` — *Onboarding for Rev R (`onboarding/` only)* (`[review]`)
 - **Hold Mode**: `false` (Active Antigravity multi-agent workflow enabled)
 - **Active Writer Lock**: `none`
 
-## Carbon Adversarial, Verification & Customer Gates (for `M8R.37`)
+## Carbon Adversarial, Verification & Customer Gates (for `M8R.17`)
 - **Resilience & Traffic Challenger (`chaos-breaker` on Carbon)**: `PENDING`
 - **Adversarial AppSec Auditor (`security-hacker` on Carbon)**: `PENDING`
 - **Code & Integration (`qa-verifier` on Carbon)**: `PENDING`
