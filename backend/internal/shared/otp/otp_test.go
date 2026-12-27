@@ -64,6 +64,16 @@ func TestHashBindsSchoolMobileAndKey(t *testing.T) {
 	if bytes.Contains(h, []byte("123456")) {
 		t.Fatal("hash contains the code")
 	}
+	// Scope isolation (M8R.33): parent and student hashes never match each other.
+	hs := a.HashScoped(1, "student", "9800000001", "123456")
+	if !a.MatchesScoped(hs, 1, "student", "9800000001", "123456") {
+		t.Fatal("student hash does not match student scope")
+	}
+	if a.MatchesScoped(h, 1, "student", "9800000001", "123456") ||
+		a.MatchesScoped(hs, 1, "parent", "9800000001", "123456") ||
+		a.Matches(hs, 1, "9800000001", "123456") {
+		t.Fatal("cross-scope OTP hash matched")
+	}
 }
 
 func TestSealOpen(t *testing.T) {

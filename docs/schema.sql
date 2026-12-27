@@ -258,7 +258,9 @@ CREATE TABLE tenant_settings (
     school_days                smallint[] NOT NULL DEFAULT '{1,2,3,4,5}'   -- ISO weekdays (1 = Mon) with trips (docs/05 §1)
                                CHECK (cardinality(school_days) BETWEEN 1 AND 7
                                       AND school_days <@ '{1,2,3,4,5,6,7}'::smallint[]),
-    live_location              boolean  NOT NULL DEFAULT false    -- parents' live map/ETA/stop names, with config LIVE_LOCATION_ENABLED (M8R.11)
+    live_location              boolean  NOT NULL DEFAULT false,   -- parents' live map/ETA/stop names, with config LIVE_LOCATION_ENABLED (M8R.11)
+    student_login_enabled      boolean  NOT NULL DEFAULT false,   -- student app OTP login (M8R.33, A40)
+    student_self_absence       boolean  NOT NULL DEFAULT false    -- students may mark/cancel own absences (M8R.33, A40)
 );
 
 CREATE TABLE campuses (
@@ -493,8 +495,13 @@ CREATE TABLE students (
     left_on             date,
     version             integer NOT NULL DEFAULT 1,
     created_at          timestamptz NOT NULL DEFAULT now(),
+    mobile              text    CONSTRAINT students_mobile_check CHECK (mobile ~ '^[6-9][0-9]{9}$'),
+    app_access          boolean NOT NULL DEFAULT false,           -- student app OTP login (M8R.33, A40)
+    language            text    NOT NULL DEFAULT 'en'             -- student app/push language (M8R.33)
+                        CONSTRAINT students_language_check CHECK (language IN ('en','gu','hi')),
     UNIQUE (tenant_id, id),
     UNIQUE (tenant_id, admission_no),
+    CONSTRAINT students_app_access_mobile CHECK (NOT app_access OR mobile IS NOT NULL),
     FOREIGN KEY (tenant_id, campus_id)     REFERENCES campuses (tenant_id, id),
     FOREIGN KEY (tenant_id, to_route_id)   REFERENCES routes (tenant_id, id),
     FOREIGN KEY (tenant_id, to_stop_id)    REFERENCES stops (tenant_id, id),
@@ -504,6 +511,8 @@ CREATE TABLE students (
 CREATE INDEX students_name_trgm ON students USING gin (name gin_trgm_ops);
 CREATE INDEX students_to_route ON students (tenant_id, to_route_id) WHERE status = 'active' AND transport;
 CREATE INDEX students_from_route ON students (tenant_id, from_route_id) WHERE status = 'active' AND transport;
+CREATE UNIQUE INDEX students_active_login_mobile ON students (tenant_id, mobile)
+    WHERE mobile IS NOT NULL AND app_access = true AND status = 'active';
 
 CREATE TABLE rfid_cards (
     id            bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
@@ -571,14 +580,16 @@ CREATE UNIQUE INDEX student_guardians_one_primary ON student_guardians (tenant_i
 
 -- ═══════════════════════════════ Sessions and app identity ═══════════════════════════════
 
-CREATE TABLE sessions (                            -- portal, driver app, parent app and staff app sessions
+CREATE TABLE sessions (                            -- portal, driver, parent, staff and student app sessions
     id                 bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     tenant_id          bigint  NOT NULL REFERENCES tenants(id),
     token_hash         bytea   NOT NULL UNIQUE,
     user_id            bigint,
     guardian_id        bigint,
     platform_user_id   bigint  REFERENCES platform_users(id),    -- Previa support view (read-only)
-    client             text    NOT NULL CHECK (client IN ('web','driver_app','parent_app','staff_app')), -- staff_app: owner/admin/transport manager in the app (A36)
+    client             text    NOT NULL
+                       CONSTRAINT sessions_client_check
+                       CHECK (client IN ('web','driver_app','parent_app','staff_app','student_app')), -- staff_app: A36; student_app: A40
     install_id         text,                                     -- random id per app install (push + device binding)
     read_only          boolean NOT NULL DEFAULT false,
     created_at         timestamptz NOT NULL DEFAULT now(),
@@ -587,28 +598,33 @@ CREATE TABLE sessions (                            -- portal, driver app, parent
     ip                 inet,
     user_agent         text,
     revoked_at         timestamptz,
+    student_id         bigint,
     UNIQUE (tenant_id, id),
     FOREIGN KEY (tenant_id, user_id)     REFERENCES users (tenant_id, id),
     FOREIGN KEY (tenant_id, guardian_id) REFERENCES guardians (tenant_id, id),
-    CONSTRAINT sessions_one_principal CHECK (num_nonnulls(user_id, guardian_id, platform_user_id) = 1)
+    CONSTRAINT sessions_student_fk FOREIGN KEY (tenant_id, student_id) REFERENCES students (tenant_id, id),
+    CONSTRAINT sessions_one_principal CHECK (num_nonnulls(user_id, guardian_id, student_id, platform_user_id) = 1)
 );
 CREATE INDEX sessions_guardian ON sessions (tenant_id, guardian_id) WHERE revoked_at IS NULL;
+CREATE INDEX sessions_student ON sessions (tenant_id, student_id) WHERE revoked_at IS NULL;
 CREATE INDEX sessions_user ON sessions (tenant_id, user_id, install_id) WHERE user_id IS NOT NULL; -- known driver/staff install
 
-CREATE TABLE otp_challenges (                      -- parent login (SMS OTP); one live challenge per mobile
+CREATE TABLE otp_challenges (                      -- parent and student login (SMS OTP); one live challenge per scope + mobile
     id             bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     tenant_id      bigint  NOT NULL REFERENCES tenants(id),
     mobile         text    NOT NULL CHECK (mobile ~ '^[6-9][0-9]{9}$'),
-    code_hash      bytea   NOT NULL,                -- HMAC-SHA256(HKDF(SECRETS_KEY), tenant|mobile|code) — internal/shared/otp
+    code_hash      bytea   NOT NULL,                -- HMAC-SHA256(HKDF(SECRETS_KEY), ...) — internal/shared/otp
     expires_at     timestamptz NOT NULL,            -- 5 min
     attempts       smallint NOT NULL DEFAULT 0 CHECK (attempts <= 5),
     consumed_at    timestamptz,
     created_at     timestamptz NOT NULL DEFAULT now(),
     ip             inet,
+    scope          text    NOT NULL DEFAULT 'parent'
+                   CONSTRAINT otp_challenges_scope_check CHECK (scope IN ('parent','student')),
     UNIQUE (tenant_id, id)
 );
-CREATE INDEX otp_live ON otp_challenges (tenant_id, mobile, created_at DESC) WHERE consumed_at IS NULL;
-CREATE INDEX otp_recent ON otp_challenges (tenant_id, mobile, created_at);   -- per-mobile hourly limit (live or not)
+CREATE INDEX otp_live ON otp_challenges (tenant_id, scope, mobile, created_at DESC) WHERE consumed_at IS NULL;
+CREATE INDEX otp_recent ON otp_challenges (tenant_id, mobile, created_at);   -- per-mobile hourly limit (shared across scopes)
 CREATE INDEX otp_expiry ON otp_challenges (created_at);                      -- worker purge after 24 h
 
 CREATE TABLE push_tokens (
@@ -812,7 +828,9 @@ CREATE TABLE absences (                            -- parent says "not travellin
     reason         text    NOT NULL DEFAULT '',
     created_at     timestamptz NOT NULL DEFAULT now(),
     cancelled_at   timestamptz,
+    by_student     boolean NOT NULL DEFAULT false,
     UNIQUE (tenant_id, id),
+    CONSTRAINT absences_actor CHECK (NOT (by_student AND guardian_id IS NOT NULL)),
     FOREIGN KEY (tenant_id, student_id)  REFERENCES students (tenant_id, id),
     FOREIGN KEY (tenant_id, guardian_id) REFERENCES guardians (tenant_id, id)
 );
@@ -999,15 +1017,18 @@ CREATE TABLE notifications (                       -- outbox for push/SMS (worke
     sent_at          timestamptz,
     error            text,
     created_at       timestamptz NOT NULL DEFAULT now(),
+    student_id       bigint,
     UNIQUE (tenant_id, id),
     UNIQUE (tenant_id, dedupe_key),
     FOREIGN KEY (tenant_id, guardian_id) REFERENCES guardians (tenant_id, id),
     FOREIGN KEY (tenant_id, user_id)     REFERENCES users (tenant_id, id),
-    CONSTRAINT notifications_one_recipient CHECK (num_nonnulls(guardian_id, user_id) = 1)
+    CONSTRAINT notifications_student_fk FOREIGN KEY (tenant_id, student_id) REFERENCES students (tenant_id, id),
+    CONSTRAINT notifications_one_recipient CHECK (num_nonnulls(guardian_id, user_id, student_id) = 1)
 );
 CREATE INDEX notifications_due ON notifications (next_attempt_at) WHERE status = 'queued';
 CREATE INDEX notifications_otp ON notifications (tenant_id, created_at) WHERE event = 'otp';  -- per-school SMS limit, purge
 CREATE INDEX notifications_guardian ON notifications (tenant_id, guardian_id, id) WHERE guardian_id IS NOT NULL;  -- parent app: push history (M5.1a)
+CREATE INDEX notifications_student ON notifications (tenant_id, student_id, id) WHERE student_id IS NOT NULL;     -- student app: push history (M8R.33)
 
 CREATE TABLE announcements (
     id             bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
@@ -1024,17 +1045,23 @@ CREATE TABLE announcements (
     FOREIGN KEY (tenant_id, created_by) REFERENCES users (tenant_id, id)
 );
 
-CREATE TABLE announcement_reads (                  -- a guardian has read an announcement (parent app; M5.1b, docs/04)
+CREATE TABLE announcement_reads (                  -- a guardian or student has read an announcement (M5.1b, M8R.33)
     id               bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     tenant_id        bigint  NOT NULL REFERENCES tenants(id),
-    guardian_id      bigint  NOT NULL,
+    guardian_id      bigint,
     announcement_id  bigint  NOT NULL,
     read_at          timestamptz NOT NULL DEFAULT now(),
+    student_id       bigint,
     UNIQUE (tenant_id, id),
-    UNIQUE (tenant_id, guardian_id, announcement_id),
+    CONSTRAINT announcement_reads_one_reader CHECK (num_nonnulls(guardian_id, student_id) = 1),
     FOREIGN KEY (tenant_id, guardian_id)     REFERENCES guardians (tenant_id, id),
+    CONSTRAINT announcement_reads_student_fk FOREIGN KEY (tenant_id, student_id) REFERENCES students (tenant_id, id),
     FOREIGN KEY (tenant_id, announcement_id) REFERENCES announcements (tenant_id, id)
 );
+CREATE UNIQUE INDEX announcement_reads_guardian ON announcement_reads (tenant_id, guardian_id, announcement_id)
+    WHERE guardian_id IS NOT NULL;
+CREATE UNIQUE INDEX announcement_reads_student ON announcement_reads (tenant_id, student_id, announcement_id)
+    WHERE student_id IS NOT NULL;
 
 CREATE TABLE requests (                            -- parent → school (stop change, pickup change, other)
     id             bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
@@ -1068,7 +1095,8 @@ CREATE TABLE audit_log (
     summary        text    NOT NULL,
     changes        jsonb,
     ip             inet,
-    request_id     text
+    request_id     text,
+    student_id     bigint
 );
 CREATE INDEX audit_entity ON audit_log (tenant_id, entity, entity_id, at);
 CREATE INDEX audit_tenant_id ON audit_log (tenant_id, id);   -- portal audit trail, newest first (M6.2)

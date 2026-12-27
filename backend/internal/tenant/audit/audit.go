@@ -39,6 +39,9 @@ func Record(ctx context.Context, q *tenantq.Queries, p *auth.Principal, e Entry)
 	if p.GuardianID != 0 {
 		params.GuardianID = &p.GuardianID
 	}
+	if p.StudentID != 0 {
+		params.StudentID = &p.StudentID
+	}
 	if e.EntityID != 0 {
 		params.EntityID = &e.EntityID
 	}

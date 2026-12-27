@@ -51,6 +51,26 @@ WHERE r.id = @route_id::bigint
               WHERE sg.tenant_id = r.tenant_id AND sg.guardian_id = @guardian_id::bigint AND sg.is_active
                 AND st.status = 'active' AND r.id IN (st.to_route_id, st.from_route_id));
 
+-- name: StudentLiveRoute :one
+-- Student app → Tracking: the route only if it is one of this student's own active routes — no row → 404;
+-- with the route's running trip and its bus, if any (caller returns 404 when none running).
+SELECT r.id, t.id AS trip_id, t.started_at, t.vehicle_id, v.label AS vehicle_label, v.reg_no,
+       EXISTS (SELECT 1 FROM bus_units u WHERE u.tenant_id = v.tenant_id AND u.vehicle_id = v.id
+                 AND u.status = 'installed' AND u.last_status->>'online' = 'true')::boolean AS online
+FROM routes r
+LEFT JOIN trips t ON t.tenant_id = r.tenant_id AND t.id = (
+    SELECT tr.id FROM trips tr
+    WHERE tr.tenant_id = r.tenant_id AND tr.route_id = r.id AND tr.status = 'started'
+      AND tr.service_date >= (now() AT TIME ZONE 'Asia/Kolkata')::date - 1
+    ORDER BY tr.started_at DESC NULLS LAST, tr.id DESC
+    LIMIT 1)
+LEFT JOIN vehicles v ON v.tenant_id = t.tenant_id AND v.id = t.vehicle_id
+WHERE r.id = @route_id::bigint
+  AND EXISTS (SELECT 1
+              FROM students st
+              WHERE st.tenant_id = r.tenant_id AND st.id = @student_id::bigint AND st.status = 'active'
+                AND r.id IN (st.to_route_id, st.from_route_id));
+
 -- name: CrewLiveTrip :one
 -- Driver app → Trip live (polled every 10 s): the trip only if the caller is its driver or attendant — no row → 404;
 -- online as LiveBoard's.
@@ -79,6 +99,21 @@ SELECT st.id, st.name, COALESCE(st.learned_offset_s, st.planned_offset_s)::integ
              AND s.status = 'active'
              AND ((s.to_route_id = t.route_id AND s.to_stop_id = st.id)
                   OR (s.from_route_id = t.route_id AND s.from_stop_id = st.id))))::boolean AS mine,
+       now()::timestamptz AS now
+FROM trips t
+JOIN stops st ON st.tenant_id = t.tenant_id AND st.route_id = t.route_id AND st.is_active
+LEFT JOIN trip_stops ts ON ts.tenant_id = t.tenant_id AND ts.trip_id = t.id AND ts.stop_id = st.id
+WHERE t.id = @trip_id::bigint
+ORDER BY st.seq;
+
+-- name: StudentTripEtaStops :many
+-- Student app → Tracking: the running trip's active stops in route order, with mine = this student's own stop.
+SELECT st.id, st.name, COALESCE(st.learned_offset_s, st.planned_offset_s)::integer AS offset_s,
+       ts.arrived_at, ts.departed_at, COALESCE(ts.skipped, false)::boolean AS skipped,
+       EXISTS (SELECT 1 FROM students s
+               WHERE s.tenant_id = t.tenant_id AND s.id = @student_id::bigint AND s.status = 'active'
+                 AND ((s.to_route_id = t.route_id AND s.to_stop_id = st.id)
+                      OR (s.from_route_id = t.route_id AND s.from_stop_id = st.id)))::boolean AS mine,
        now()::timestamptz AS now
 FROM trips t
 JOIN stops st ON st.tenant_id = t.tenant_id AND st.route_id = t.route_id AND st.is_active

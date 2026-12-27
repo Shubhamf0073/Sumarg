@@ -70,6 +70,9 @@ type StudentFields struct {
 	SpecialNeedsNote *string `json:"special_needs_note,omitempty" maxLength:"300" doc:"shown to the crew of the child's trips only"`
 	Status           string  `json:"status" enum:"active,left"`
 	LeftOn           *string `json:"left_on,omitempty" format:"date" doc:"a left student's last day (IST); default today, at most today"`
+	Mobile           *string `json:"mobile,omitempty" pattern:"^[6-9][0-9]{9}$" doc:"10-digit Indian mobile for student app OTP login (M8R.33)"`
+	AppAccess        bool    `json:"app_access,omitempty" doc:"allow this student to sign in to the student app (requires mobile)"`
+	Language         string  `json:"language,omitempty" enum:"en,gu,hi" default:"en" doc:"student app and push language"`
 }
 
 // Student is a student as the portal shows it.

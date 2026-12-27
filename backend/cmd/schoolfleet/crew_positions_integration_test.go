@@ -200,15 +200,17 @@ func TestCrewAppWalker(t *testing.T) {
 
 	// 1. Walk every non-crew operation and assert refusal.
 	allowedNonCrew := map[string]bool{
-		"GET " + auth.PathMe:           true,
-		"POST " + auth.PathLogout:      true,
-		"POST " + auth.PathPushToken:   true,
-		"POST " + auth.PathLogin:       true,
-		"POST " + auth.PathPIN:         true,
-		"POST " + auth.PathStaffApp:    true,
-		"POST " + auth.PathOTP:         true,
-		"POST " + auth.PathOTPVerify:   true,
-		"POST " + auth.PathSetPassword: true,
+		"GET " + auth.PathMe:                true,
+		"POST " + auth.PathLogout:           true,
+		"POST " + auth.PathPushToken:        true,
+		"POST " + auth.PathLogin:            true,
+		"POST " + auth.PathPIN:              true,
+		"POST " + auth.PathStaffApp:         true,
+		"POST " + auth.PathOTP:              true,
+		"POST " + auth.PathOTPVerify:        true,
+		"POST " + auth.PathStudentOTPSend:   true,
+		"POST " + auth.PathStudentOTPVerify: true,
+		"POST " + auth.PathSetPassword:      true,
 	}
 	refused := map[int]bool{
 		http.StatusBadRequest: true, http.StatusUnauthorized: true,

@@ -42,16 +42,18 @@ WHERE id = @id AND route_id = @route_id
 FOR SHARE;
 
 -- name: CreateStudent :one
--- Add student. A taken admission no → unique violation (409 duplicate). A left student's left_on is the sent date or
--- today, at most today (IST).
+-- Add student. A taken admission no or active login mobile → unique violation (409 duplicate). A left student's
+-- left_on is the sent date or today, at most today (IST).
 INSERT INTO students (tenant_id, campus_id, admission_no, name, class_name, section, transport, to_route_id,
-                      to_stop_id, from_route_id, from_stop_id, special_needs_note, status, left_on)
+                      to_stop_id, from_route_id, from_stop_id, special_needs_note, status, left_on,
+                      mobile, app_access, language)
 VALUES (app_tenant(), @campus_id, @admission_no, @name, @class_name, @section, @transport, sqlc.narg(to_route_id),
         sqlc.narg(to_stop_id), sqlc.narg(from_route_id), sqlc.narg(from_stop_id), sqlc.narg(special_needs_note),
         @status,
         CASE WHEN @status = 'left'
              THEN LEAST(COALESCE(sqlc.narg(left_on)::date, (now() AT TIME ZONE 'Asia/Kolkata')::date),
-                        (now() AT TIME ZONE 'Asia/Kolkata')::date) END)
+                        (now() AT TIME ZONE 'Asia/Kolkata')::date) END,
+        sqlc.narg(mobile), @app_access, @language)
 RETURNING *;
 
 -- name: UpdateStudent :one
@@ -65,6 +67,7 @@ SET campus_id = @campus_id, admission_no = @admission_no, name = @name, class_na
     left_on = CASE WHEN @status = 'left'
                    THEN LEAST(COALESCE(sqlc.narg(left_on)::date, left_on, (now() AT TIME ZONE 'Asia/Kolkata')::date),
                               (now() AT TIME ZONE 'Asia/Kolkata')::date) END,
+    mobile = sqlc.narg(mobile), app_access = @app_access, language = @language,
     version = version + 1
 WHERE id = @id AND version = @version
 RETURNING *;

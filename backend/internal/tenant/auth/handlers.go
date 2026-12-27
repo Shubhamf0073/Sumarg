@@ -30,7 +30,10 @@ const (
 	// PathOTP and PathOTPVerify are the parent app's sign-in (pre-session, like PathLogin and PathPIN).
 	PathOTP       = "/api/auth/app/otp"
 	PathOTPVerify = "/api/auth/app/otp/verify"
-	PathPushToken = "/api/auth/push-token" // #nosec G101 -- a URL path, not a credential
+	// PathStudentOTPSend and PathStudentOTPVerify are the student app's OTP sign-in (M8R.33, A40).
+	PathStudentOTPSend   = "/api/student/auth/otp/send"
+	PathStudentOTPVerify = "/api/student/auth/otp/verify"
+	PathPushToken        = "/api/auth/push-token" // #nosec G101 -- a URL path, not a credential
 )
 
 // Register adds the auth operations (docs/04 "Auth (all clients)").
@@ -66,8 +69,20 @@ func Register(api huma.API) {
 		Errors:  []int{http.StatusUnauthorized, http.StatusLocked, http.StatusTooManyRequests},
 	}, otpVerifyHandler)
 	huma.Register(api, huma.Operation{
+		OperationID: "student-otp-send", Method: http.MethodPost, Path: PathStudentOTPSend, Tags: []string{"student"},
+		Summary: "Student app sign-in, step 1: school code and mobile → scoped SMS code when enabled and eligible " +
+			"(200 always, anti-oracle)",
+		DefaultStatus: http.StatusOK,
+		Errors:        []int{http.StatusTooManyRequests},
+	}, studentOTPSendHandler)
+	huma.Register(api, huma.Operation{
+		OperationID: "student-otp-verify", Method: http.MethodPost, Path: PathStudentOTPVerify, Tags: []string{"student"},
+		Summary: "Student app sign-in, step 2: scoped SMS code → bearer token bound to the install (90 days, renewed on use)",
+		Errors:  []int{http.StatusUnauthorized, http.StatusLocked, http.StatusTooManyRequests},
+	}, studentOTPVerifyHandler)
+	huma.Register(api, huma.Operation{
 		OperationID: "auth-push-token", Method: http.MethodPost, Path: PathPushToken, Tags: []string{"auth"},
-		Summary:       "Parent / driver / staff app: register this install's FCM token for the signed-in session",
+		Summary:       "Parent / driver / staff / student app: register this install's FCM token for the signed-in session",
 		DefaultStatus: http.StatusNoContent,
 		Errors:        []int{http.StatusUnauthorized, http.StatusForbidden, http.StatusTooManyRequests},
 	}, registerPushToken)
@@ -99,6 +114,14 @@ type guardianBody struct {
 	Name string `json:"name"`
 }
 
+type studentBody struct {
+	ID          int64  `json:"id"`
+	Name        string `json:"name"`
+	AdmissionNo string `json:"admission_no"`
+	ClassName   string `json:"class_name"`
+	Section     string `json:"section"`
+}
+
 type schoolBody struct {
 	ID              int64  `json:"id"`
 	Code            string `json:"code"`
@@ -107,21 +130,25 @@ type schoolBody struct {
 }
 
 type MeBody struct {
-	Client      string        `json:"client" enum:"web,driver_app,parent_app,staff_app"`
+	Client      string        `json:"client" enum:"web,driver_app,parent_app,staff_app,student_app"`
 	User        *userBody     `json:"user,omitempty" doc:"school staff or crew"`
 	Guardian    *guardianBody `json:"guardian,omitempty" doc:"parent"`
+	Student     *studentBody  `json:"student,omitempty" doc:"student"`
 	School      schoolBody    `json:"school"`
 	ReadOnly    bool          `json:"read_only" doc:"suspended school or Previa support view: writes are refused"`
 	Permissions []string      `json:"permissions" doc:"docs/05 §2 code names; a UI hint, the API enforces them"`
-	Features    *FeaturesBody `json:"features,omitempty" doc:"product switches for this school (M8R.11), on GET /api/me only: the apps hide what is off"`
+	Features    *FeaturesBody `json:"features,omitempty" doc:"product switches for this school (M8R.11, M8R.33), on GET /api/me only: the apps hide what is off"`
 }
 
 // FeaturesBody is what the apps and the portal show. Live location and boarding photos are on only when both the
-// server config and the school's setting are (internal/shared/features); SOS follows the config alone.
+// server config and the school's setting are (internal/shared/features); SOS follows the config alone; student
+// toggles come from tenant_settings (M8R.33).
 type FeaturesBody struct {
-	SOS            bool `json:"sos" doc:"crew SOS button, portal siren (config SOS_ENABLED)"`
-	LiveLocation   bool `json:"live_location" doc:"parents' live map, Track the bus, stop names (config LIVE_LOCATION_ENABLED and tenant_settings.live_location)"`
-	BoardingPhotos bool `json:"boarding_photos" doc:"photo links on boardings (config BOARDING_PHOTOS_ENABLED and tenant_settings.photo_on_tap)"`
+	SOS                 bool `json:"sos" doc:"crew SOS button, portal siren (config SOS_ENABLED)"`
+	LiveLocation        bool `json:"live_location" doc:"parents' and students' live map, Track the bus, stop names (config LIVE_LOCATION_ENABLED and tenant_settings.live_location)"`
+	BoardingPhotos      bool `json:"boarding_photos" doc:"photo links on boardings (config BOARDING_PHOTOS_ENABLED and tenant_settings.photo_on_tap)"`
+	StudentLoginEnabled bool `json:"student_login_enabled" doc:"student app OTP login enabled (tenant_settings.student_login_enabled)"`
+	StudentSelfAbsence  bool `json:"student_self_absence" doc:"students may mark and cancel own absences (tenant_settings.student_self_absence)"`
 }
 
 // FeaturesFrom is the response shape of s.
@@ -129,13 +156,31 @@ func FeaturesFrom(s features.Switches) *FeaturesBody {
 	return &FeaturesBody{SOS: s.SOS, LiveLocation: s.LiveLocation, BoardingPhotos: s.BoardingPhotos}
 }
 
+// MeBodyFor returns the MeBody (with Features) for the signed-in principal; used by GET /api/me and GET /api/student/me.
+func MeBodyFor(ctx context.Context, p *Principal) (MeBody, error) {
+	b := meFrom(p)
+	sw, stLogin, stSelfAbs, err := schoolFeaturesAll(ctx)
+	if err != nil {
+		return MeBody{}, err
+	}
+	fb := FeaturesFrom(sw)
+	fb.StudentLoginEnabled = stLogin
+	fb.StudentSelfAbsence = stSelfAbs
+	b.Features = fb
+	return b, nil
+}
+
 func meFrom(p *Principal) MeBody {
 	b := MeBody{Client: p.Client, ReadOnly: p.ReadOnly, Permissions: p.Permissions(),
 		School: schoolBody{ID: p.TenantID, Code: p.TenantCode, Name: p.TenantName,
 			InstitutionKind: institutionKindOrDefault(p.TenantInstitutionKind)}}
-	if p.GuardianID != 0 {
+	switch {
+	case p.GuardianID != 0:
 		b.Guardian = &guardianBody{ID: p.GuardianID, Name: p.Name}
-	} else {
+	case p.StudentID != 0:
+		b.Student = &studentBody{ID: p.StudentID, Name: p.Name, AdmissionNo: p.AdmissionNo,
+			ClassName: p.ClassName, Section: p.Section}
+	default:
 		b.User = &userBody{ID: p.UserID, Name: p.Name, Role: p.Role, CampusID: p.CampusID,
 			MustChangeSecret: p.MustChangeSecret}
 	}
@@ -359,7 +404,33 @@ func otpVerifyHandler(ctx context.Context, in *otpVerifyIn) (*pinLoginOut, error
 	return out, nil
 }
 
-// ── push tokens ──
+// ── student app OTP (M8R.33) ──
+
+func studentOTPSendHandler(ctx context.Context, in *otpRequestIn) (*struct{}, error) {
+	d, err := depsFrom(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return nil, requestStudentOTP(ctx, d, otpRequest{SchoolCode: in.Body.SchoolCode, Mobile: in.Body.Mobile, IP: in.client.ip})
+}
+
+func studentOTPVerifyHandler(ctx context.Context, in *otpVerifyIn) (*pinLoginOut, error) {
+	d, err := depsFrom(ctx)
+	if err != nil {
+		return nil, err
+	}
+	presented, _ := strings.CutPrefix(in.Authorization, "Bearer ")
+	res, err := verifyStudentOTP(ctx, d, otpVerify{
+		SchoolCode: in.Body.SchoolCode, Mobile: in.Body.Mobile, Code: in.Body.Code, InstallID: in.Body.InstallID,
+		Presented: presented, IP: in.client.ip, UserAgent: in.client.userAgent,
+	})
+	if err != nil {
+		return nil, err
+	}
+	out := &pinLoginOut{}
+	out.Body.Token, out.Body.MeBody = res.Token, meFrom(&res.Principal)
+	return out, nil
+}
 
 var errAppOnly = httpx.NewError(http.StatusForbidden, "forbidden", "Push notifications are for the mobile app.")
 
@@ -442,18 +513,16 @@ func me(ctx context.Context, _ *struct{}) (*meOut, error) {
 	if !ok {
 		return nil, ErrUnauthenticated
 	}
-	b := meFrom(p)
-	sw, err := SchoolFeatures(ctx)
+	b, err := MeBodyFor(ctx, p)
 	if err != nil {
 		return nil, fmt.Errorf("auth: me: %w", err)
 	}
-	b.Features = FeaturesFrom(sw)
 	return &meOut{Body: b}, nil
 }
 
 // SchoolFeatures is the request's school's product switches: the server config (features.From) combined with the
-// school's own settings, read in the request transaction. GET /api/me reports them; the parent live and photo
-// endpoints enforce them (M8R.11a). Both server halves off (Phase 1): no query.
+// school's own settings, read in the request transaction. The parent and student live and photo endpoints enforce
+// them (M8R.11a). Both server halves off (Phase 1): no query.
 func SchoolFeatures(ctx context.Context) (features.Switches, error) {
 	sw := features.From(ctx)
 	if !sw.LiveLocation && !sw.BoardingPhotos {
@@ -468,6 +537,19 @@ func SchoolFeatures(ctx context.Context) (features.Switches, error) {
 		return features.Switches{}, fmt.Errorf("school features: %w", err)
 	}
 	return sw.School(st.LiveLocation, st.PhotoOnTap), nil
+}
+
+func schoolFeaturesAll(ctx context.Context) (sw features.Switches, studentLogin, studentSelfAbsence bool, err error) {
+	sw = features.From(ctx)
+	tx, ok := db.TxFrom(ctx)
+	if !ok {
+		return features.Switches{}, false, false, errors.New("auth: features outside the request transaction")
+	}
+	st, err := tenantq.New(tx).SchoolFeatureSettings(ctx)
+	if err != nil {
+		return features.Switches{}, false, false, fmt.Errorf("school features: %w", err)
+	}
+	return sw.School(st.LiveLocation, st.PhotoOnTap), st.StudentLoginEnabled, st.StudentSelfAbsence, nil
 }
 
 // SessionOnly authenticates without opening the request transaction (logout).

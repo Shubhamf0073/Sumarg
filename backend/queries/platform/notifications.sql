@@ -2,25 +2,32 @@
 -- write names the row's tenant.
 
 -- name: ClaimSMS :many
--- Worker → SMS due for sending: parent login codes ('otp') first, then invites ('invite'), each oldest first, so a
--- school inviting every parent at once never holds up a login code. Claimed by pushing next_attempt_at out by a
--- lease, in a short transaction; the SMS is sent after it commits, and each row is settled on its own. A worker that
--- dies mid-send leaves the row to be retried when the lease ends (or skipped as stale). stale: a login code (5 min)
--- has expired, so sending it would be useless; invites don't go stale.
+-- Worker → SMS due for sending: login codes ('otp') first, then invites ('invite'), each oldest first, so a
+-- school inviting every parent at once never holds up a login code. Supports both guardian and student recipients
+-- (M8R.33). Claimed by pushing next_attempt_at out by a lease, in a short transaction; the SMS is sent after it
+-- commits, and each row is settled on its own. stale: a login code (5 min) has expired.
 UPDATE notifications n
 SET next_attempt_at = now() + make_interval(secs => @lease_secs::double precision)
-FROM guardians g, tenants t
-WHERE n.id IN (SELECT q.id FROM notifications q
-               WHERE q.status = 'queued' AND q.channel = 'sms' AND q.event IN ('otp', 'invite')
-                 AND q.next_attempt_at <= now()
-               ORDER BY q.event <> 'otp', q.next_attempt_at
-               LIMIT @row_limit
-               FOR UPDATE SKIP LOCKED)
-  AND g.tenant_id = n.tenant_id AND g.id = n.guardian_id
-  AND t.id = n.tenant_id
-RETURNING n.id, n.tenant_id, n.event, n.dedupe_key, coalesce(n.data ->> 'box', '')::text AS box, n.attempts,
+FROM (SELECT q.id, q.tenant_id,
+             coalesce(g.mobile, st.mobile, '')::text AS mobile,
+             CASE WHEN q.guardian_id IS NOT NULL THEN coalesce(g.app_enabled, false)
+                  ELSE (coalesce(ts.student_login_enabled, false) AND coalesce(st.app_access, false)
+                        AND st.status = 'active' AND coalesce(st.transport, false)) END::boolean AS app_enabled,
+             t.code AS school_code, t.short_name, t.is_demo
+      FROM notifications q
+      JOIN tenants t ON t.id = q.tenant_id
+      LEFT JOIN guardians g ON g.tenant_id = q.tenant_id AND g.id = q.guardian_id
+      LEFT JOIN students st ON st.tenant_id = q.tenant_id AND st.id = q.student_id
+      LEFT JOIN tenant_settings ts ON ts.tenant_id = q.tenant_id
+      WHERE q.status = 'queued' AND q.channel = 'sms' AND q.event IN ('otp', 'invite')
+        AND q.next_attempt_at <= now()
+      ORDER BY q.event <> 'otp', q.next_attempt_at
+      LIMIT @row_limit
+      FOR UPDATE OF q SKIP LOCKED) c
+WHERE n.id = c.id AND n.tenant_id = c.tenant_id
+RETURNING n.id, n.tenant_id, n.student_id, n.event, n.dedupe_key, coalesce(n.data ->> 'box', '')::text AS box, n.attempts,
           (n.event = 'otp' AND n.created_at < now() - interval '5 minutes')::boolean AS stale,
-          g.mobile, g.app_enabled, t.code AS school_code, t.short_name, t.is_demo;
+          c.mobile, c.app_enabled, c.school_code, c.short_name, c.is_demo;
 
 -- name: SettleNotification :execrows
 -- Worker → a row is done (sent, skipped or failed for good). The sealed code is wiped either way.

@@ -15,9 +15,10 @@ import (
 
 // Paths (docs/04).
 const (
-	PathBoard  = "/api/school/live"
-	PathParent = "/api/parent/live/{route_id}"
-	PathCrew   = "/api/crew/trips/{id}/live"
+	PathBoard   = "/api/school/live"
+	PathParent  = "/api/parent/live/{route_id}"
+	PathCrew    = "/api/crew/trips/{id}/live"
+	PathStudent = "/api/student/live/{route_id}"
 )
 
 // Register adds the live operations.
@@ -34,6 +35,11 @@ func Register(api huma.API) {
 			"no_trip); polled every 10 s",
 		Errors: []int{http.StatusUnauthorized, http.StatusForbidden, http.StatusNotFound, http.StatusConflict},
 	}, parent)
+	huma.Register(api, huma.Operation{
+		OperationID: "live-student", Method: http.MethodGet, Path: PathStudent, Tags: []string{"student"},
+		Summary: "Student tracking: own route's bus while live_location is on and a trip is running (else 404); polled every 10 s",
+		Errors:  []int{http.StatusUnauthorized, http.StatusForbidden, http.StatusNotFound},
+	}, student)
 	huma.Register(api, huma.Operation{
 		OperationID: "live-crew", Method: http.MethodGet, Path: PathCrew, Tags: []string{"crew"},
 		Summary: "Own trip's bus position while it runs (else 409 no_trip); polled every 10 s",
@@ -140,6 +146,14 @@ type parentOut struct {
 
 func parent(ctx context.Context, in *parentIn) (*parentOut, error) {
 	l, err := ForParent(ctx, in.RouteID)
+	if err != nil {
+		return nil, err
+	}
+	return &parentOut{noStore, *l}, nil
+}
+
+func student(ctx context.Context, in *parentIn) (*parentOut, error) {
+	l, err := ForStudent(ctx, in.RouteID)
 	if err != nil {
 		return nil, err
 	}

@@ -162,6 +162,69 @@ func ForParent(ctx context.Context, routeID int64) (*ParentLive, error) {
 	return out, nil
 }
 
+// ForStudent is the tracking screen for one of the student's own active routes (else 404), only while live_location
+// is on and a trip on that route is currently 'started' (else 404, matching anti-enumeration rules; M8R.33).
+func ForStudent(ctx context.Context, routeID int64) (*ParentLive, error) {
+	p, q, m, err := start(ctx, perms.Self)
+	if err != nil {
+		return nil, err
+	}
+	sw, err := auth.SchoolFeatures(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if !sw.LiveLocation {
+		return nil, errRouteNotFound
+	}
+	r, err := q.StudentLiveRoute(ctx, routeID, p.StudentID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, errRouteNotFound
+	}
+	if err != nil {
+		return nil, err
+	}
+	if r.TripID == nil || r.VehicleID == nil {
+		return nil, errRouteNotFound
+	}
+	out := &ParentLive{TripLive: TripLive{TripID: *r.TripID,
+		Bus: Bus{ID: *r.VehicleID, Label: deref(r.VehicleLabel), RegNo: deref(r.RegNo)}}}
+	out.Online, out.Position = r.Online, position(m, p.TenantID, *r.VehicleID, r.StartedAt)
+	out.NextStop, out.EtaMyStop, err = studentProgress(ctx, q, *r.TripID, r.StartedAt, p.StudentID)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func studentProgress(ctx context.Context, q *tenantq.Queries, tripID int64, started *time.Time,
+	studentID int64) (*StopRef, *time.Time, error) {
+	if started == nil {
+		return nil, nil, nil
+	}
+	rows, err := q.StudentTripEtaStops(ctx, studentID, tripID)
+	if err != nil || len(rows) == 0 {
+		return nil, nil, err
+	}
+	stops := make([]eta.Stop, len(rows))
+	for i, r := range rows {
+		stops[i] = eta.Stop{ID: r.ID, OffsetS: int(r.OffsetS), Arrived: r.ArrivedAt, Departed: r.DepartedAt,
+			Skipped: r.Skipped}
+	}
+	plan := eta.Compute(stops, *started, rows[0].Now)
+	var next *StopRef
+	if plan.Next >= 0 {
+		next = &StopRef{ID: rows[plan.Next].ID, Name: rows[plan.Next].Name}
+	}
+	var mine *time.Time
+	for i, r := range rows {
+		if e := plan.ETA[i]; r.Mine && e != nil && (mine == nil || e.Before(*mine)) {
+			v := e.UTC()
+			mine = &v
+		}
+	}
+	return next, mine, nil
+}
+
 // ForCrew is the caller's own trip's bus (else 404) while the trip runs (else 409 no_trip).
 func ForCrew(ctx context.Context, tripID int64) (*TripLive, error) {
 	p, q, m, err := start(ctx, perms.CrewTrips)

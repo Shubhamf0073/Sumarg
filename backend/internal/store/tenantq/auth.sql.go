@@ -50,7 +50,7 @@ const consumeOTP = `-- name: ConsumeOTP :exec
 UPDATE otp_challenges SET consumed_at = now() WHERE id = $1
 `
 
-// Parent app → verify code: the code matched; it can't be used again.
+// Parent / student app → verify code: the code matched; it can't be used again.
 func (q *Queries) ConsumeOTP(ctx context.Context, id int64) error {
 	_, err := q.db.Exec(ctx, consumeOTP, id)
 	return err
@@ -60,15 +60,15 @@ const countOTPAttempt = `-- name: CountOTPAttempt :exec
 UPDATE otp_challenges SET attempts = attempts + 1 WHERE id = $1 AND attempts < 5
 `
 
-// Parent app → verify code: the try is counted before the code is compared (max 5 per challenge).
+// Parent / student app → verify code: the try is counted before the code is compared (max 5 per challenge).
 func (q *Queries) CountOTPAttempt(ctx context.Context, id int64) error {
 	_, err := q.db.Exec(ctx, countOTPAttempt, id)
 	return err
 }
 
 const createOTPChallenge = `-- name: CreateOTPChallenge :one
-INSERT INTO otp_challenges (tenant_id, mobile, code_hash, expires_at, ip)
-VALUES (app_tenant(), $1, $2, now() + interval '5 minutes', $3)
+INSERT INTO otp_challenges (tenant_id, scope, mobile, code_hash, expires_at, ip)
+VALUES (app_tenant(), 'parent', $1, $2, now() + interval '5 minutes', $3)
 RETURNING id
 `
 
@@ -80,10 +80,29 @@ func (q *Queries) CreateOTPChallenge(ctx context.Context, mobile string, codeHas
 	return id, err
 }
 
+const createOTPChallengeScoped = `-- name: CreateOTPChallengeScoped :one
+INSERT INTO otp_challenges (tenant_id, scope, mobile, code_hash, expires_at, ip)
+VALUES (app_tenant(), $1, $2, $3, now() + interval '5 minutes', $4)
+RETURNING id
+`
+
+// Parent or student app → request code: valid 5 minutes. Only the HMAC is stored.
+func (q *Queries) CreateOTPChallengeScoped(ctx context.Context, scope string, mobile string, codeHash []byte, ip *netip.Addr) (int64, error) {
+	row := q.db.QueryRow(ctx, createOTPChallengeScoped,
+		scope,
+		mobile,
+		codeHash,
+		ip,
+	)
+	var id int64
+	err := row.Scan(&id)
+	return id, err
+}
+
 const createSession = `-- name: CreateSession :one
-INSERT INTO sessions (tenant_id, token_hash, user_id, guardian_id, client, install_id, read_only, expires_at, ip, user_agent)
-VALUES (app_tenant(), $1, $2, $3, $4, $5,
-        $6, now() + make_interval(secs => $7::double precision), $8, $9)
+INSERT INTO sessions (tenant_id, token_hash, user_id, guardian_id, student_id, client, install_id, read_only, expires_at, ip, user_agent)
+VALUES (app_tenant(), $1, $2, $3, $4, $5, $6,
+        $7, now() + make_interval(secs => $8::double precision), $9, $10)
 RETURNING id
 `
 
@@ -91,6 +110,7 @@ type CreateSessionParams struct {
 	TokenHash    []byte
 	UserID       *int64
 	GuardianID   *int64
+	StudentID    *int64
 	Client       string
 	InstallID    *string
 	ReadOnly     bool
@@ -99,12 +119,13 @@ type CreateSessionParams struct {
 	UserAgent    *string
 }
 
-// Portal / driver app / parent app login: a new session. Only the token's sha256 is stored.
+// Portal / driver app / parent app / staff app / student app login: a new session. Only the token's sha256 is stored.
 func (q *Queries) CreateSession(ctx context.Context, arg CreateSessionParams) (int64, error) {
 	row := q.db.QueryRow(ctx, createSession,
 		arg.TokenHash,
 		arg.UserID,
 		arg.GuardianID,
+		arg.StudentID,
 		arg.Client,
 		arg.InstallID,
 		arg.ReadOnly,
@@ -142,32 +163,46 @@ func (q *Queries) CurrentSchool(ctx context.Context) (CurrentSchoolRow, error) {
 }
 
 const endLiveOTPs = `-- name: EndLiveOTPs :exec
-UPDATE otp_challenges SET consumed_at = now() WHERE mobile = $1 AND consumed_at IS NULL
+UPDATE otp_challenges SET consumed_at = now() WHERE scope = 'parent' AND mobile = $1 AND consumed_at IS NULL
 `
 
-// Parent app → request code: one live challenge per mobile; a new code ends the older ones.
+// Parent app → request code: one live challenge per mobile within the parent scope; a new code ends the older ones.
 func (q *Queries) EndLiveOTPs(ctx context.Context, mobile string) error {
 	_, err := q.db.Exec(ctx, endLiveOTPs, mobile)
 	return err
 }
 
+const endLiveOTPsScoped = `-- name: EndLiveOTPsScoped :exec
+UPDATE otp_challenges SET consumed_at = now() WHERE scope = $1 AND mobile = $2 AND consumed_at IS NULL
+`
+
+// Parent or student app → request code: one live challenge per (scope, mobile).
+func (q *Queries) EndLiveOTPsScoped(ctx context.Context, scope string, mobile string) error {
+	_, err := q.db.Exec(ctx, endLiveOTPsScoped, scope, mobile)
+	return err
+}
+
 const getSession = `-- name: GetSession :one
-SELECT s.id, s.client, s.user_id, s.guardian_id, s.platform_user_id, s.install_id, s.read_only,
+SELECT s.id, s.client, s.user_id, s.guardian_id, s.student_id, s.platform_user_id, s.install_id, s.read_only,
        (s.last_seen_at < now() - interval '5 minutes')::boolean AS touch_due,
        u.role AS user_role, u.campus_id AS user_campus_id, u.must_change_secret AS user_must_change_secret,
-       coalesce(u.name, g.name, '')::text AS principal_name,
+       st.admission_no AS student_admission_no, st.class_name AS student_class_name, st.section AS student_section,
+       coalesce(u.name, g.name, st.name, '')::text AS principal_name,
        t.status AS tenant_status, t.code AS tenant_code, t.display_name AS tenant_name,
        t.institution_kind AS tenant_institution_kind
 FROM sessions s
 JOIN tenants t ON t.id = s.tenant_id
 LEFT JOIN users u ON u.tenant_id = s.tenant_id AND u.id = s.user_id
 LEFT JOIN guardians g ON g.tenant_id = s.tenant_id AND g.id = s.guardian_id
+LEFT JOIN students st ON st.tenant_id = s.tenant_id AND st.id = s.student_id
+LEFT JOIN tenant_settings ts ON ts.tenant_id = s.tenant_id
 WHERE s.token_hash = $1
   AND s.revoked_at IS NULL
   AND s.expires_at > now()
   AND (s.client <> 'web' OR s.last_seen_at > now() - interval '12 hours')
   AND (s.user_id IS NULL OR u.is_active)
   AND (s.guardian_id IS NULL OR g.app_enabled)
+  AND (s.student_id IS NULL OR (coalesce(ts.student_login_enabled, false) AND st.status = 'active' AND st.transport AND st.app_access))
 `
 
 type GetSessionRow struct {
@@ -175,6 +210,7 @@ type GetSessionRow struct {
 	Client                string
 	UserID                *int64
 	GuardianID            *int64
+	StudentID             *int64
 	PlatformUserID        *int64
 	InstallID             *string
 	ReadOnly              bool
@@ -182,6 +218,9 @@ type GetSessionRow struct {
 	UserRole              *string
 	UserCampusID          *int64
 	UserMustChangeSecret  *bool
+	StudentAdmissionNo    *string
+	StudentClassName      *string
+	StudentSection        *string
 	PrincipalName         string
 	TenantStatus          string
 	TenantCode            string
@@ -202,6 +241,7 @@ func (q *Queries) GetSession(ctx context.Context, tokenHash []byte) (GetSessionR
 		&i.Client,
 		&i.UserID,
 		&i.GuardianID,
+		&i.StudentID,
 		&i.PlatformUserID,
 		&i.InstallID,
 		&i.ReadOnly,
@@ -209,6 +249,9 @@ func (q *Queries) GetSession(ctx context.Context, tokenHash []byte) (GetSessionR
 		&i.UserRole,
 		&i.UserCampusID,
 		&i.UserMustChangeSecret,
+		&i.StudentAdmissionNo,
+		&i.StudentClassName,
+		&i.StudentSection,
 		&i.PrincipalName,
 		&i.TenantStatus,
 		&i.TenantCode,
@@ -290,7 +333,7 @@ func (q *Queries) KnownAppInstall(ctx context.Context, userID *int64, client str
 const liveOTPForVerify = `-- name: LiveOTPForVerify :one
 SELECT id, code_hash, attempts, (expires_at > now())::boolean AS live
 FROM otp_challenges
-WHERE mobile = $1 AND consumed_at IS NULL
+WHERE scope = 'parent' AND mobile = $1 AND consumed_at IS NULL
 ORDER BY created_at DESC
 LIMIT 1
 FOR UPDATE
@@ -303,10 +346,39 @@ type LiveOTPForVerifyRow struct {
 	Live     bool
 }
 
-// Parent app → verify code: the mobile's newest open challenge, locked so parallel guesses are counted one by one.
+// Parent app → verify code: the mobile's newest open parent challenge, locked so parallel guesses are counted one by one.
 func (q *Queries) LiveOTPForVerify(ctx context.Context, mobile string) (LiveOTPForVerifyRow, error) {
 	row := q.db.QueryRow(ctx, liveOTPForVerify, mobile)
 	var i LiveOTPForVerifyRow
+	err := row.Scan(
+		&i.ID,
+		&i.CodeHash,
+		&i.Attempts,
+		&i.Live,
+	)
+	return i, err
+}
+
+const liveOTPForVerifyScoped = `-- name: LiveOTPForVerifyScoped :one
+SELECT id, code_hash, attempts, (expires_at > now())::boolean AS live
+FROM otp_challenges
+WHERE scope = $1 AND mobile = $2 AND consumed_at IS NULL
+ORDER BY created_at DESC
+LIMIT 1
+FOR UPDATE
+`
+
+type LiveOTPForVerifyScopedRow struct {
+	ID       int64
+	CodeHash []byte
+	Attempts int16
+	Live     bool
+}
+
+// Parent or student app → verify code: the mobile's newest open challenge for scope, locked.
+func (q *Queries) LiveOTPForVerifyScoped(ctx context.Context, scope string, mobile string) (LiveOTPForVerifyScopedRow, error) {
+	row := q.db.QueryRow(ctx, liveOTPForVerifyScoped, scope, mobile)
+	var i LiveOTPForVerifyScopedRow
 	err := row.Scan(
 		&i.ID,
 		&i.CodeHash,
@@ -369,6 +441,17 @@ func (q *Queries) QueueOTPSMS(ctx context.Context, guardianID *int64, box string
 	return err
 }
 
+const queueStudentOTPSMS = `-- name: QueueStudentOTPSMS :exec
+INSERT INTO notifications (tenant_id, student_id, event, channel, title, body, data, dedupe_key)
+VALUES (app_tenant(), $1, 'otp', 'sms', '', '', jsonb_build_object('box', $2::text), $3)
+`
+
+// Student app → request code, eligible active students only: the SMS the worker sends.
+func (q *Queries) QueueStudentOTPSMS(ctx context.Context, studentID *int64, box string, dedupeKey string) error {
+	_, err := q.db.Exec(ctx, queueStudentOTPSMS, studentID, box, dedupeKey)
+	return err
+}
+
 const retireOtherPushTokens = `-- name: RetireOtherPushTokens :exec
 UPDATE push_tokens SET invalid_at = now()
 WHERE session_id = $1 AND id <> $2 AND invalid_at IS NULL
@@ -377,6 +460,17 @@ WHERE session_id = $1 AND id <> $2 AND invalid_at IS NULL
 // Parent / driver app → push-token registration: one live token per session, so a rotated token isn't pushed twice.
 func (q *Queries) RetireOtherPushTokens(ctx context.Context, sessionID int64, keepID int64) error {
 	_, err := q.db.Exec(ctx, retireOtherPushTokens, sessionID, keepID)
+	return err
+}
+
+const revokeAllStudentSessions = `-- name: RevokeAllStudentSessions :exec
+UPDATE sessions SET revoked_at = now()
+WHERE client = 'student_app' AND revoked_at IS NULL
+`
+
+// Tenant disabled student_login_enabled: end every open student_app session in this school immediately.
+func (q *Queries) RevokeAllStudentSessions(ctx context.Context) error {
+	_, err := q.db.Exec(ctx, revokeAllStudentSessions)
 	return err
 }
 
@@ -433,6 +527,28 @@ func (q *Queries) RevokeSessionByHash(ctx context.Context, tokenHash []byte) err
 	return err
 }
 
+const revokeStudentInstallSessions = `-- name: RevokeStudentInstallSessions :exec
+UPDATE sessions SET revoked_at = now()
+WHERE student_id = $1 AND client = 'student_app' AND install_id = $2 AND revoked_at IS NULL
+`
+
+// Student app sign-in: a new session on an install replaces the student's older one there (other phones stay).
+func (q *Queries) RevokeStudentInstallSessions(ctx context.Context, studentID *int64, installID *string) error {
+	_, err := q.db.Exec(ctx, revokeStudentInstallSessions, studentID, installID)
+	return err
+}
+
+const revokeStudentSessions = `-- name: RevokeStudentSessions :exec
+UPDATE sessions SET revoked_at = now()
+WHERE student_id = $1 AND revoked_at IS NULL
+`
+
+// Student login disabled, transport turned off, or student marked left: end every open session immediately.
+func (q *Queries) RevokeStudentSessions(ctx context.Context, studentID *int64) error {
+	_, err := q.db.Exec(ctx, revokeStudentSessions, studentID)
+	return err
+}
+
 const revokeUserSessions = `-- name: RevokeUserSessions :exec
 UPDATE sessions SET revoked_at = now() WHERE user_id = $1 AND revoked_at IS NULL
 `
@@ -445,19 +561,29 @@ func (q *Queries) RevokeUserSessions(ctx context.Context, userID *int64) error {
 
 const schoolFeatureSettings = `-- name: SchoolFeatureSettings :one
 SELECT coalesce((SELECT live_location FROM tenant_settings), false)::boolean AS live_location,
-       coalesce((SELECT photo_on_tap FROM tenant_settings), false)::boolean AS photo_on_tap
+       coalesce((SELECT photo_on_tap FROM tenant_settings), false)::boolean AS photo_on_tap,
+       coalesce((SELECT student_login_enabled FROM tenant_settings), false)::boolean AS student_login_enabled,
+       coalesce((SELECT student_self_absence FROM tenant_settings), false)::boolean AS student_self_absence
 `
 
 type SchoolFeatureSettingsRow struct {
-	LiveLocation bool
-	PhotoOnTap   bool
+	LiveLocation        bool
+	PhotoOnTap          bool
+	StudentLoginEnabled bool
+	StudentSelfAbsence  bool
 }
 
-// GET /api/me: this school's half of the live-location and photo switches (the server config is the other half).
+// GET /api/me: this school's half of the live-location and photo switches (the server config is the other half),
+// plus student login and self-absence toggles (M8R.33).
 func (q *Queries) SchoolFeatureSettings(ctx context.Context) (SchoolFeatureSettingsRow, error) {
 	row := q.db.QueryRow(ctx, schoolFeatureSettings)
 	var i SchoolFeatureSettingsRow
-	err := row.Scan(&i.LiveLocation, &i.PhotoOnTap)
+	err := row.Scan(
+		&i.LiveLocation,
+		&i.PhotoOnTap,
+		&i.StudentLoginEnabled,
+		&i.StudentSelfAbsence,
+	)
 	return i, err
 }
 
@@ -614,6 +740,47 @@ WHERE id = $2
 func (q *Queries) StaffLoginSucceeded(ctx context.Context, counted bool, iD int64) error {
 	_, err := q.db.Exec(ctx, staffLoginSucceeded, counted, iD)
 	return err
+}
+
+const studentForLogin = `-- name: StudentForLogin :one
+SELECT st.id, st.name, st.admission_no, st.class_name, st.section, st.language,
+       st.app_access, st.status, st.transport,
+       coalesce(ts.student_login_enabled, false)::boolean AS student_login_enabled
+FROM students st
+LEFT JOIN tenant_settings ts ON ts.tenant_id = st.tenant_id
+WHERE st.mobile = $1 AND st.app_access = true AND st.status = 'active'
+`
+
+type StudentForLoginRow struct {
+	ID                  int64
+	Name                string
+	AdmissionNo         string
+	ClassName           string
+	Section             string
+	Language            string
+	AppAccess           bool
+	Status              string
+	Transport           bool
+	StudentLoginEnabled bool
+}
+
+// Student app: active student eligible for OTP login by mobile, with the school's student_login_enabled toggle.
+func (q *Queries) StudentForLogin(ctx context.Context, mobile *string) (StudentForLoginRow, error) {
+	row := q.db.QueryRow(ctx, studentForLogin, mobile)
+	var i StudentForLoginRow
+	err := row.Scan(
+		&i.ID,
+		&i.Name,
+		&i.AdmissionNo,
+		&i.ClassName,
+		&i.Section,
+		&i.Language,
+		&i.AppAccess,
+		&i.Status,
+		&i.Transport,
+		&i.StudentLoginEnabled,
+	)
+	return i, err
 }
 
 const tenantByCode = `-- name: TenantByCode :one

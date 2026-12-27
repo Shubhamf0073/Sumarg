@@ -16,6 +16,7 @@ import { Placeholder } from "./pages/placeholder";
 import { RequestsPage } from "./pages/requests";
 import { RoutesPage } from "./pages/routes";
 import { SetPassword } from "./pages/set-password";
+import { SettingsPage } from "./pages/settings";
 import { StudentsPage } from "./pages/students";
 import { TripsPage } from "./pages/trips";
 import { UsersPage } from "./pages/users";
@@ -24,6 +25,7 @@ import { Shell } from "./shell/shell";
 
 /** Screens with their own page; the rest of NAV shows a placeholder. */
 const BUILT = new Set([
+  "/settings",
   "/settings/campuses",
   "/settings/users",
   "/settings/calendar",
@@ -84,6 +86,7 @@ export const router = createBrowserRouter([
       { path: "fleet/crew", element: <CrewPage /> },
       { path: "settings/users", element: <UsersPage /> },
       { path: "settings/calendar", element: <CalendarPage /> },
+      { path: "settings", element: <SettingsPage /> },
       { path: "trips", element: <TripsPage /> },
       {
         // The live map (and Google Maps with it) is a lazy chunk.

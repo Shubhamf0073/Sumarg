@@ -28,6 +28,8 @@ type pushFacts struct {
 	Holiday     bool       `json:"holiday"`
 	Reason      *string    `json:"reason"`
 	Direction   string     `json:"direction"`
+	ByStudent   bool       `json:"by_student"`
+	Cancelled   bool       `json:"cancelled"`
 	Kind        string     `json:"kind"`
 	Decision    string     `json:"decision"`
 }
@@ -36,8 +38,10 @@ type pushFacts struct {
 // school typed them. The Gujarati and Hindi wording wants a native speaker's check before launch.
 type pushLang struct {
 	boardedT, alightedT, delayT, approachT, cancelT string
-	startedT, arrivedT, absenceT                    string
+	startedT, arrivedT, absenceT, absenceCancelT    string
+	byStudent                                       string
 	absence                                         func(name, direction, date string) string
+	absenceCancel                                   func(name, direction, date string) string
 	started                                         func(busRoute string) string
 	arrived                                         func(bus, at string) string
 	boarded                                         func(name, bus, at string) string
@@ -55,7 +59,8 @@ type pushLang struct {
 var pushLangs = map[string]pushLang{
 	"en": {
 		boardedT: "On the bus", alightedT: "Off the bus", delayT: "Bus running late", approachT: "Bus nearby",
-		cancelT: "Bus not running", startedT: "Bus started", arrivedT: "Reached school", absenceT: "Absence noted",
+		cancelT: "Bus not running", startedT: "Bus started", arrivedT: "Reached school",
+		absenceT: "Absence noted", absenceCancelT: "Absence cancelled", byStudent: " (marked by student)",
 		absence: func(n, dir, d string) string {
 			switch dir {
 			case "to_school":
@@ -64,6 +69,15 @@ var pushLangs = map[string]pushLang{
 				return "Noted: " + n + " won't take the bus home on " + d
 			}
 			return "Noted: " + n + " won't travel on " + d
+		},
+		absenceCancel: func(n, dir, d string) string {
+			switch dir {
+			case "to_school":
+				return "Cancelled: " + n + " is back on the bus to school on " + d
+			case "from_school":
+				return "Cancelled: " + n + " is back on the bus home on " + d
+			}
+			return "Cancelled: " + n + " is back on the bus on " + d
 		},
 		started:     func(br string) string { return br + " has started" },
 		arrived:     func(b, at string) string { return b + " reached school at " + at },
@@ -80,7 +94,8 @@ var pushLangs = map[string]pushLang{
 	},
 	"gu": {
 		boardedT: "બસમાં બેઠા", alightedT: "બસમાંથી ઉતર્યા", delayT: "બસ મોડી છે", approachT: "બસ નજીક છે",
-		cancelT: "બસ નહીં ચાલે", startedT: "બસ નીકળી", arrivedT: "શાળાએ પહોંચી", absenceT: "ગેરહાજરી નોંધી",
+		cancelT: "બસ નહીં ચાલે", startedT: "બસ નીકળી", arrivedT: "શાળાએ પહોંચી",
+		absenceT: "ગેરહાજરી નોંધી", absenceCancelT: "ગેરહાજરી રદ", byStudent: " (વિદ્યાર્થી દ્વારા નોંધાયેલ)",
 		absence: func(n, dir, d string) string {
 			switch dir {
 			case "to_school":
@@ -89,6 +104,15 @@ var pushLangs = map[string]pushLang{
 				return "નોંધ્યું: " + n + " " + d + " ના રોજ ઘરે આવવા બસમાં નહીં આવે"
 			}
 			return "નોંધ્યું: " + n + " " + d + " ના રોજ બસમાં નહીં આવે"
+		},
+		absenceCancel: func(n, dir, d string) string {
+			switch dir {
+			case "to_school":
+				return "રદ કર્યું: " + n + " " + d + " ના રોજ શાળાએ જવા ફરી બસમાં આવશે"
+			case "from_school":
+				return "રદ કર્યું: " + n + " " + d + " ના રોજ ઘરે આવવા ફરી બસમાં આવશે"
+			}
+			return "રદ કર્યું: " + n + " " + d + " ના રોજ ફરી બસમાં આવશે"
 		},
 		started: func(br string) string { return br + " નીકળી ગઈ છે" },
 		arrived: func(b, at string) string {
@@ -125,7 +149,8 @@ var pushLangs = map[string]pushLang{
 	},
 	"hi": {
 		boardedT: "बस में सवार", alightedT: "बस से उतरे", delayT: "बस देर से चल रही है", approachT: "बस पास है",
-		cancelT: "बस नहीं चलेगी", startedT: "बस चल पड़ी", arrivedT: "स्कूल पहुँची", absenceT: "अनुपस्थिति दर्ज",
+		cancelT: "बस नहीं चलेगी", startedT: "बस चल पड़ी", arrivedT: "स्कूल पहुँची",
+		absenceT: "अनुपस्थिति दर्ज", absenceCancelT: "अनुपस्थिति रद्द", byStudent: " (छात्र द्वारा दर्ज)",
 		absence: func(n, dir, d string) string {
 			switch dir {
 			case "to_school":
@@ -134,6 +159,15 @@ var pushLangs = map[string]pushLang{
 				return "दर्ज किया: " + n + " " + d + " को घर आने के लिए बस में नहीं आएँगे"
 			}
 			return "दर्ज किया: " + n + " " + d + " को बस में नहीं आएँगे"
+		},
+		absenceCancel: func(n, dir, d string) string {
+			switch dir {
+			case "to_school":
+				return "रद्द किया: " + n + " " + d + " को स्कूल जाने के लिए फिर बस में आएँगे"
+			case "from_school":
+				return "रद्द किया: " + n + " " + d + " को घर आने के लिए फिर बस में आएँगे"
+			}
+			return "रद्द किया: " + n + " " + d + " को फिर बस में आएँगे"
 		},
 		started: func(br string) string { return br + " चल पड़ी है" },
 		arrived: func(b, at string) string { return b + " " + at + " बजे स्कूल पहुँची" },
@@ -230,7 +264,14 @@ func (l pushLang) render(event string, f pushFacts, now time.Time) (string, stri
 		if f.FirstName == "" || err != nil {
 			return "", "", false
 		}
-		return l.absenceT, l.absence(f.FirstName, f.Direction, day.Format("2 Jan")), true
+		t, b := l.absenceT, l.absence(f.FirstName, f.Direction, day.Format("2 Jan"))
+		if f.Cancelled {
+			t, b = l.absenceCancelT, l.absenceCancel(f.FirstName, f.Direction, day.Format("2 Jan"))
+		}
+		if f.ByStudent {
+			b += l.byStudent
+		}
+		return t, b, true
 	case "request_update":
 		if f.FirstName == "" || (f.Decision != "approved" && f.Decision != "rejected") {
 			return "", "", false

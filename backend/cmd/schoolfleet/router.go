@@ -20,6 +20,7 @@ import (
 	"github.com/Shubhamf0073/previa-school-fleet/backend/internal/parent/family"
 	"github.com/Shubhamf0073/previa-school-fleet/backend/internal/shared/features"
 	"github.com/Shubhamf0073/previa-school-fleet/backend/internal/shared/live"
+	"github.com/Shubhamf0073/previa-school-fleet/backend/internal/student"
 	"github.com/Shubhamf0073/previa-school-fleet/backend/internal/tenant/absences"
 	"github.com/Shubhamf0073/previa-school-fleet/backend/internal/tenant/alerts"
 	"github.com/Shubhamf0073/previa-school-fleet/backend/internal/tenant/announcements"
@@ -34,6 +35,7 @@ import (
 	"github.com/Shubhamf0073/previa-school-fleet/backend/internal/tenant/reports"
 	"github.com/Shubhamf0073/previa-school-fleet/backend/internal/tenant/requests"
 	"github.com/Shubhamf0073/previa-school-fleet/backend/internal/tenant/routes"
+	"github.com/Shubhamf0073/previa-school-fleet/backend/internal/tenant/settings"
 	"github.com/Shubhamf0073/previa-school-fleet/backend/internal/tenant/students"
 	"github.com/Shubhamf0073/previa-school-fleet/backend/internal/tenant/trips"
 	"github.com/Shubhamf0073/previa-school-fleet/backend/internal/tenant/users"
@@ -58,6 +60,8 @@ func registerAPI(api huma.API) {
 	livesvc.Register(api)
 	family.Register(api)
 	actions.Register(api)
+	student.Register(api)
+	settings.Register(api)
 	crewtrips.Register(api)
 	crewsos.Register(api)
 	crewtoday.Register(api)
@@ -105,7 +109,8 @@ func gate(d auth.Deps, requestTx, admin func(http.Handler) http.Handler) func(ht
 				return
 			}
 			switch r.URL.Path {
-			case auth.PathLogin, auth.PathPIN, auth.PathStaffApp, auth.PathOTP, auth.PathOTPVerify, auth.PathSetPassword:
+			case auth.PathLogin, auth.PathPIN, auth.PathStaffApp, auth.PathOTP, auth.PathOTPVerify,
+				auth.PathStudentOTPSend, auth.PathStudentOTPVerify, auth.PathSetPassword:
 				next.ServeHTTP(w, r)
 			case auth.PathLogout, auth.PathCrewPIN, auth.PathMePassword:
 				sessionOnly.ServeHTTP(w, r)

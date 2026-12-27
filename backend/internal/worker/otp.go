@@ -144,6 +144,9 @@ func (w OTPSender) settle(ctx context.Context, r platformq.ClaimSMSRow) error {
 		// (it exists in local and staging only), which is how viewers of the staging demo sign in as parents.
 		return skip("demo school: no SMS to real numbers")
 	case !r.AppEnabled:
+		if r.StudentID != nil {
+			return skip("student app disabled")
+		}
 		return skip("guardian app disabled")
 	}
 	var send func(context.Context) error

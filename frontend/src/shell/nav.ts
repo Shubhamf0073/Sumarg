@@ -17,13 +17,15 @@ export type NavIconName =
   | "audit"
   | "campuses"
   | "users"
-  | "calendar";
+  | "calendar"
+  | "settings";
 
 /** A menu item. `perms`: shown if the user holds any of them (docs/05 §2 code names); a UI hint, the API enforces. */
 export type NavItem = {
   to: string;
   label: string;
   perms?: string[];
+  allCampus?: boolean;
   group?: NavGroup;
   icon?: NavIconName;
 };
@@ -90,5 +92,13 @@ export const NAV: NavItem[] = [
     perms: ["settings", "transport"],
     group: "Settings",
     icon: "calendar",
+  },
+  {
+    to: "/settings",
+    label: "Student app",
+    perms: ["settings"],
+    allCampus: true,
+    group: "Settings",
+    icon: "settings",
   },
 ];

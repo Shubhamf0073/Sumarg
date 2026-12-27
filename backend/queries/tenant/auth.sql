@@ -19,9 +19,12 @@ WHERE mobile = @mobile;
 SELECT id, code, display_name, institution_kind FROM tenants WHERE id = app_tenant();
 
 -- name: SchoolFeatureSettings :one
--- GET /api/me: this school's half of the live-location and photo switches (the server config is the other half).
+-- GET /api/me: this school's half of the live-location and photo switches (the server config is the other half),
+-- plus student login and self-absence toggles (M8R.33).
 SELECT coalesce((SELECT live_location FROM tenant_settings), false)::boolean AS live_location,
-       coalesce((SELECT photo_on_tap FROM tenant_settings), false)::boolean AS photo_on_tap;
+       coalesce((SELECT photo_on_tap FROM tenant_settings), false)::boolean AS photo_on_tap,
+       coalesce((SELECT student_login_enabled FROM tenant_settings), false)::boolean AS student_login_enabled,
+       coalesce((SELECT student_self_absence FROM tenant_settings), false)::boolean AS student_self_absence;
 
 -- name: ClaimLoginAttempt :one
 -- Portal / driver app login, before the secret is verified: count the attempt as a failure up front, atomically, and
@@ -67,10 +70,19 @@ WHERE id = @id;
 -- Parent app: after the OTP verifies, inside db.InTenant.
 SELECT id, name, language, app_enabled FROM guardians WHERE mobile = @mobile;
 
+-- name: StudentForLogin :one
+-- Student app: active student eligible for OTP login by mobile, with the school's student_login_enabled toggle.
+SELECT st.id, st.name, st.admission_no, st.class_name, st.section, st.language,
+       st.app_access, st.status, st.transport,
+       coalesce(ts.student_login_enabled, false)::boolean AS student_login_enabled
+FROM students st
+LEFT JOIN tenant_settings ts ON ts.tenant_id = st.tenant_id
+WHERE st.mobile = @mobile AND st.app_access = true AND st.status = 'active';
+
 -- name: CreateSession :one
--- Portal / driver app / parent app login: a new session. Only the token's sha256 is stored.
-INSERT INTO sessions (tenant_id, token_hash, user_id, guardian_id, client, install_id, read_only, expires_at, ip, user_agent)
-VALUES (app_tenant(), @token_hash, sqlc.narg(user_id), sqlc.narg(guardian_id), @client, sqlc.narg(install_id),
+-- Portal / driver app / parent app / staff app / student app login: a new session. Only the token's sha256 is stored.
+INSERT INTO sessions (tenant_id, token_hash, user_id, guardian_id, student_id, client, install_id, read_only, expires_at, ip, user_agent)
+VALUES (app_tenant(), @token_hash, sqlc.narg(user_id), sqlc.narg(guardian_id), sqlc.narg(student_id), @client, sqlc.narg(install_id),
         @read_only, now() + make_interval(secs => @lifetime_secs::double precision), sqlc.narg(ip), @user_agent)
 RETURNING id;
 
@@ -91,16 +103,19 @@ WHERE user_id = @user_id AND client = @client AND revoked_at IS NULL;
 -- name: GetSession :one
 -- Every authenticated request, inside db.InTenant(tenant id parsed from the token): a forged tenant id finds no
 -- row under RLS → 401. Validity is enforced here, not in Go: portal sessions also end after 12 h idle.
-SELECT s.id, s.client, s.user_id, s.guardian_id, s.platform_user_id, s.install_id, s.read_only,
+SELECT s.id, s.client, s.user_id, s.guardian_id, s.student_id, s.platform_user_id, s.install_id, s.read_only,
        (s.last_seen_at < now() - interval '5 minutes')::boolean AS touch_due,
        u.role AS user_role, u.campus_id AS user_campus_id, u.must_change_secret AS user_must_change_secret,
-       coalesce(u.name, g.name, '')::text AS principal_name,
+       st.admission_no AS student_admission_no, st.class_name AS student_class_name, st.section AS student_section,
+       coalesce(u.name, g.name, st.name, '')::text AS principal_name,
        t.status AS tenant_status, t.code AS tenant_code, t.display_name AS tenant_name,
        t.institution_kind AS tenant_institution_kind
 FROM sessions s
 JOIN tenants t ON t.id = s.tenant_id
 LEFT JOIN users u ON u.tenant_id = s.tenant_id AND u.id = s.user_id
 LEFT JOIN guardians g ON g.tenant_id = s.tenant_id AND g.id = s.guardian_id
+LEFT JOIN students st ON st.tenant_id = s.tenant_id AND st.id = s.student_id
+LEFT JOIN tenant_settings ts ON ts.tenant_id = s.tenant_id
 -- TODO(support-sessions): platform_user_id sessions are not checked here (sf_app cannot read platform_users).
 -- When support sessions are built: give them a short expires_at and revoke them in the same platform
 -- transaction that deactivates the platform user or revokes their platform session.
@@ -109,7 +124,8 @@ WHERE s.token_hash = @token_hash
   AND s.expires_at > now()
   AND (s.client <> 'web' OR s.last_seen_at > now() - interval '12 hours')
   AND (s.user_id IS NULL OR u.is_active)
-  AND (s.guardian_id IS NULL OR g.app_enabled);
+  AND (s.guardian_id IS NULL OR g.app_enabled)
+  AND (s.student_id IS NULL OR (coalesce(ts.student_login_enabled, false) AND st.status = 'active' AND st.transport AND st.app_access));
 
 -- name: TouchSession :exec
 -- Every authenticated request, at most once per 5 minutes (touch_due). Driver and parent app sessions are renewed
@@ -141,13 +157,23 @@ SELECT (SELECT count(*) FROM otp_challenges c
                  FROM tenants t WHERE t.id = app_tenant()), false)::boolean AS launch_window;
 
 -- name: EndLiveOTPs :exec
--- Parent app → request code: one live challenge per mobile; a new code ends the older ones.
-UPDATE otp_challenges SET consumed_at = now() WHERE mobile = @mobile AND consumed_at IS NULL;
+-- Parent app → request code: one live challenge per mobile within the parent scope; a new code ends the older ones.
+UPDATE otp_challenges SET consumed_at = now() WHERE scope = 'parent' AND mobile = @mobile AND consumed_at IS NULL;
+
+-- name: EndLiveOTPsScoped :exec
+-- Parent or student app → request code: one live challenge per (scope, mobile).
+UPDATE otp_challenges SET consumed_at = now() WHERE scope = @scope AND mobile = @mobile AND consumed_at IS NULL;
 
 -- name: CreateOTPChallenge :one
 -- Parent app → request code: valid 5 minutes. Only the HMAC is stored.
-INSERT INTO otp_challenges (tenant_id, mobile, code_hash, expires_at, ip)
-VALUES (app_tenant(), @mobile, @code_hash, now() + interval '5 minutes', sqlc.narg(ip))
+INSERT INTO otp_challenges (tenant_id, scope, mobile, code_hash, expires_at, ip)
+VALUES (app_tenant(), 'parent', @mobile, @code_hash, now() + interval '5 minutes', sqlc.narg(ip))
+RETURNING id;
+
+-- name: CreateOTPChallengeScoped :one
+-- Parent or student app → request code: valid 5 minutes. Only the HMAC is stored.
+INSERT INTO otp_challenges (tenant_id, scope, mobile, code_hash, expires_at, ip)
+VALUES (app_tenant(), @scope, @mobile, @code_hash, now() + interval '5 minutes', sqlc.narg(ip))
 RETURNING id;
 
 -- name: QueueOTPSMS :exec
@@ -156,27 +182,56 @@ RETURNING id;
 INSERT INTO notifications (tenant_id, guardian_id, event, channel, title, body, data, dedupe_key)
 VALUES (app_tenant(), @guardian_id, 'otp', 'sms', '', '', jsonb_build_object('box', @box::text), @dedupe_key);
 
+-- name: QueueStudentOTPSMS :exec
+-- Student app → request code, eligible active students only: the SMS the worker sends.
+INSERT INTO notifications (tenant_id, student_id, event, channel, title, body, data, dedupe_key)
+VALUES (app_tenant(), @student_id, 'otp', 'sms', '', '', jsonb_build_object('box', @box::text), @dedupe_key);
+
 -- name: LiveOTPForVerify :one
--- Parent app → verify code: the mobile's newest open challenge, locked so parallel guesses are counted one by one.
+-- Parent app → verify code: the mobile's newest open parent challenge, locked so parallel guesses are counted one by one.
 SELECT id, code_hash, attempts, (expires_at > now())::boolean AS live
 FROM otp_challenges
-WHERE mobile = @mobile AND consumed_at IS NULL
+WHERE scope = 'parent' AND mobile = @mobile AND consumed_at IS NULL
+ORDER BY created_at DESC
+LIMIT 1
+FOR UPDATE;
+
+-- name: LiveOTPForVerifyScoped :one
+-- Parent or student app → verify code: the mobile's newest open challenge for scope, locked.
+SELECT id, code_hash, attempts, (expires_at > now())::boolean AS live
+FROM otp_challenges
+WHERE scope = @scope AND mobile = @mobile AND consumed_at IS NULL
 ORDER BY created_at DESC
 LIMIT 1
 FOR UPDATE;
 
 -- name: CountOTPAttempt :exec
--- Parent app → verify code: the try is counted before the code is compared (max 5 per challenge).
+-- Parent / student app → verify code: the try is counted before the code is compared (max 5 per challenge).
 UPDATE otp_challenges SET attempts = attempts + 1 WHERE id = @id AND attempts < 5;
 
 -- name: ConsumeOTP :exec
--- Parent app → verify code: the code matched; it can't be used again.
+-- Parent / student app → verify code: the code matched; it can't be used again.
 UPDATE otp_challenges SET consumed_at = now() WHERE id = @id;
 
 -- name: RevokeGuardianInstallSessions :exec
 -- Parent app sign-in: a new session on an install replaces the guardian's older one there (other phones stay).
 UPDATE sessions SET revoked_at = now()
 WHERE guardian_id = @guardian_id AND client = 'parent_app' AND install_id = @install_id AND revoked_at IS NULL;
+
+-- name: RevokeStudentInstallSessions :exec
+-- Student app sign-in: a new session on an install replaces the student's older one there (other phones stay).
+UPDATE sessions SET revoked_at = now()
+WHERE student_id = @student_id AND client = 'student_app' AND install_id = @install_id AND revoked_at IS NULL;
+
+-- name: RevokeStudentSessions :exec
+-- Student login disabled, transport turned off, or student marked left: end every open session immediately.
+UPDATE sessions SET revoked_at = now()
+WHERE student_id = @student_id AND revoked_at IS NULL;
+
+-- name: RevokeAllStudentSessions :exec
+-- Tenant disabled student_login_enabled: end every open student_app session in this school immediately.
+UPDATE sessions SET revoked_at = now()
+WHERE client = 'student_app' AND revoked_at IS NULL;
 
 -- ── Push tokens (docs/04 /auth/push-token) ──
 

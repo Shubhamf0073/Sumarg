@@ -70,16 +70,32 @@ func NewCode() (string, error) {
 	return fmt.Sprintf("%06d", n.Int64()), nil
 }
 
-// Hash is what otp_challenges.code_hash stores: HMAC-SHA256 over the school, the mobile and the code.
+// Hash is what otp_challenges.code_hash stores for parent OTP: HMAC-SHA256 over the school, the mobile and the code.
 func (k Keys) Hash(tenantID int64, mobile, code string) []byte {
 	m := hmac.New(sha256.New, k.mac)
 	m.Write([]byte(strconv.FormatInt(tenantID, 10) + "|" + mobile + "|" + code))
 	return m.Sum(nil)
 }
 
+// HashScoped binds the OTP scope into the HMAC input so a code issued for one role (e.g. parent) never verifies
+// under another (e.g. student). Parent scope keeps the existing unprefixed format for backward compatibility.
+func (k Keys) HashScoped(tenantID int64, scope, mobile, code string) []byte {
+	if scope == "" || scope == "parent" {
+		return k.Hash(tenantID, mobile, code)
+	}
+	m := hmac.New(sha256.New, k.mac)
+	m.Write([]byte(strconv.FormatInt(tenantID, 10) + "|" + scope + "|" + mobile + "|" + code))
+	return m.Sum(nil)
+}
+
 // Matches reports whether code hashes to stored, in constant time.
 func (k Keys) Matches(stored []byte, tenantID int64, mobile, code string) bool {
 	return hmac.Equal(stored, k.Hash(tenantID, mobile, code))
+}
+
+// MatchesScoped reports whether code hashes to stored for scope, in constant time.
+func (k Keys) MatchesScoped(stored []byte, tenantID int64, scope, mobile, code string) bool {
+	return hmac.Equal(stored, k.HashScoped(tenantID, scope, mobile, code))
 }
 
 // BoxAAD binds a sealed code to its outbox row: the school and the row's dedupe key.

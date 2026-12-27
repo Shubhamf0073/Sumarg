@@ -15,6 +15,7 @@ import {
   Radio,
   Route as RouteIcon,
   ShieldCheck,
+  Smartphone,
   UserMinus,
   Users,
   UsersRound,
@@ -50,6 +51,7 @@ const NAV_ICONS: Record<NavIconName, LucideIcon> = {
   campuses: Building2,
   users: Users,
   calendar: CalendarDays,
+  settings: Smartphone,
 };
 
 function initials(name?: string | null): string {
@@ -132,7 +134,10 @@ export function Shell({ items, brand }: { items: NavItem[]; brand: string }) {
   }
 
   const perms = new Set(me.data.permissions ?? []);
-  const shown = items.filter((n) => !n.perms || n.perms.some((p) => can(perms, p)));
+  const allCampus = me.data.user?.campus_id == null;
+  const shown = items.filter(
+    (n) => (!n.perms || n.perms.some((p) => can(perms, p))) && (!n.allCampus || allCampus),
+  );
   const grouped = NAV_GROUPS.map((group) => ({
     group,
     items: shown.filter((n) => (n.group ?? "Operations") === group),

@@ -164,7 +164,7 @@ func allowedBeforePINChange(path string) bool {
 
 func checkPresentation(r *http.Request, row tenantq.GetSessionRow, bearer bool) error {
 	// Previa support-view sessions (platform_user_id only) have no principal here yet: closed until they're built.
-	if row.UserID == nil && row.GuardianID == nil {
+	if row.UserID == nil && row.GuardianID == nil && row.StudentID == nil {
 		return ErrUnauthenticated
 	}
 	if bearer != (row.Client != ClientWeb) {
@@ -192,6 +192,19 @@ func principalFrom(tenantID int64, row tenantq.GetSessionRow) *Principal {
 	if row.GuardianID != nil {
 		p.GuardianID = *row.GuardianID
 		p.Role = "parent"
+	}
+	if row.StudentID != nil {
+		p.StudentID = *row.StudentID
+		p.Role = "student"
+		if row.StudentAdmissionNo != nil {
+			p.AdmissionNo = *row.StudentAdmissionNo
+		}
+		if row.StudentClassName != nil {
+			p.ClassName = *row.StudentClassName
+		}
+		if row.StudentSection != nil {
+			p.Section = *row.StudentSection
+		}
 	}
 	if row.UserRole != nil {
 		p.Role = *row.UserRole

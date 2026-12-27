@@ -281,18 +281,20 @@ func TestStaffAppAlerts(t *testing.T) {
 
 // staffAppAllowed: the only operations a staff app session may get past the permission check on (M8R.27).
 var staffAppAllowed = map[string]bool{
-	"GET " + auth.PathMe:           true,
-	"POST " + auth.PathLogout:      true,
-	"POST " + auth.PathPushToken:   true,
-	"GET " + alerts.PathList:       true,
-	"POST " + alerts.PathAck:       true,
-	"POST " + alerts.PathResolve:   true,
-	"POST " + auth.PathLogin:       true, // sign-in: no session needed
-	"POST " + auth.PathPIN:         true,
-	"POST " + auth.PathStaffApp:    true,
-	"POST " + auth.PathOTP:         true,
-	"POST " + auth.PathOTPVerify:   true,
-	"POST " + auth.PathSetPassword: true,
+	"GET " + auth.PathMe:                true,
+	"POST " + auth.PathLogout:           true,
+	"POST " + auth.PathPushToken:        true,
+	"GET " + alerts.PathList:            true,
+	"POST " + alerts.PathAck:            true,
+	"POST " + alerts.PathResolve:        true,
+	"POST " + auth.PathLogin:            true, // sign-in: no session needed
+	"POST " + auth.PathPIN:              true,
+	"POST " + auth.PathStaffApp:         true,
+	"POST " + auth.PathOTP:              true,
+	"POST " + auth.PathOTPVerify:        true,
+	"POST " + auth.PathStudentOTPSend:   true,
+	"POST " + auth.PathStudentOTPVerify: true,
+	"POST " + auth.PathSetPassword:      true,
 }
 
 var pathParam = regexp.MustCompile(`\{[^}]+\}`)

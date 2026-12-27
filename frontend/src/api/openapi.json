@@ -111,6 +111,24 @@
         ],
         "type": "object"
       },
+      "AbsencesOutBody": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/StudentAbsence"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "type": "object"
+      },
       "AbsentStudent": {
         "additionalProperties": false,
         "properties": {
@@ -1901,18 +1919,28 @@
             "type": "boolean"
           },
           "live_location": {
-            "description": "parents' live map, Track the bus, stop names (config LIVE_LOCATION_ENABLED and tenant_settings.live_location)",
+            "description": "parents' and students' live map, Track the bus, stop names (config LIVE_LOCATION_ENABLED and tenant_settings.live_location)",
             "type": "boolean"
           },
           "sos": {
             "description": "crew SOS button, portal siren (config SOS_ENABLED)",
+            "type": "boolean"
+          },
+          "student_login_enabled": {
+            "description": "student app OTP login enabled (tenant_settings.student_login_enabled)",
+            "type": "boolean"
+          },
+          "student_self_absence": {
+            "description": "students may mark and cancel own absences (tenant_settings.student_self_absence)",
             "type": "boolean"
           }
         },
         "required": [
           "sos",
           "live_location",
-          "boarding_photos"
+          "boarding_photos",
+          "student_login_enabled",
+          "student_self_absence"
         ],
         "type": "object"
       },
@@ -2999,7 +3027,7 @@
         "properties": {
           "items": {
             "items": {
-              "$ref": "#/components/schemas/Incident"
+              "$ref": "#/components/schemas/InboxAlert"
             },
             "type": [
               "array",
@@ -3026,6 +3054,33 @@
         "properties": {
           "items": {
             "items": {
+              "$ref": "#/components/schemas/Incident"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "next": {
+            "description": "null on the last page",
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "items",
+          "next"
+        ],
+        "type": "object"
+      },
+      "ListOutBody12": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "items": {
               "$ref": "#/components/schemas/Absence"
             },
             "type": [
@@ -3047,7 +3102,7 @@
         ],
         "type": "object"
       },
-      "ListOutBody12": {
+      "ListOutBody13": {
         "additionalProperties": false,
         "properties": {
           "items": {
@@ -3074,7 +3129,7 @@
         ],
         "type": "object"
       },
-      "ListOutBody13": {
+      "ListOutBody14": {
         "additionalProperties": false,
         "properties": {
           "items": {
@@ -3101,7 +3156,7 @@
         ],
         "type": "object"
       },
-      "ListOutBody14": {
+      "ListOutBody15": {
         "additionalProperties": false,
         "properties": {
           "next": {
@@ -3128,7 +3183,7 @@
         ],
         "type": "object"
       },
-      "ListOutBody15": {
+      "ListOutBody16": {
         "additionalProperties": false,
         "properties": {
           "items": {
@@ -3349,7 +3404,7 @@
         "properties": {
           "items": {
             "items": {
-              "$ref": "#/components/schemas/InboxAlert"
+              "$ref": "#/components/schemas/StudentNotification"
             },
             "type": [
               "array",
@@ -3357,7 +3412,6 @@
             ]
           },
           "next": {
-            "description": "null on the last page",
             "format": "int64",
             "type": [
               "integer",
@@ -3524,13 +3578,14 @@
               "web",
               "driver_app",
               "parent_app",
-              "staff_app"
+              "staff_app",
+              "student_app"
             ],
             "type": "string"
           },
           "features": {
             "$ref": "#/components/schemas/FeaturesBody",
-            "description": "product switches for this school (M8R.11), on GET /api/me only: the apps hide what is off"
+            "description": "product switches for this school (M8R.11, M8R.33), on GET /api/me only: the apps hide what is off"
           },
           "guardian": {
             "$ref": "#/components/schemas/GuardianBody",
@@ -3552,6 +3607,10 @@
           },
           "school": {
             "$ref": "#/components/schemas/SchoolBody"
+          },
+          "student": {
+            "$ref": "#/components/schemas/StudentBody",
+            "description": "student"
           },
           "user": {
             "$ref": "#/components/schemas/UserBody",
@@ -4903,13 +4962,14 @@
               "web",
               "driver_app",
               "parent_app",
-              "staff_app"
+              "staff_app",
+              "student_app"
             ],
             "type": "string"
           },
           "features": {
             "$ref": "#/components/schemas/FeaturesBody",
-            "description": "product switches for this school (M8R.11), on GET /api/me only: the apps hide what is off"
+            "description": "product switches for this school (M8R.11, M8R.33), on GET /api/me only: the apps hide what is off"
           },
           "guardian": {
             "$ref": "#/components/schemas/GuardianBody",
@@ -4931,6 +4991,10 @@
           },
           "school": {
             "$ref": "#/components/schemas/SchoolBody"
+          },
+          "student": {
+            "$ref": "#/components/schemas/StudentBody",
+            "description": "student"
           },
           "token": {
             "description": "send as Authorization: Bearer \u003ctoken\u003e; keep it in expo-secure-store",
@@ -6269,6 +6333,34 @@
         ],
         "type": "object"
       },
+      "Settings": {
+        "additionalProperties": false,
+        "properties": {
+          "live_location": {
+            "description": "read-only here; toggled by Previa admin",
+            "type": "boolean"
+          },
+          "photo_on_tap": {
+            "description": "read-only here; toggled by Previa admin",
+            "type": "boolean"
+          },
+          "student_login_enabled": {
+            "description": "allow students with app_access to sign in via OTP (M8R.33)",
+            "type": "boolean"
+          },
+          "student_self_absence": {
+            "description": "allow signed-in students to mark and cancel their own absences (M8R.33)",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "live_location",
+          "photo_on_tap",
+          "student_login_enabled",
+          "student_self_absence"
+        ],
+        "type": "object"
+      },
       "SettingsIn": {
         "additionalProperties": false,
         "properties": {
@@ -6333,6 +6425,22 @@
         },
         "required": [
           "language"
+        ],
+        "type": "object"
+      },
+      "SettingsUpdate": {
+        "additionalProperties": false,
+        "properties": {
+          "student_login_enabled": {
+            "type": "boolean"
+          },
+          "student_self_absence": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "student_login_enabled",
+          "student_self_absence"
         ],
         "type": "object"
       },
@@ -6709,6 +6817,10 @@
             "pattern": "^[A-Za-z0-9/-]+$",
             "type": "string"
           },
+          "app_access": {
+            "description": "allow this student to sign in to the student app (requires mobile)",
+            "type": "boolean"
+          },
           "campus_id": {
             "format": "int64",
             "minimum": 1,
@@ -6745,9 +6857,24 @@
             "format": "int64",
             "type": "integer"
           },
+          "language": {
+            "default": "en",
+            "description": "student app and push language",
+            "enum": [
+              "en",
+              "gu",
+              "hi"
+            ],
+            "type": "string"
+          },
           "left_on": {
             "description": "a left student's last day (IST); default today, at most today",
             "format": "date",
+            "type": "string"
+          },
+          "mobile": {
+            "description": "10-digit Indian mobile for student app OTP login (M8R.33)",
+            "pattern": "^[6-9][0-9]{9}$",
             "type": "string"
           },
           "name": {
@@ -6808,6 +6935,127 @@
         ],
         "type": "object"
       },
+      "StudentAbsence": {
+        "additionalProperties": false,
+        "properties": {
+          "by_student": {
+            "type": "boolean"
+          },
+          "created_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "direction": {
+            "enum": [
+              "to_school",
+              "from_school",
+              "both"
+            ],
+            "type": "string"
+          },
+          "id": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "on_date": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "on_date",
+          "direction",
+          "reason",
+          "by_student",
+          "created_at"
+        ],
+        "type": "object"
+      },
+      "StudentAbsenceFields": {
+        "additionalProperties": false,
+        "properties": {
+          "date": {
+            "description": "IST date: today (before cutoff) up to 30 days ahead",
+            "format": "date",
+            "type": "string"
+          },
+          "direction": {
+            "enum": [
+              "to_school",
+              "from_school",
+              "both"
+            ],
+            "type": "string"
+          },
+          "reason": {
+            "maxLength": 200,
+            "type": "string"
+          }
+        },
+        "required": [
+          "date",
+          "direction"
+        ],
+        "type": "object"
+      },
+      "StudentAnnouncement": {
+        "additionalProperties": false,
+        "properties": {
+          "body": {
+            "type": "string"
+          },
+          "created_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "id": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "title": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "body",
+          "created_at"
+        ],
+        "type": "object"
+      },
+      "StudentBody": {
+        "additionalProperties": false,
+        "properties": {
+          "admission_no": {
+            "type": "string"
+          },
+          "class_name": {
+            "type": "string"
+          },
+          "id": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "name": {
+            "type": "string"
+          },
+          "section": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "admission_no",
+          "class_name",
+          "section"
+        ],
+        "type": "object"
+      },
       "StudentFields": {
         "additionalProperties": false,
         "properties": {
@@ -6817,6 +7065,10 @@
             "minLength": 1,
             "pattern": "^[A-Za-z0-9/-]+$",
             "type": "string"
+          },
+          "app_access": {
+            "description": "allow this student to sign in to the student app (requires mobile)",
+            "type": "boolean"
           },
           "campus_id": {
             "format": "int64",
@@ -6842,9 +7094,24 @@
             "minimum": 1,
             "type": "integer"
           },
+          "language": {
+            "default": "en",
+            "description": "student app and push language",
+            "enum": [
+              "en",
+              "gu",
+              "hi"
+            ],
+            "type": "string"
+          },
           "left_on": {
             "description": "a left student's last day (IST); default today, at most today",
             "format": "date",
+            "type": "string"
+          },
+          "mobile": {
+            "description": "10-digit Indian mobile for student app OTP login (M8R.33)",
+            "pattern": "^[6-9][0-9]{9}$",
             "type": "string"
           },
           "name": {
@@ -6988,6 +7255,497 @@
         ],
         "type": "object"
       },
+      "StudentHome": {
+        "additionalProperties": false,
+        "properties": {
+          "announcements": {
+            "items": {
+              "$ref": "#/components/schemas/StudentAnnouncement"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "language": {
+            "enum": [
+              "en",
+              "gu",
+              "hi"
+            ],
+            "type": "string"
+          },
+          "self_absence_enabled": {
+            "type": "boolean"
+          },
+          "student": {
+            "$ref": "#/components/schemas/StudentProfile"
+          },
+          "today": {
+            "description": "YYYY-MM-DD, IST",
+            "type": "string"
+          },
+          "trips": {
+            "items": {
+              "$ref": "#/components/schemas/StudentTodayTrip"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "today",
+          "language",
+          "self_absence_enabled",
+          "student",
+          "trips",
+          "announcements"
+        ],
+        "type": "object"
+      },
+      "StudentNotification": {
+        "additionalProperties": false,
+        "properties": {
+          "at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "body": {
+            "type": "string"
+          },
+          "data": {
+            "additionalProperties": {},
+            "type": "object"
+          },
+          "event": {
+            "type": "string"
+          },
+          "id": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "title": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "event",
+          "title",
+          "body",
+          "data",
+          "at"
+        ],
+        "type": "object"
+      },
+      "StudentProfile": {
+        "additionalProperties": false,
+        "properties": {
+          "admission_no": {
+            "type": "string"
+          },
+          "campus_id": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "campus_name": {
+            "type": "string"
+          },
+          "card_last4": {
+            "description": "last 4 hex chars of active RFID/UHF card if any",
+            "type": "string"
+          },
+          "class_name": {
+            "type": "string"
+          },
+          "first_name": {
+            "type": "string"
+          },
+          "id": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "name": {
+            "type": "string"
+          },
+          "section": {
+            "type": "string"
+          },
+          "server_time": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "transport": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "first_name",
+          "admission_no",
+          "class_name",
+          "section",
+          "campus_id",
+          "campus_name",
+          "transport",
+          "server_time"
+        ],
+        "type": "object"
+      },
+      "StudentRouteRef": {
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "id": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "code",
+          "name"
+        ],
+        "type": "object"
+      },
+      "StudentStopRef": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "name": {
+            "description": "omitted when live_location is off (M8R.11a)",
+            "type": "string"
+          },
+          "planned_offset_s": {
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "planned_offset_s"
+        ],
+        "type": "object"
+      },
+      "StudentTodayTrip": {
+        "additionalProperties": false,
+        "properties": {
+          "absent": {
+            "type": "boolean"
+          },
+          "alighted_at": {
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "boarded_at": {
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "direction": {
+            "enum": [
+              "to_school",
+              "from_school"
+            ],
+            "type": "string"
+          },
+          "ended_at": {
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "planned_start": {
+            "description": "HH:MM, IST",
+            "type": "string"
+          },
+          "route": {
+            "$ref": "#/components/schemas/StudentRouteRef"
+          },
+          "started_at": {
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "status": {
+            "enum": [
+              "scheduled",
+              "started",
+              "completed",
+              "cancelled",
+              "none"
+            ],
+            "type": "string"
+          },
+          "stop": {
+            "$ref": "#/components/schemas/StudentStopRef"
+          },
+          "trip_id": {
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "direction",
+          "route",
+          "stop",
+          "trip_id",
+          "status",
+          "planned_start",
+          "started_at",
+          "ended_at",
+          "boarded_at",
+          "alighted_at",
+          "absent"
+        ],
+        "type": "object"
+      },
+      "StudentTrip": {
+        "additionalProperties": false,
+        "properties": {
+          "boardings": {
+            "description": "own boardings only",
+            "items": {
+              "$ref": "#/components/schemas/StudentTripBoarding"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "bus": {
+            "$ref": "#/components/schemas/StudentTripBus"
+          },
+          "ended_at": {
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "polyline": {
+            "description": "omitted when live_location is off",
+            "type": "string"
+          },
+          "route": {
+            "$ref": "#/components/schemas/StudentTripRoute"
+          },
+          "service_date": {
+            "type": "string"
+          },
+          "started_at": {
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "status": {
+            "enum": [
+              "scheduled",
+              "started",
+              "completed",
+              "cancelled"
+            ],
+            "type": "string"
+          },
+          "stops": {
+            "items": {
+              "$ref": "#/components/schemas/StudentTripStop"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "service_date",
+          "status",
+          "started_at",
+          "ended_at",
+          "route",
+          "bus",
+          "stops",
+          "boardings"
+        ],
+        "type": "object"
+      },
+      "StudentTripBoarding": {
+        "additionalProperties": false,
+        "properties": {
+          "at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "boarding_id": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "kind": {
+            "enum": [
+              "board",
+              "alight"
+            ],
+            "type": "string"
+          },
+          "method": {
+            "enum": [
+              "rfid",
+              "manual",
+              "door",
+              "scan"
+            ],
+            "type": "string"
+          },
+          "stop_id": {
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "boarding_id",
+          "kind",
+          "at",
+          "stop_id",
+          "method"
+        ],
+        "type": "object"
+      },
+      "StudentTripBus": {
+        "additionalProperties": false,
+        "properties": {
+          "label": {
+            "type": "string"
+          },
+          "reg_no": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "label",
+          "reg_no"
+        ],
+        "type": "object"
+      },
+      "StudentTripRoute": {
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "direction": {
+            "enum": [
+              "to_school",
+              "from_school"
+            ],
+            "type": "string"
+          },
+          "id": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "direction",
+          "id",
+          "code",
+          "name"
+        ],
+        "type": "object"
+      },
+      "StudentTripStop": {
+        "additionalProperties": false,
+        "properties": {
+          "arrived_at": {
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "departed_at": {
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "lat": {
+            "description": "omitted when live_location is off",
+            "format": "double",
+            "type": "number"
+          },
+          "lon": {
+            "description": "omitted when live_location is off",
+            "format": "double",
+            "type": "number"
+          },
+          "name": {
+            "description": "omitted when live_location is off (M8R.11a)",
+            "type": "string"
+          },
+          "planned_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "seq": {
+            "format": "int32",
+            "maximum": 32767,
+            "minimum": -32768,
+            "type": "integer"
+          },
+          "skipped": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "seq",
+          "planned_at",
+          "arrived_at",
+          "departed_at",
+          "skipped"
+        ],
+        "type": "object"
+      },
       "StudentUpdate": {
         "additionalProperties": false,
         "properties": {
@@ -6997,6 +7755,10 @@
             "minLength": 1,
             "pattern": "^[A-Za-z0-9/-]+$",
             "type": "string"
+          },
+          "app_access": {
+            "description": "allow this student to sign in to the student app (requires mobile)",
+            "type": "boolean"
           },
           "campus_id": {
             "format": "int64",
@@ -7022,9 +7784,24 @@
             "minimum": 1,
             "type": "integer"
           },
+          "language": {
+            "default": "en",
+            "description": "student app and push language",
+            "enum": [
+              "en",
+              "gu",
+              "hi"
+            ],
+            "type": "string"
+          },
           "left_on": {
             "description": "a left student's last day (IST); default today, at most today",
             "format": "date",
+            "type": "string"
+          },
+          "mobile": {
+            "description": "10-digit Indian mobile for student app OTP login (M8R.33)",
+            "pattern": "^[6-9][0-9]{9}$",
             "type": "string"
           },
           "name": {
@@ -8872,7 +9649,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ListOutBody14"
+                  "$ref": "#/components/schemas/ListOutBody15"
                 }
               }
             },
@@ -9956,7 +10733,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ListOutBody15"
+                  "$ref": "#/components/schemas/ListOutBody16"
                 }
               }
             },
@@ -11199,7 +11976,7 @@
             "description": "Internal Server Error"
           }
         },
-        "summary": "Parent / driver / staff app: register this install's FCM token for the signed-in session",
+        "summary": "Parent / driver / staff / student app: register this install's FCM token for the signed-in session",
         "tags": [
           "auth"
         ]
@@ -13584,7 +14361,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ListOutBody11"
+                  "$ref": "#/components/schemas/ListOutBody12"
                 }
               }
             },
@@ -13719,7 +14496,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ListOutBody9"
+                  "$ref": "#/components/schemas/ListOutBody10"
                 }
               }
             },
@@ -14166,7 +14943,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ListOutBody13"
+                  "$ref": "#/components/schemas/ListOutBody14"
                 }
               }
             },
@@ -15967,7 +16744,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ListOutBody10"
+                  "$ref": "#/components/schemas/ListOutBody11"
                 }
               }
             },
@@ -16379,7 +17156,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ListOutBody12"
+                  "$ref": "#/components/schemas/ListOutBody13"
                 }
               }
             },
@@ -17227,6 +18004,136 @@
           }
         },
         "summary": "Replace the route's stops; when their positions change, Google Routes is called once for the path and planned offsets",
+        "tags": [
+          "school"
+        ]
+      }
+    },
+    "/api/school/settings": {
+      "get": {
+        "operationId": "settings-get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Settings"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "School settings (settings): student login/self-absence toggles and current feature switches",
+        "tags": [
+          "school"
+        ]
+      },
+      "patch": {
+        "operationId": "settings-update",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SettingsUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Settings"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "423": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Locked"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Update school settings (settings, all-campus user); disabling student_login_enabled revokes active student sessions immediately",
         "tags": [
           "school"
         ]
@@ -19950,6 +20857,844 @@
         "summary": "Edit a vehicle (transport), conditional on version",
         "tags": [
           "school"
+        ]
+      }
+    },
+    "/api/student/absences": {
+      "get": {
+        "operationId": "student-absences",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AbsencesOutBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Own standing absences from today (IST) onwards",
+        "tags": [
+          "student"
+        ]
+      },
+      "post": {
+        "operationId": "student-absence-create",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StudentAbsenceFields"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StudentAbsence"
+                }
+              }
+            },
+            "description": "Created"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "423": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Locked"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Mark self absent when student_self_absence is enabled; atomically notifies active linked guardians",
+        "tags": [
+          "student"
+        ]
+      }
+    },
+    "/api/student/absences/{id}": {
+      "delete": {
+        "operationId": "student-absence-cancel",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "423": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Locked"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Cancel own student-marked absence before cutoff (parent-marked → 409)",
+        "tags": [
+          "student"
+        ]
+      }
+    },
+    "/api/student/announcements/{id}/read": {
+      "post": {
+        "operationId": "student-announcement-read",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "423": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Locked"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Mark an in-scope announcement read (again: no-op)",
+        "tags": [
+          "student"
+        ]
+      }
+    },
+    "/api/student/auth/otp/send": {
+      "post": {
+        "operationId": "student-otp-send",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OtpRequestInBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Student app sign-in, step 1: school code and mobile → scoped SMS code when enabled and eligible (200 always, anti-oracle)",
+        "tags": [
+          "student"
+        ]
+      }
+    },
+    "/api/student/auth/otp/verify": {
+      "post": {
+        "operationId": "student-otp-verify",
+        "parameters": [
+          {
+            "description": "an earlier token on this install, if any: it is revoked",
+            "in": "header",
+            "name": "Authorization",
+            "schema": {
+              "description": "an earlier token on this install, if any: it is revoked",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OtpVerifyInBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PinLoginOutBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "423": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Locked"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Student app sign-in, step 2: scoped SMS code → bearer token bound to the install (90 days, renewed on use)",
+        "tags": [
+          "student"
+        ]
+      }
+    },
+    "/api/student/home": {
+      "get": {
+        "operationId": "student-home",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StudentHome"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Home + Digital Bus Pass metadata, today's trips, and unread announcements (\u003c= 3 SQL queries)",
+        "tags": [
+          "student"
+        ]
+      }
+    },
+    "/api/student/live/{route_id}": {
+      "get": {
+        "operationId": "live-student",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "route_id",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ParentLive"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Student tracking: own route's bus while live_location is on and a trip is running (else 404); polled every 10 s",
+        "tags": [
+          "student"
+        ]
+      }
+    },
+    "/api/student/me": {
+      "get": {
+        "operationId": "student-me",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MeBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Signed-in student identity, school metadata, and active feature toggles",
+        "tags": [
+          "student"
+        ]
+      }
+    },
+    "/api/student/notifications": {
+      "get": {
+        "operationId": "student-notifications",
+        "parameters": [
+          {
+            "explode": false,
+            "in": "query",
+            "name": "after",
+            "schema": {
+              "format": "int64",
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          {
+            "explode": false,
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "default": 50,
+              "format": "int32",
+              "maximum": 100,
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ListOutBody9"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Own push notifications of the last 30 days, newest first, paged by id",
+        "tags": [
+          "student"
+        ]
+      }
+    },
+    "/api/student/trips/{id}": {
+      "get": {
+        "operationId": "student-trip",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StudentTrip"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Timeline of a trip (last 14 days) on one of this student's own routes, with own boardings only",
+        "tags": [
+          "student"
         ]
       }
     }

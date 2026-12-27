@@ -6,6 +6,7 @@ import { useExportStudent } from "../api/reports";
 import { useRouteStops, useRoutes } from "../api/routes";
 import {
   type Student,
+  StudentConflictError,
   type StudentFields,
   type StudentFilter,
   useCreateStudent,
@@ -21,6 +22,13 @@ import { StudentGuardiansForm } from "./guardians";
 import { StudentCardForm } from "./student-card";
 
 type Direction = "to_school" | "from_school";
+
+const MOBILE = /^[6-9][0-9]{9}$/;
+const LANGUAGES = [
+  ["en", "English"],
+  ["gu", "Gujarati"],
+  ["hi", "Hindi"],
+] as const;
 
 /** `/students`: the school's students and their stops. `transport` adds and edits (docs/05 §2). */
 export function StudentsPage() {
@@ -148,7 +156,21 @@ export function StudentsPage() {
                   <tr key={s.id}>
                     <td className="b m5 nowrap">{s.admission_no}</td>
                     <td>
-                      <div className="sb6">{s.name}</div>
+                      <div className="row" style={{ gap: 6, flexWrap: "wrap", alignItems: "center" }}>
+                        <span className="sb6">{s.name}</span>
+                        {s.app_access && (
+                          <span
+                            className="bd bd-teal"
+                            title={
+                              s.mobile
+                                ? `Student app login: ${s.mobile} (${(s.language ?? "en").toUpperCase()})`
+                                : "Student app login enabled"
+                            }
+                          >
+                            App
+                          </span>
+                        )}
+                      </div>
                       {s.special_needs_note && (
                         <div className="mut fs12">{s.special_needs_note}</div>
                       )}
@@ -243,13 +265,26 @@ export function StudentsPage() {
 }
 
 function fieldsOf(s: Student): StudentFields {
-  const { id: _id, version: _v, created_at: _c, ...f } = s;
-  return f;
+  const { id: _id, version: _v, created_at: _c, card: _card, ...f } = s;
+  return {
+    ...f,
+    mobile: f.mobile ?? "",
+    app_access: f.app_access ?? false,
+    language: f.language ?? "en",
+  };
 }
 
 /** Optional values: blank → left out (the API stores null); no transport or a left status sends no stops/date. */
 function clean(f: StudentFields): StudentFields {
-  const out: StudentFields = { ...f, admission_no: f.admission_no.trim().toUpperCase() };
+  const mobile = f.mobile?.trim() ?? "";
+  const out: StudentFields = {
+    ...f,
+    admission_no: f.admission_no.trim().toUpperCase(),
+    language: f.language ?? "en",
+    app_access: Boolean(mobile && f.app_access),
+  };
+  if (mobile) out.mobile = mobile;
+  else delete out.mobile;
   if (!out.special_needs_note?.trim()) delete out.special_needs_note;
   if (out.status !== "left" || !out.left_on) delete out.left_on;
   if (!out.transport) {
@@ -292,10 +327,19 @@ function StudentForm({ student, onDone }: { student: Student | null; onDone: () 
           section: "",
           transport: true,
           status: "active",
+          mobile: "",
+          app_access: false,
+          language: "en",
         },
   );
   const save = student ? update : create;
   const set = <K extends keyof StudentFields>(k: K, v: StudentFields[K]) => setF({ ...f, [k]: v });
+  const mobileTrimmed = (f.mobile ?? "").trim();
+  const mobileValid = MOBILE.test(mobileTrimmed);
+  const mobileTaken =
+    save.error instanceof StudentConflictError && save.error.field === "mobile"
+      ? save.error.message
+      : null;
   // A new campus: the old routes belong to another campus.
   const setCampus = (id: number) =>
     setF({
@@ -457,6 +501,58 @@ function StudentForm({ student, onDone }: { student: Student | null; onDone: () 
               />
             </Field>
           )}
+        </div>
+        <div className="form-grid">
+          <Field label="Student mobile (optional)">
+            <input
+              className="inp num"
+              type="tel"
+              inputMode="numeric"
+              maxLength={10}
+              pattern="[6-9][0-9]{9}"
+              placeholder="10-digit mobile for student app"
+              aria-invalid={mobileTaken ? true : undefined}
+              value={f.mobile ?? ""}
+              onChange={(e) => {
+                const next = e.target.value;
+                setF({
+                  ...f,
+                  mobile: next,
+                  app_access: MOBILE.test(next.trim()) ? Boolean(f.app_access) : false,
+                });
+              }}
+            />
+            {mobileTrimmed !== "" && !mobileValid && (
+              <span className="mut fs12">Enter a 10-digit mobile starting with 6–9.</span>
+            )}
+            {mobileTaken && (
+              <span className="fs12" style={{ color: "var(--red-6)" }}>
+                {mobileTaken}
+              </span>
+            )}
+          </Field>
+          <Field label="App language">
+            <select
+              className="sel"
+              value={f.language ?? "en"}
+              onChange={(e) => set("language", e.target.value as StudentFields["language"])}
+            >
+              {LANGUAGES.map(([code, label]) => (
+                <option key={code} value={code}>
+                  {label}
+                </option>
+              ))}
+            </select>
+          </Field>
+          <label className="chkrow" style={{ alignSelf: "end" }}>
+            <input
+              type="checkbox"
+              checked={Boolean(f.app_access && mobileValid)}
+              disabled={!mobileValid}
+              onChange={(e) => set("app_access", e.target.checked)}
+            />
+            <span>App login enabled</span>
+          </label>
         </div>
         {incomplete && (
           <ErrorBanner tone="warn" message="Choose a stop for each route, or no route." />

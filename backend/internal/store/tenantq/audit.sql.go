@@ -11,14 +11,15 @@ import (
 )
 
 const recordAudit = `-- name: RecordAudit :exec
-INSERT INTO audit_log (tenant_id, user_id, guardian_id, action, entity, entity_id, summary, changes, ip, request_id)
-VALUES (app_tenant(), $1, $2, $3, $4, $5, $6,
-        $7, $8, $9)
+INSERT INTO audit_log (tenant_id, user_id, guardian_id, student_id, action, entity, entity_id, summary, changes, ip, request_id)
+VALUES (app_tenant(), $1, $2, $3, $4, $5, $6, $7,
+        $8, $9, $10)
 `
 
 type RecordAuditParams struct {
 	UserID     *int64
 	GuardianID *int64
+	StudentID  *int64
 	Action     string
 	Entity     string
 	EntityID   *int64
@@ -33,6 +34,7 @@ func (q *Queries) RecordAudit(ctx context.Context, arg RecordAuditParams) error 
 	_, err := q.db.Exec(ctx, recordAudit,
 		arg.UserID,
 		arg.GuardianID,
+		arg.StudentID,
 		arg.Action,
 		arg.Entity,
 		arg.EntityID,

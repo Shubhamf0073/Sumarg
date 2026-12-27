@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"regexp"
 	"strings"
 	"time"
 
@@ -32,10 +33,12 @@ var (
 		"That route belongs to another campus than the student.")
 	errAssignInvalid = httpx.NewError(http.StatusConflict, "assignment_invalid",
 		"That route or stop is switched off, or the route runs the other way. Choose another.")
-	errDuplicate = httpx.NewError(http.StatusConflict, "duplicate", "Another student already has this admission number.")
-	errValue     = httpx.NewError(http.StatusUnprocessableEntity, "value_invalid",
+	errDuplicate          = httpx.NewError(http.StatusConflict, "duplicate", "Another student already has this admission number.")
+	errStudentMobileTaken = httpx.NewError(http.StatusConflict, "duplicate", "Another active student already uses this mobile number for app login.")
+	errValue              = httpx.NewError(http.StatusUnprocessableEntity, "value_invalid",
 		"One of the values isn't accepted. Check the form and try again.")
-	errNoTx = errors.New("students: no request transaction")
+	errNoTx       = errors.New("students: no request transaction")
+	studentMobile = regexp.MustCompile(`^[6-9][0-9]{9}$`)
 )
 
 func queries(ctx context.Context) (*tenantq.Queries, error) {
@@ -211,7 +214,8 @@ func createStudent(ctx context.Context, f StudentFields) (*Student, error) {
 	}
 	s := from(r)
 	if err := audit.Record(ctx, q, p, audit.Entry{Action: "student.created", Entity: "student", EntityID: s.ID,
-		Summary: "Added student " + s.Name + " (" + s.AdmissionNo + ")", Changes: map[string]any{"after": s.StudentFields}}); err != nil {
+		Summary: "Added student " + s.Name + " (" + s.AdmissionNo + ")",
+		Changes: map[string]any{"after": auditFields(s.StudentFields), "has_mobile": s.Mobile != nil}}); err != nil {
 		return nil, err
 	}
 	return &s, nil
@@ -251,17 +255,27 @@ func updateStudent(ctx context.Context, id int64, b StudentUpdate) (*Student, er
 	r, err := q.UpdateStudent(ctx, tenantq.UpdateStudentParams{CampusID: in.CampusID, AdmissionNo: in.AdmissionNo,
 		Name: in.Name, ClassName: in.ClassName, Section: in.Section, Transport: in.Transport,
 		ToRouteID: in.ToRouteID, ToStopID: in.ToStopID, FromRouteID: in.FromRouteID, FromStopID: in.FromStopID,
-		SpecialNeedsNote: in.SpecialNeedsNote, Status: in.Status, LeftOn: in.LeftOn, ID: id, Version: b.Version})
+		SpecialNeedsNote: in.SpecialNeedsNote, Status: in.Status, LeftOn: in.LeftOn,
+		Mobile: in.Mobile, AppAccess: in.AppAccess, Language: in.Language,
+		ID: id, Version: b.Version})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, errChanged
 	}
 	if err != nil {
 		return nil, dbError(err)
 	}
+	// Instant revocation (M8R.33): mobile changed, app_access off, transport off, or student no longer active.
+	if !sameStr(old.Mobile, r.Mobile) || !r.AppAccess || !r.Transport || r.Status != "active" {
+		if err := q.RevokeStudentSessions(ctx, &id); err != nil {
+			return nil, fmt.Errorf("students: revoke sessions: %w", err)
+		}
+	}
 	before, after := from(old), from(r)
+	// Mobiles stay out of the append-only audit trail (docs/07 §3, matching guardians/service.go).
 	if err := audit.Record(ctx, q, p, audit.Entry{Action: "student.updated", Entity: "student", EntityID: id,
 		Summary: summary(before, after), Changes: map[string]any{
-			"before": before.StudentFields, "after": after.StudentFields,
+			"before": auditFields(before.StudentFields), "after": auditFields(after.StudentFields),
+			"mobile_changed": !sameStr(old.Mobile, r.Mobile),
 		}}); err != nil {
 		return nil, err
 	}
@@ -275,6 +289,13 @@ func updateStudent(ctx context.Context, id int64, b StudentUpdate) (*Student, er
 }
 
 func same(a, b *int64) bool { return (a == nil) == (b == nil) && (a == nil || *a == *b) }
+
+func sameStr(a, b *string) bool { return (a == nil) == (b == nil) && (a == nil || *a == *b) }
+
+func auditFields(f StudentFields) StudentFields {
+	f.Mobile = nil
+	return f
+}
 
 func summary(before, after Student) string {
 	switch {
@@ -292,13 +313,31 @@ func summary(before, after Student) string {
 }
 
 // params turns the form into the stored values: trimmed text, admission no uppercased, blank note → null, each
-// direction's route + stop both or neither, no stops without transport, left_on only for a left student.
+// direction's route + stop both or neither, no stops without transport, left_on only for a left student,
+// student login mobile/app_access/language validated (M8R.33).
 func params(f StudentFields) (tenantq.CreateStudentParams, error) {
+	lang := strings.TrimSpace(f.Language)
+	if lang == "" {
+		lang = "en"
+	}
+	switch lang {
+	case "en", "gu", "hi":
+	default:
+		return tenantq.CreateStudentParams{}, errValue
+	}
+	mobile := optText(f.Mobile)
+	if mobile != nil && !studentMobile.MatchString(*mobile) {
+		return tenantq.CreateStudentParams{}, errValue
+	}
+	if f.AppAccess && mobile == nil {
+		return tenantq.CreateStudentParams{}, errValue
+	}
 	out := tenantq.CreateStudentParams{CampusID: f.CampusID,
 		AdmissionNo: strings.ToUpper(strings.TrimSpace(f.AdmissionNo)), Name: strings.Join(strings.Fields(f.Name), " "),
 		ClassName: strings.TrimSpace(f.ClassName), Section: strings.TrimSpace(f.Section), Transport: f.Transport,
 		ToRouteID: f.ToRouteID, ToStopID: f.ToStopID, FromRouteID: f.FromRouteID, FromStopID: f.FromStopID,
-		SpecialNeedsNote: optText(f.SpecialNeedsNote), Status: f.Status}
+		SpecialNeedsNote: optText(f.SpecialNeedsNote), Status: f.Status,
+		Mobile: mobile, AppAccess: f.AppAccess, Language: lang}
 	if (out.ToRouteID == nil) != (out.ToStopID == nil) || (out.FromRouteID == nil) != (out.FromStopID == nil) {
 		return out, errValue
 	}
@@ -338,7 +377,8 @@ func from(r tenantq.Student) Student {
 	return Student{ID: r.ID, StudentFields: StudentFields{CampusID: r.CampusID, AdmissionNo: r.AdmissionNo,
 		Name: r.Name, ClassName: r.ClassName, Section: r.Section, Transport: r.Transport, ToRouteID: r.ToRouteID,
 		ToStopID: r.ToStopID, FromRouteID: r.FromRouteID, FromStopID: r.FromStopID,
-		SpecialNeedsNote: r.SpecialNeedsNote, Status: r.Status, LeftOn: dateOut(r.LeftOn)},
+		SpecialNeedsNote: r.SpecialNeedsNote, Status: r.Status, LeftOn: dateOut(r.LeftOn),
+		Mobile: r.Mobile, AppAccess: r.AppAccess, Language: r.Language},
 		Version: r.Version, CreatedAt: r.CreatedAt}
 }
 
@@ -351,6 +391,9 @@ func dbError(err error) error {
 	}
 	switch pg.Code {
 	case "23505":
+		if pg.ConstraintName == "students_active_login_mobile" {
+			return errStudentMobileTaken
+		}
 		return errDuplicate
 	case "23514", "23503":
 		return errValue

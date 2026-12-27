@@ -15,14 +15,17 @@ const (
 	// StaffAlerts: the alerts inbox in the staff app — list, acknowledge, resolve (M8R.27, A36; human decision
 	// 2026-12-21: the app gets the alerts only, not all of `live`).
 	StaffAlerts = "staff_alerts"
+	// Self: student app — own bus pass, schedule, live bus, notices, and policy-gated self-absence (M8R.33, A40).
+	Self = "self"
 )
 
 // Clients (sessions.client); the same strings as auth.Client*.
 const (
-	clientWeb    = "web"
-	clientDriver = "driver_app"
-	clientParent = "parent_app"
-	clientStaff  = "staff_app"
+	clientWeb     = "web"
+	clientDriver  = "driver_app"
+	clientParent  = "parent_app"
+	clientStaff   = "staff_app"
+	clientStudent = "student_app"
 )
 
 // byRole is docs/05 §2. Campus-scoped users get the same names; their campus scope narrows what they reach.
@@ -33,13 +36,14 @@ var byRole = map[string][]string{
 	"driver":            {CrewTrips},
 	"attendant":         {CrewTrips},
 	"parent":            {Children},
+	"student":           {Self},
 }
 
 // clientFor: each permission is used from one client only, so a role signed in through another client gets
 // nothing from that client's set.
 var clientFor = map[string]string{
 	Settings: clientWeb, Transport: clientWeb, Live: clientWeb, Reports: clientWeb,
-	CrewTrips: clientDriver, Children: clientParent, StaffAlerts: clientStaff,
+	CrewTrips: clientDriver, Children: clientParent, StaffAlerts: clientStaff, Self: clientStudent,
 }
 
 // Of returns what a role holds on a client, sorted (the /api/me list).

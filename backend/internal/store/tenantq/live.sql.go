@@ -220,6 +220,108 @@ func (q *Queries) ParentLiveRoute(ctx context.Context, routeID int64, guardianID
 	return i, err
 }
 
+const studentLiveRoute = `-- name: StudentLiveRoute :one
+SELECT r.id, t.id AS trip_id, t.started_at, t.vehicle_id, v.label AS vehicle_label, v.reg_no,
+       EXISTS (SELECT 1 FROM bus_units u WHERE u.tenant_id = v.tenant_id AND u.vehicle_id = v.id
+                 AND u.status = 'installed' AND u.last_status->>'online' = 'true')::boolean AS online
+FROM routes r
+LEFT JOIN trips t ON t.tenant_id = r.tenant_id AND t.id = (
+    SELECT tr.id FROM trips tr
+    WHERE tr.tenant_id = r.tenant_id AND tr.route_id = r.id AND tr.status = 'started'
+      AND tr.service_date >= (now() AT TIME ZONE 'Asia/Kolkata')::date - 1
+    ORDER BY tr.started_at DESC NULLS LAST, tr.id DESC
+    LIMIT 1)
+LEFT JOIN vehicles v ON v.tenant_id = t.tenant_id AND v.id = t.vehicle_id
+WHERE r.id = $1::bigint
+  AND EXISTS (SELECT 1
+              FROM students st
+              WHERE st.tenant_id = r.tenant_id AND st.id = $2::bigint AND st.status = 'active'
+                AND r.id IN (st.to_route_id, st.from_route_id))
+`
+
+type StudentLiveRouteRow struct {
+	ID           int64
+	TripID       *int64
+	StartedAt    *time.Time
+	VehicleID    *int64
+	VehicleLabel *string
+	RegNo        *string
+	Online       bool
+}
+
+// Student app → Tracking: the route only if it is one of this student's own active routes — no row → 404;
+// with the route's running trip and its bus, if any (caller returns 404 when none running).
+func (q *Queries) StudentLiveRoute(ctx context.Context, routeID int64, studentID int64) (StudentLiveRouteRow, error) {
+	row := q.db.QueryRow(ctx, studentLiveRoute, routeID, studentID)
+	var i StudentLiveRouteRow
+	err := row.Scan(
+		&i.ID,
+		&i.TripID,
+		&i.StartedAt,
+		&i.VehicleID,
+		&i.VehicleLabel,
+		&i.RegNo,
+		&i.Online,
+	)
+	return i, err
+}
+
+const studentTripEtaStops = `-- name: StudentTripEtaStops :many
+SELECT st.id, st.name, COALESCE(st.learned_offset_s, st.planned_offset_s)::integer AS offset_s,
+       ts.arrived_at, ts.departed_at, COALESCE(ts.skipped, false)::boolean AS skipped,
+       EXISTS (SELECT 1 FROM students s
+               WHERE s.tenant_id = t.tenant_id AND s.id = $1::bigint AND s.status = 'active'
+                 AND ((s.to_route_id = t.route_id AND s.to_stop_id = st.id)
+                      OR (s.from_route_id = t.route_id AND s.from_stop_id = st.id)))::boolean AS mine,
+       now()::timestamptz AS now
+FROM trips t
+JOIN stops st ON st.tenant_id = t.tenant_id AND st.route_id = t.route_id AND st.is_active
+LEFT JOIN trip_stops ts ON ts.tenant_id = t.tenant_id AND ts.trip_id = t.id AND ts.stop_id = st.id
+WHERE t.id = $2::bigint
+ORDER BY st.seq
+`
+
+type StudentTripEtaStopsRow struct {
+	ID         int64
+	Name       string
+	OffsetS    int32
+	ArrivedAt  *time.Time
+	DepartedAt *time.Time
+	Skipped    bool
+	Mine       bool
+	Now        time.Time
+}
+
+// Student app → Tracking: the running trip's active stops in route order, with mine = this student's own stop.
+func (q *Queries) StudentTripEtaStops(ctx context.Context, studentID int64, tripID int64) ([]StudentTripEtaStopsRow, error) {
+	rows, err := q.db.Query(ctx, studentTripEtaStops, studentID, tripID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []StudentTripEtaStopsRow{}
+	for rows.Next() {
+		var i StudentTripEtaStopsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Name,
+			&i.OffsetS,
+			&i.ArrivedAt,
+			&i.DepartedAt,
+			&i.Skipped,
+			&i.Mine,
+			&i.Now,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const tripEtaStops = `-- name: TripEtaStops :many
 SELECT st.id, st.name, COALESCE(st.learned_offset_s, st.planned_offset_s)::integer AS offset_s,
        ts.arrived_at, ts.departed_at, COALESCE(ts.skipped, false)::boolean AS skipped,

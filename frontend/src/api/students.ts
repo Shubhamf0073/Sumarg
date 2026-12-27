@@ -19,9 +19,35 @@ export type StudentFilter = { q: string; status: "" | "active" | "left" };
 const STUDENTS = ["school", "students"] as const;
 const PAGE = 100;
 
-function fail(status: number, message: string | undefined, fallback: string): never {
+/** 409 conflict (duplicate admission number or student login mobile). */
+export class StudentConflictError extends Error {
+  constructor(
+    message: string,
+    public readonly field: "admission_no" | "mobile" | "other",
+  ) {
+    super(message);
+  }
+}
+
+function fail(
+  status: number,
+  code: string | undefined,
+  message: string | undefined,
+  fallback: string,
+): never {
   if (status === 401) throw new SignedOut();
-  throw new Error(message ?? fallback);
+  const msg = message ?? fallback;
+  if (status === 409 && (code === "duplicate" || code === "student_mobile_taken")) {
+    const lower = msg.toLowerCase();
+    const field =
+      code === "student_mobile_taken" || lower.includes("mobile")
+        ? "mobile"
+        : lower.includes("admission")
+          ? "admission_no"
+          : "other";
+    throw new StudentConflictError(msg, field);
+  }
+  throw new Error(msg);
 }
 
 /** Students: pages of 100 by id ("Load more"); a school has hundreds, so not all at once. */
@@ -41,7 +67,8 @@ export function useStudents(f: StudentFilter) {
           },
         },
       });
-      if (error || !data) fail(response.status, error?.message, "Could not load students.");
+      if (error || !data)
+        fail(response.status, error?.code, error?.message, "Could not load students.");
       return { items: data.items ?? [], next: data.next ?? null };
     },
     getNextPageParam: (last) => last.next ?? undefined,
@@ -53,7 +80,8 @@ export function useCreateStudent() {
   return useMutation({
     mutationFn: async (body: StudentFields) => {
       const { data, error, response } = await api.POST("/api/school/students", { body });
-      if (error || !data) fail(response.status, error?.message, "Could not add the student.");
+      if (error || !data)
+        fail(response.status, error?.code, error?.message, "Could not add the student.");
       return data;
     },
     onSuccess: () => qc.invalidateQueries({ queryKey: STUDENTS }),
@@ -68,7 +96,8 @@ export function useUpdateStudent(id: number) {
         params: { path: { id } },
         body,
       });
-      if (error || !data) fail(response.status, error?.message, "Could not save the student.");
+      if (error || !data)
+        fail(response.status, error?.code, error?.message, "Could not save the student.");
       return data;
     },
     // A 409 (changed meanwhile) also reloads, so the next try starts from the current version.
@@ -86,7 +115,8 @@ export function useStudent(id: number) {
       const { data, error, response } = await api.GET("/api/school/students/{id}", {
         params: { path: { id } },
       });
-      if (error || !data) fail(response.status, error?.message, "Could not load the student.");
+      if (error || !data)
+        fail(response.status, error?.code, error?.message, "Could not load the student.");
       return data;
     },
   });
@@ -101,7 +131,8 @@ export function useIssueCard(id: number) {
         params: { path: { id } },
         body: { uid },
       });
-      if (error || !data) fail(response.status, error?.message, "Could not issue the card.");
+      if (error || !data)
+        fail(response.status, error?.code, error?.message, "Could not issue the card.");
       return data;
     },
     onSettled: () => qc.invalidateQueries({ queryKey: [...STUDENTS, "one", id] }),
@@ -116,7 +147,7 @@ export function useRevokeCard(id: number) {
         params: { path: { id } },
         body: { reason },
       });
-      if (error) fail(response.status, error.message, "Could not revoke the card.");
+      if (error) fail(response.status, error.code, error.message, "Could not revoke the card.");
     },
     onSettled: () => qc.invalidateQueries({ queryKey: [...STUDENTS, "one", id] }),
   });

@@ -4,9 +4,9 @@
 
 ## Current Snapshot
 - **Milestone**: `M8R` (Rev R tapless UHF boarding unit, vendor GPS, no SOS)
-- **Last Completed Task**: `M8R.32` — *Multi-institution metadata & `en`/`gu`/`hi` adaptive Campus/School vocabulary*
-- **Active Task**: `M8R.33` — *Student login (4th mobile role `student`, `/api/student/*`)* (`[opus] [review]`)
-- **Next Candidate Task**: `M8R.34` — *Interactive dashboard aggregate APIs* (`[opus] [review]`)
+- **Last Completed Task**: `M8R.33` — *Student login (4th mobile role `student`, `/api/student/*`)*
+- **Active Task**: `M8R.34` — *Interactive dashboard aggregate APIs* (`[opus] [review]`)
+- **Next Candidate Task**: `M8R.35` — *Web Portal interactive command-center & Master-Detail split workspaces* (`[deslop] [review]`)
 - **Hold Mode**: `false` (Active Antigravity multi-agent workflow enabled)
 - **Active Writer Lock**: `none`
 

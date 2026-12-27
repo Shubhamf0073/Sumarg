@@ -111,7 +111,7 @@ WITH a AS (
 ), ins AS (
     INSERT INTO announcement_reads (tenant_id, guardian_id, announcement_id)
     SELECT a.tenant_id, $2::bigint, a.id FROM a
-    ON CONFLICT (tenant_id, guardian_id, announcement_id) DO NOTHING
+    ON CONFLICT (tenant_id, guardian_id, announcement_id) WHERE guardian_id IS NOT NULL DO NOTHING
     RETURNING 1
 )
 SELECT EXISTS (SELECT 1 FROM a) AS found

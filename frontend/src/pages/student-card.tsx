@@ -3,6 +3,12 @@ import { useIssueCard, useRevokeCard, useStudent } from "../api/students";
 import { formatDate } from "../lib/dates";
 import { ErrorBanner } from "../shell/ui";
 
+const LANGUAGE_LABELS: Record<string, string> = {
+  en: "English",
+  gu: "Gujarati",
+  hi: "Hindi",
+};
+
 /**
  * Same rule as the server (students.NormalizeUID): separators dropped, uppercased; hex of a UHF EPC (96/128 bits, 24/32
  * characters) or of an older 13.56 MHz card's 4/7/10-byte UID (8/14/20).
@@ -52,6 +58,16 @@ export function StudentCardForm({
           ) : (
             <p className="mut fs13">No card issued yet.</p>
           ))}
+        {student.data && (student.data.app_access || student.data.mobile) && (
+          <p className="mut fs12">
+            Student app:{" "}
+            <span className={`bd ${student.data.app_access ? "bd-teal" : "bd-gray"}`}>
+              {student.data.app_access ? "enabled" : "off"}
+            </span>
+            {student.data.mobile ? ` · ${student.data.mobile}` : ""} ·{" "}
+            {LANGUAGE_LABELS[student.data.language] ?? student.data.language}
+          </p>
+        )}
         {student.data && !active && (
           <ErrorBanner
             tone="info"

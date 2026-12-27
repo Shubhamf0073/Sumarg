@@ -114,15 +114,18 @@ func (w PushWorker) settle(ctx context.Context, r platformq.ClaimPushRow) error 
 	}
 	skip := func(reason string) error { return done("skipped", &reason) }
 	if !r.RecipientOk {
-		if r.GuardianID != nil {
+		switch {
+		case r.GuardianID != nil:
 			return skip("guardian app disabled")
+		case r.StudentID != nil:
+			return skip("student app disabled")
 		}
 		return skip("user inactive")
 	}
 	var tokens []platformq.LivePushTokensRow
 	err := w.DB(ctx, func(tx pgx.Tx) error {
 		var err error
-		tokens, err = platformq.New(tx).LivePushTokens(ctx, r.TenantID, r.GuardianID, r.UserID)
+		tokens, err = platformq.New(tx).LivePushTokens(ctx, r.TenantID, r.GuardianID, r.StudentID, r.UserID)
 		return err
 	})
 	if err != nil {

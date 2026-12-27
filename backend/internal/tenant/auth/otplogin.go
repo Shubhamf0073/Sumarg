@@ -359,3 +359,188 @@ func startParentSession(ctx context.Context, q *tenantq.Queries, req otpVerify, 
 	res.Principal.TenantInstitutionKind = institutionKindOrDefault(s.InstitutionKind)
 	return res, nil
 }
+
+// ── student app OTP (M8R.33, A40) ──
+
+// requestStudentOTP issues a scoped SMS code for a student mobile. Anti-oracle: unknown school, disabled tenant
+// toggle, inactive/non-transport/non-app-access student, or over limit all return nil (200) after identical crypto
+// seal work. Shares per-mobile hourly and per-school per-minute limits with parent OTP via OTPIssueCounts.
+func requestStudentOTP(ctx context.Context, d Deps, req otpRequest) error {
+	if !d.Limits.allow(func(l *Limits) *ratelimit.Limiter { return l.otpRequest }, req.IP) {
+		return ErrRateLimited
+	}
+	code, err := otp.NewCode()
+	if err != nil {
+		return err
+	}
+	school, found, err := schoolByCode(ctx, d, req.SchoolCode)
+	if err != nil {
+		return err
+	}
+	if !found {
+		// Perform equivalent seal work even for an unknown school code.
+		_, sealErr := d.OTP.Seal(code, otp.BoxAAD(0, "s0:otp:0"))
+		return sealErr
+	}
+	limited := ""
+	err = d.DB.InTenant(ctx, school.TenantID, func(tx pgx.Tx) error {
+		q := tenantq.New(tx)
+		if err := q.LockOTPIssue(ctx); err != nil {
+			return err
+		}
+		n, err := q.OTPIssueCounts(ctx, req.Mobile)
+		if err != nil {
+			return err
+		}
+		schoolMax := otpMaxPerSchoolMinute
+		if n.LaunchWindow {
+			schoolMax = otpMaxPerSchoolMinuteLaunch
+		}
+		switch {
+		case n.MobileHour >= otpMaxPerMobileHour:
+			limited = "mobile"
+			_, sealErr := d.OTP.Seal(code, otp.BoxAAD(school.TenantID, "s0:otp:0"))
+			return sealErr
+		case int(n.SchoolMinute) >= schoolMax:
+			limited = "school"
+			_, sealErr := d.OTP.Seal(code, otp.BoxAAD(school.TenantID, "s0:otp:0"))
+			return sealErr
+		}
+		if err := q.EndLiveOTPsScoped(ctx, "student", req.Mobile); err != nil {
+			return err
+		}
+		id, err := q.CreateOTPChallengeScoped(ctx, "student", req.Mobile,
+			d.OTP.HashScoped(school.TenantID, "student", req.Mobile, code), req.IP)
+		if err != nil {
+			return err
+		}
+		st, err := q.StudentForLogin(ctx, &req.Mobile)
+		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+			return err
+		}
+		eligible := err == nil && st.StudentLoginEnabled && st.Status == "active" && st.Transport && st.AppAccess
+		key := "s0:otp:" + strconv.FormatInt(id, 10)
+		if eligible {
+			key = "s" + strconv.FormatInt(st.ID, 10) + ":otp:" + strconv.FormatInt(id, 10)
+		}
+		box, sealErr := d.OTP.Seal(code, otp.BoxAAD(school.TenantID, key))
+		if sealErr != nil {
+			return sealErr
+		}
+		if !eligible {
+			return nil
+		}
+		return q.QueueStudentOTPSMS(ctx, &st.ID, box, key)
+	})
+	if err != nil {
+		return fmt.Errorf("auth: student otp request: %w", err)
+	}
+	if limited != "" {
+		httpx.Logger(ctx).InfoContext(ctx, "otp request over limit", slog.String("limit", limited),
+			slog.String("scope", "student"), slog.Int64("tenant_id", school.TenantID))
+	}
+	return nil
+}
+
+// verifyStudentOTP verifies a scoped student OTP challenge and issues a 90-day install-bound student_app session.
+// Parent OTP challenges never satisfy this endpoint (scope + HMAC domain tag).
+func verifyStudentOTP(ctx context.Context, d Deps, req otpVerify) (*loginResult, error) {
+	if !d.Limits.allow(func(l *Limits) *ratelimit.Limiter { return l.otpVerify }, req.IP) {
+		return nil, ErrRateLimited
+	}
+	school, found, err := schoolByCode(ctx, d, req.SchoolCode)
+	if err != nil {
+		return nil, err
+	}
+	if !found {
+		return nil, errBadCode
+	}
+	var res *loginResult
+	var outcome error = errBadCode
+	err = d.DB.InTenant(ctx, school.TenantID, func(tx pgx.Tx) error {
+		q := tenantq.New(tx)
+		ch, err := q.LiveOTPForVerifyScoped(ctx, "student", req.Mobile)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return q.AssignXactID(ctx)
+		}
+		if err != nil {
+			return err
+		}
+		if !ch.Live || ch.Attempts >= otpMaxAttempts {
+			return q.AssignXactID(ctx)
+		}
+		if err := q.CountOTPAttempt(ctx, ch.ID); err != nil {
+			return err
+		}
+		if !d.OTP.MatchesScoped(ch.CodeHash, school.TenantID, "student", req.Mobile, req.Code) {
+			return nil
+		}
+		if err := q.ConsumeOTP(ctx, ch.ID); err != nil {
+			return err
+		}
+		st, err := q.StudentForLogin(ctx, &req.Mobile)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		if !st.StudentLoginEnabled || st.Status != "active" || !st.Transport || !st.AppAccess {
+			return nil
+		}
+		if school.Status == "cancelled" {
+			outcome = ErrSchoolClosed
+			return nil
+		}
+		res, err = startStudentSession(ctx, q, req, school, st)
+		if err != nil {
+			return err
+		}
+		outcome = nil
+		return nil
+	})
+	if err != nil {
+		return nil, fmt.Errorf("auth: student otp verify: %w", err)
+	}
+	if outcome != nil {
+		return nil, outcome
+	}
+	return res, nil
+}
+
+func startStudentSession(ctx context.Context, q *tenantq.Queries, req otpVerify, school tenantq.TenantByCodeRow,
+	st tenantq.StudentForLoginRow) (*loginResult, error) {
+	token, hash, err := newToken(school.TenantID)
+	if err != nil {
+		return nil, err
+	}
+	res := &loginResult{Token: token, Principal: Principal{
+		TenantID: school.TenantID, Client: ClientStudentApp, StudentID: st.ID, Role: "student", Name: st.Name,
+		AdmissionNo: st.AdmissionNo, ClassName: st.ClassName, Section: st.Section,
+		ReadOnly: school.Status == "suspended",
+	}}
+	if t, oldHash, ok := parseToken(req.Presented); ok && t == school.TenantID {
+		if err := q.RevokeSessionByHash(ctx, oldHash); err != nil {
+			return nil, err
+		}
+	}
+	if err := q.RevokeStudentInstallSessions(ctx, &st.ID, &req.InstallID); err != nil {
+		return nil, err
+	}
+	id, err := q.CreateSession(ctx, tenantq.CreateSessionParams{
+		TokenHash: hash, StudentID: &st.ID, Client: ClientStudentApp, InstallID: &req.InstallID,
+		ReadOnly: res.Principal.ReadOnly, LifetimeSecs: float64(appSessionSecs), Ip: req.IP,
+		UserAgent: truncate(req.UserAgent, 300),
+	})
+	if err != nil {
+		return nil, err
+	}
+	res.Principal.SessionID = id
+	s, err := q.CurrentSchool(ctx)
+	if err != nil {
+		return nil, err
+	}
+	res.Principal.TenantCode, res.Principal.TenantName = s.Code, s.DisplayName
+	res.Principal.TenantInstitutionKind = institutionKindOrDefault(s.InstitutionKind)
+	return res, nil
+}

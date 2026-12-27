@@ -22,6 +22,7 @@ type Absence struct {
 	Reason      string
 	CreatedAt   time.Time
 	CancelledAt *time.Time
+	ByStudent   bool
 }
 
 type Agent struct {
@@ -88,9 +89,10 @@ type Announcement struct {
 type AnnouncementRead struct {
 	ID             int64
 	TenantID       int64
-	GuardianID     int64
+	GuardianID     *int64
 	AnnouncementID int64
 	ReadAt         time.Time
+	StudentID      *int64
 }
 
 type AuditLog struct {
@@ -107,6 +109,7 @@ type AuditLog struct {
 	Changes        []byte
 	Ip             *netip.Addr
 	RequestID      *string
+	StudentID      *int64
 }
 
 type Boarding struct {
@@ -274,6 +277,7 @@ type Notification struct {
 	SentAt        *time.Time
 	Error         *string
 	CreatedAt     time.Time
+	StudentID     *int64
 }
 
 type OtpChallenge struct {
@@ -286,6 +290,7 @@ type OtpChallenge struct {
 	ConsumedAt *time.Time
 	CreatedAt  time.Time
 	Ip         *netip.Addr
+	Scope      string
 }
 
 type PlatformAuditLog struct {
@@ -462,6 +467,7 @@ type Session struct {
 	Ip             *netip.Addr
 	UserAgent      *string
 	RevokedAt      *time.Time
+	StudentID      *int64
 }
 
 type Stop struct {
@@ -497,6 +503,9 @@ type Student struct {
 	LeftOn           pgtype.Date
 	Version          int32
 	CreatedAt        time.Time
+	Mobile           *string
+	AppAccess        bool
+	Language         string
 }
 
 type StudentGuardian struct {
@@ -577,6 +586,8 @@ type TenantSetting struct {
 	UpdatedAt                time.Time
 	SchoolDays               []int16
 	LiveLocation             bool
+	StudentLoginEnabled      bool
+	StudentSelfAbsence       bool
 }
 
 type Trip struct {

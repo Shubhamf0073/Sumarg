@@ -13,14 +13,16 @@ import (
 
 const createStudent = `-- name: CreateStudent :one
 INSERT INTO students (tenant_id, campus_id, admission_no, name, class_name, section, transport, to_route_id,
-                      to_stop_id, from_route_id, from_stop_id, special_needs_note, status, left_on)
+                      to_stop_id, from_route_id, from_stop_id, special_needs_note, status, left_on,
+                      mobile, app_access, language)
 VALUES (app_tenant(), $1, $2, $3, $4, $5, $6, $7,
         $8, $9, $10, $11,
         $12,
         CASE WHEN $12 = 'left'
              THEN LEAST(COALESCE($13::date, (now() AT TIME ZONE 'Asia/Kolkata')::date),
-                        (now() AT TIME ZONE 'Asia/Kolkata')::date) END)
-RETURNING id, tenant_id, campus_id, admission_no, name, class_name, section, photo_file_id, transport, to_route_id, to_stop_id, from_route_id, from_stop_id, special_needs_note, status, left_on, version, created_at
+                        (now() AT TIME ZONE 'Asia/Kolkata')::date) END,
+        $14, $15, $16)
+RETURNING id, tenant_id, campus_id, admission_no, name, class_name, section, photo_file_id, transport, to_route_id, to_stop_id, from_route_id, from_stop_id, special_needs_note, status, left_on, version, created_at, mobile, app_access, language
 `
 
 type CreateStudentParams struct {
@@ -37,10 +39,13 @@ type CreateStudentParams struct {
 	SpecialNeedsNote *string
 	Status           string
 	LeftOn           pgtype.Date
+	Mobile           *string
+	AppAccess        bool
+	Language         string
 }
 
-// Add student. A taken admission no → unique violation (409 duplicate). A left student's left_on is the sent date or
-// today, at most today (IST).
+// Add student. A taken admission no or active login mobile → unique violation (409 duplicate). A left student's
+// left_on is the sent date or today, at most today (IST).
 func (q *Queries) CreateStudent(ctx context.Context, arg CreateStudentParams) (Student, error) {
 	row := q.db.QueryRow(ctx, createStudent,
 		arg.CampusID,
@@ -56,6 +61,9 @@ func (q *Queries) CreateStudent(ctx context.Context, arg CreateStudentParams) (S
 		arg.SpecialNeedsNote,
 		arg.Status,
 		arg.LeftOn,
+		arg.Mobile,
+		arg.AppAccess,
+		arg.Language,
 	)
 	var i Student
 	err := row.Scan(
@@ -77,12 +85,15 @@ func (q *Queries) CreateStudent(ctx context.Context, arg CreateStudentParams) (S
 		&i.LeftOn,
 		&i.Version,
 		&i.CreatedAt,
+		&i.Mobile,
+		&i.AppAccess,
+		&i.Language,
 	)
 	return i, err
 }
 
 const getStudent = `-- name: GetStudent :one
-SELECT id, tenant_id, campus_id, admission_no, name, class_name, section, photo_file_id, transport, to_route_id, to_stop_id, from_route_id, from_stop_id, special_needs_note, status, left_on, version, created_at
+SELECT id, tenant_id, campus_id, admission_no, name, class_name, section, photo_file_id, transport, to_route_id, to_stop_id, from_route_id, from_stop_id, special_needs_note, status, left_on, version, created_at, mobile, app_access, language
 FROM students
 WHERE id = $1
   AND ($2::bigint IS NULL OR campus_id = $2::bigint)
@@ -111,13 +122,16 @@ func (q *Queries) GetStudent(ctx context.Context, iD int64, scope *int64) (Stude
 		&i.LeftOn,
 		&i.Version,
 		&i.CreatedAt,
+		&i.Mobile,
+		&i.AppAccess,
+		&i.Language,
 	)
 	return i, err
 }
 
 const listStudents = `-- name: ListStudents :many
 
-SELECT id, tenant_id, campus_id, admission_no, name, class_name, section, photo_file_id, transport, to_route_id, to_stop_id, from_route_id, from_stop_id, special_needs_note, status, left_on, version, created_at
+SELECT id, tenant_id, campus_id, admission_no, name, class_name, section, photo_file_id, transport, to_route_id, to_stop_id, from_route_id, from_stop_id, special_needs_note, status, left_on, version, created_at, mobile, app_access, language
 FROM students
 WHERE id > $1::bigint
   AND ($2::bigint IS NULL OR campus_id = $2::bigint)
@@ -178,6 +192,9 @@ func (q *Queries) ListStudents(ctx context.Context, arg ListStudentsParams) ([]S
 			&i.LeftOn,
 			&i.Version,
 			&i.CreatedAt,
+			&i.Mobile,
+			&i.AppAccess,
+			&i.Language,
 		); err != nil {
 			return nil, err
 		}
@@ -238,9 +255,10 @@ SET campus_id = $1, admission_no = $2, name = $3, class_name = $4,
     left_on = CASE WHEN $12 = 'left'
                    THEN LEAST(COALESCE($13::date, left_on, (now() AT TIME ZONE 'Asia/Kolkata')::date),
                               (now() AT TIME ZONE 'Asia/Kolkata')::date) END,
+    mobile = $14, app_access = $15, language = $16,
     version = version + 1
-WHERE id = $14 AND version = $15
-RETURNING id, tenant_id, campus_id, admission_no, name, class_name, section, photo_file_id, transport, to_route_id, to_stop_id, from_route_id, from_stop_id, special_needs_note, status, left_on, version, created_at
+WHERE id = $17 AND version = $18
+RETURNING id, tenant_id, campus_id, admission_no, name, class_name, section, photo_file_id, transport, to_route_id, to_stop_id, from_route_id, from_stop_id, special_needs_note, status, left_on, version, created_at, mobile, app_access, language
 `
 
 type UpdateStudentParams struct {
@@ -257,6 +275,9 @@ type UpdateStudentParams struct {
 	SpecialNeedsNote *string
 	Status           string
 	LeftOn           pgtype.Date
+	Mobile           *string
+	AppAccess        bool
+	Language         string
 	ID               int64
 	Version          int32
 }
@@ -278,6 +299,9 @@ func (q *Queries) UpdateStudent(ctx context.Context, arg UpdateStudentParams) (S
 		arg.SpecialNeedsNote,
 		arg.Status,
 		arg.LeftOn,
+		arg.Mobile,
+		arg.AppAccess,
+		arg.Language,
 		arg.ID,
 		arg.Version,
 	)
@@ -301,6 +325,9 @@ func (q *Queries) UpdateStudent(ctx context.Context, arg UpdateStudentParams) (S
 		&i.LeftOn,
 		&i.Version,
 		&i.CreatedAt,
+		&i.Mobile,
+		&i.AppAccess,
+		&i.Language,
 	)
 	return i, err
 }
