@@ -1,0 +1,38 @@
+Ref,Qty,Block,Function,Value / spec,Candidate MPN,Manufacturer,Status,Est. INR excl GST (per unit),Notes
+U1,1,brain,MCU + Wi-Fi/BLE module with internal flash,ESP32-S3-MINI-1-N8 (8 MB flash; no PSRAM),ESP32-S3-MINI-1-N8,Espressif,candidate,260,Never use GPIO26-32 (SPI flash); keep straps 0/3/45/46 free of inputs. Do not substitute -N8U or WROOM
+RD1,1,reader,UHF RFID reader module,R300 module; 865-867 MHz India band; UART 115200; 5 V ~0.8 A reading; assumed 26 dBm,select (R300),select,select,1720,Verify datasheet before PO: UART level (3.3 vs 5 V); EN pin polarity; exact RF power; India region cmd; wholesale 32-qty estimate
+Q2,1,reader,R300 power enable load switch,High-side P-MOSFET / 5 V load switch >= 1.5 A (EN = R300_EN GPIO8),select,—,select,25,Only required if R300 lacks a dedicated EN pin (confirm in supplier R1 schematic)
+SW1,1,antenna switch,SP4T RF switch IC,>= +33 dBm at 866 MHz; 3.3 V V1/V2 logic; low insertion loss,select,—,select,140,Switch strictly between inventory rounds — never while R300 transmits. Confirm truth table & switching time
+J_RF1-J_RF4,4,antennas,UHF RF connectors (D/C1/C2/C3),50 ohm SMA bulkhead / PCB edge jack >= 2 W,select,—,select,80,Label D C1 C2 C3 on silkscreen; keep 50 ohm CPWG trace <= 25 mm on 2-layer ENIG PCB
+ANT_D,1,antennas,Door UHF antenna,1 dBi PCB antenna with reflector; 865-867 MHz; SMA,select,—,select,130,Mounted at boarding door (direction D -> C1 = boarding)
+ANT_C1-C3,3,antennas,Cabin ceiling UHF antennas,1 dBi PCB antenna with reflector; 865-867 MHz; SMA,select,—,select,390,Build B ceiling locations at ~2.0 m ~5.3 m ~8.6 m (pilot tests if C2 can be dropped; V20)
+CB_D,1,antennas,Door antenna coax lead,RG-58 SMA-male to SMA-male <= 4.5 m,select,—,select,100,Route away from high-current harness / buck inductor
+CB_C1-C3,3,antennas,Cabin antenna coax leads,RG-58 SMA-male to SMA-male <= 4.5 m,select,—,select,300,3 ceiling leads; Build B minus 3 cabin antennas/leads/SP4T delta ~Rs 890 (docs/12 §0 Build A delta Rs 887)
+LTE1,1,4G,LTE Cat-1 modem module,SIMCom A7670C-LASS (LTE B1/B3/B5/B8/B40/B41 + GSM 900/1800; 1.8 V UART),A7670C-LASS,SIMCom,candidate,620,Replaces GNSS/camera/SIM7670G. Confirm exact band SKU and firmware version with supplier
+LS1-LS4,4,4G,Level shifter 1.8 V <-> 3.3 V,Dual-supply single-bit transceiver (TXD RXD DTR STATUS),SN74LVC1T45,Texas Instruments,verify,60,B-side powered from modem VDD_EXT (1.8 V); never wire 1.8 V straight to ESP32-S3
+U4,1,4G,Dedicated modem buck regulator,9-60 V in -> 3.8 V 3 A out; EN pin (LTE_PWR_EN GPIO11); shielded inductor + caps,select,—,select,120,Voltage rating >= 60 V in for 24 V load dump; 100k pull-down on EN so modem stays off during boot
+C1-C2,2,4G,VBAT bulk capacitors,1000 uF + 100 uF >= 10 V low-ESR electrolytic/polymer,select,—,select,25,Place directly at LTE1 VBAT pins for ~2 A transmit bursts
+Q1,1,4G,Modem PWRKEY driver,NPN small-signal + 4.7k base + 10k B-E pull-down,select (2N3904 / BC547 equiv.),—,verify,5,Confirm polarity & pulse width in supplier R1 schematic (GPIO10)
+SIM1,1,4G,Nano-SIM holder,4FF push-push latching nano-SIM socket,select,—,select,25,M2M nano-SIM plan (~Rs 150/month; school pays) excluded from unit BOM
+ANT_LTE,1,4G,LTE Cat-1 + GSM antenna,B1/B3/B5/B8/B40/B41 + 900/1800 MHz + SMA/u.FL pigtail,select,—,select,80,4G block subtotal Rs 935 (matches docs/12 §0 B minus B-without-4G = Rs 935)
+U2,1,motion,3-axis accelerometer,3.3 V; I2C (0x18); INT1 RTC wake (ACC_INT GPIO7),LIS3DH,STMicroelectronics,candidate,85,Detects stopped/moving without GNSS
+OC1,1,ignition,Ignition optocoupler input,PC817 + 4.7k series + 1N4148 reverse + 10k pull-up (IGN_ON GPIO2 LOW = on),PC817,Sharp / equiv.,verify,20,Keep >= 2 mm creepage across opto barrier; verify CTR across bus temp range
+POD1,1,door pod,Remote door pod assembly,Green LED + 12 mm NO push button + housing + 4 m 4-core cable + locking plug,select,—,select,160,LED driven for 4 m cable drop; button forces immediate cabin scan (SCAN_BTN GPIO4)
+F1,1,power,Input resettable fuse,1.5 A PTC >= 60 V rating,select,—,select,15,First element after +BATT connector; permanent +BATT keeps post-ignition scans alive
+D1,1,power,Reverse-polarity diode,Schottky 60 V >= 5 A,SS56,—,verify,10,Verify thermal dissipation at peak R300 + modem load on 12 V bus
+D2,1,power,Input TVS diode,40 V standoff bidirectional 600 W,SMBJ40CA,—,verify,15,Standoff > 32 V jump-start; verify clamp < LMR16030 & U4 abs max (ISO 16750-2)
+U3,1,power,Primary 5 V buck regulator,9-60 V in -> 5 V 3 A out + shielded inductor + X7R caps (>= 2x Vrating),LMR16030,Texas Instruments,verify,145,Feeds R300 (~0.8 A reading) + AP2112K; check quiescent current for parked drain budget
+U5,1,power,Logic 3.3 V LDO regulator,5 V in -> 3.3 V 600 mA out,AP2112K-3.3,Diodes Inc.,verify,15,Verify dropout & thermal margin for ESP32-S3 TX peaks + LIS3DH
+R_DIV,1,power sense,VBUS_SENSE divider,100k + 10k 1% + 100 nF (GPIO1 ADC1),select,—,verify,5,24 V -> ~2.2 V; verify clamp so TVS peak never exceeds 3.3 V at GPIO1
+J_USB,1,usb,USB-C receptacle,Native USB D-/D+ (GPIO19/20) + 5.1k CC resistors,select,—,select,20,Logs and flashing over native USB; no USB-UART bridge IC needed
+D3,1,usb,USB ESD protection array,Low-capacitance USB 2.0 ESD array,USBLC6 (e.g. USBLC6-2SC6),STMicroelectronics,verify,15,Close to J_USB pins
+BZ1,1,other,Active buzzer + driver,5 V active buzzer + NPN + flyback diode (BUZZER GPIO6),select,—,select,30,Audible scan/fault cue
+LED1-LED3,3,other,Status LEDs,LED_STAT (GPIO38) + power LED + modem status LED + resistors,select,—,select,10,3 total status LEDs per docs/12 §0
+SW2-SW3,2,other,BOOT / RESET buttons,SMD tactile switches (IO0 / EN),select,—,select,10,Keep GPIO0 free of external inputs besides BOOT
+SW4,1,other,Lid tamper microswitch,NO/NC microswitch + 10k pull-up (TAMPER GPIO39),select,—,select,25,Verify sense; GPIO39 is non-RTC (cannot wake from deep sleep — raise at M8R.7 if wake needed)
+R_C_MISC,1,other,Passives kit (0603),Resistors decoupling X7R caps (>= 2x voltage) ferrites,select,—,select,60,All capacitors on 12/24 V bus rails rated >= 50 V / 63 V
+J1,1,connectors,Vehicle harness connector,3-pin locking (+BATT GND ACC) >= 2x max current >= 60 V,select,—,select,35,Permanent +BATT required for 2 & 10 min post-ignition empty-bus scans
+J2,1,connectors,Door pod PCB header,4-pin locking (DOOR_LED SCAN_BTN 3V3 GND),select,—,select,20,ESD + series R on PCB
+TP1-TP12,12,test points,Debug / bring-up pads,1 mm SMD test points (3V3 5V 3V8 GND IGN R300/LTE UART RFSW VBUS),select,—,select,0,Reachable inside enclosure base; silkscreen labelled
+PCB1,1,pcb,Bare PCB + SMT assembly,100 x 70 mm 2-layer ENIG (50 ohm CPWG RF <= 25 mm) + SMT,select,—,quote,260,Request 2-3 supplier quotes for 32-unit KSV batch & 5-10 unit pilot first-article
+ENC1,1,mechanics,Enclosure + harness pigtail,Mid-ceiling housing + mounts + vehicle power harness pigtail,select,—,quote,125,Indicative total Rs 5160/unit excl GST (32 units = Rs 165120) per docs/12 §0; confirm via M8R.7 quotes

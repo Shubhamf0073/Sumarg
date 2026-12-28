@@ -2,7 +2,7 @@
   "schema_version": 1,
   "project": "Sumarg",
   "milestone": "M8R",
-  "active_task": "M8R.17",
+  "active_task": "M8R.18",
   "active_task_tags": [
     "review"
   ],
@@ -12,8 +12,8 @@
   "active_writer_surface": "none",
   "last_surface": "ide",
   "last_agent": "mgr-eng-lead",
-  "last_model": "gemini-4-carbon",
-  "last_updated_utc": "2026-12-28T08:30:00Z",
+  "last_model": "gemini-4-neon",
+  "last_updated_utc": "2026-12-28T09:41:00Z",
   "base_commit": "762a1cc",
   "step_limits": {
     "jr-repo-scout": 10,
@@ -47,10 +47,10 @@
   "modified_files": [],
   "recommended_next": {
     "surface": "cli",
-    "agent": "sr-firmware-hw",
+    "agent": "ops-support + jr-test-sim",
     "model": "gemini-4-neon",
-    "effort": "high",
-    "prompt": "/next Execute M8R.17: Rev R hardware record and review tooling (hardware/rev-r/SPEC.md + bom.csv matching docs/12 §0, and refresh /hw-design-review & /hw-bringup for Rev R)."
+    "effort": "medium",
+    "prompt": "/next Execute M8R.18: Onboarding for Rev R (onboarding/cards.csv + validate.py + tests accepting EPC ids, school-checklist.md & 03-installation.md Rev R checks, and bus survey tracker vendor/device id)."
   },
   "last_stop_verification": "CLEAN"
 }

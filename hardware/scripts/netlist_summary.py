@@ -9,18 +9,20 @@ sources. Standard library only (no new dependency).
 
 --pins: finds the MCU part — a component whose `Role` field is `MCU` (set it on the ESP32-S3 module symbol, or on
 the Waveshare header connector of SB-C1) — and prints "pin  function  net" for each of its pins, then flags
-ESP32-S3 rule breaks: strapping pins 0/3/45/46 used, GPIO 33–37 used (octal PSRAM), analog nets off ADC1 (GPIO 1–10),
-wake nets off GPIO 0–21. Pin functions must contain the GPIO number ("GPIO4", "IO4", "GPIO04").
+ESP32-S3 rule breaks: strapping pins 0/3/45/46 used, GPIO 26–32 used (internal SPI flash on MINI-1-N8),
+GPIO 33–37 used (octal PSRAM / N8 unused), analog nets off ADC1 (GPIO 1–10), wake nets (IGN, ACC_INT, SOS_,
+TAMPER) off GPIO 0–21. Pin functions must contain the GPIO number ("GPIO4", "IO4", "GPIO04").
 """
 import re
 import sys
 import xml.etree.ElementTree as ET
 
 STRAPPING = {0, 3, 45, 46}
+SPI_FLASH = set(range(26, 33))
 OCTAL_PSRAM = set(range(33, 38))
 ADC1 = set(range(1, 11))
 RTC = set(range(0, 22))
-WAKE_NETS = re.compile(r"^/?(IGN|SOS_|TAMPER)", re.I)
+WAKE_NETS = re.compile(r"^/?(IGN|ACC_INT|SOS_|TAMPER)", re.I)
 ANALOG_NETS = re.compile(r"(_SENSE|_NTC|_ADC)$", re.I)
 
 
@@ -92,6 +94,8 @@ def pins(comps, nets):
                 continue
             if g in STRAPPING and n["name"] not in ("GND",):
                 problems.append(f"GPIO{g} ({name}) is a strapping pin — not for inputs")
+            if g in SPI_FLASH:
+                problems.append(f"GPIO{g} ({name}) is reserved by internal SPI flash (GPIO 26–32)")
             if g in OCTAL_PSRAM:
                 problems.append(f"GPIO{g} ({name}) is reserved by octal PSRAM")
             if ANALOG_NETS.search(name) and g not in ADC1:
