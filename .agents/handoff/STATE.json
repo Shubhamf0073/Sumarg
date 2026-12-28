@@ -13,8 +13,8 @@
   "last_surface": "ide",
   "last_agent": "mgr-eng-lead",
   "last_model": "gemini-4-carbon",
-  "last_updated_utc": "2026-12-27T01:54:00Z",
-  "base_commit": "47511ef",
+  "last_updated_utc": "2026-12-28T08:30:00Z",
+  "base_commit": "762a1cc",
   "step_limits": {
     "jr-repo-scout": 10,
     "exec-cto": 15,

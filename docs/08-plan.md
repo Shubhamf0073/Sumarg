@@ -713,6 +713,15 @@ in India is the later option. It holds demo data only: no real children's data, 
   timeline, the notification time, "Coming" for "Coming soon."), so every screen now uses one Text that names the
   Android font, and lint refuses react-native's Text. Verified by Shubham on build bd8e6f14 (2026-12-20, Android,
   light and dark mode): text, status bar, tab icons, camera prompt, sign-out, request timeout, driver and parent screens
+- [x] M11.5 Staging login codes over WhatsApp until DLT SMS is live (human decision 2026-12-27, `/decide`; docs/02 A43):
+  `SMS_PROVIDER=whatsapp` sends the OTP through Meta's free WhatsApp Cloud API test number (`graph.facebook.com/v24.0`,
+  stdlib only, AUTHENTICATION copy-code template, code only) to ≤5 consenting testers on `WHATSAPP_ALLOWED_TO`; every
+  other number, every failed call and every invite stays on the worker's stub log; refused outside local/staging
+  (config + sender). Gates: `/hack` GO, `/verify` PASS (integration on two tenants), `/break` CLEAN — 970a25a, 8a98209,
+  762a1cc. Turn-on is Shubham's: Meta app, verified testers, approved template, System User token in staging `.env`.
+  `/break` SEV-2 follow-ups (not blocking): the OTP worker's per-batch `wg.Wait` caps a hung gateway at ~60 sends/min
+  platform-wide and MSG91 doesn't drain response bodies — both carry to production SMS, fix before the first school;
+  settle on `context.WithoutCancel` so a send that worked is recorded during shutdown
 
 **Estimate (replanned 2026-12-18):** software M0–M6 is built. First comes **M11 staging**, so people can see the
 portal and the apps while development continues. The long pole is the Rev R board: the PCB supplier's design and
