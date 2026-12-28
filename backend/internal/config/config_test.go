@@ -54,7 +54,7 @@ func staging() map[string]string {
 func stagingWhatsApp() map[string]string {
 	return with(staging(), "SMS_PROVIDER", "whatsapp", "WHATSAPP_TOKEN", waToken, "WHATSAPP_PHONE_NUMBER_ID", "109876543210",
 		"WHATSAPP_TEMPLATE_OTP", "sumarg_login_code", "WHATSAPP_TEMPLATE_LANG", "en",
-		"WHATSAPP_ALLOWED_TO", "+91 98254 77411,9800000002")
+		"WHATSAPP_ALLOWED_TO", "+91 98765 00011,9800000002")
 }
 
 func with(env map[string]string, kv ...string) map[string]string {

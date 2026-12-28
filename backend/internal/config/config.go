@@ -45,7 +45,7 @@ var (
 	digitsRe       = regexp.MustCompile(`^[0-9]+$`)
 )
 
-// NormalizeIndianMobile turns "+91 98254 77411", "098254-77411" or "9825477411" into the 10-digit form the OTP
+// NormalizeIndianMobile turns "+91 98765 00011", "098765-00011" or "9876500011" into the 10-digit form the OTP
 // tables use. ok is false when the result is not a valid Indian mobile (10 digits starting 6–9).
 func NormalizeIndianMobile(s string) (mobile string, ok bool) {
 	s = strings.NewReplacer(" ", "", "-", "", "(", "", ")", "").Replace(strings.TrimSpace(s))
