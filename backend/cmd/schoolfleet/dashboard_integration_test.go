@@ -194,7 +194,7 @@ func TestDashboardTwoSchoolsAndCampusScope(t *testing.T) {
 		{[]string{"trips", "started"}, 1}, {[]string{"trips", "scheduled"}, 1}, {[]string{"trips", "completed"}, 1}, {[]string{"trips", "cancelled"}, 0},
 		{[]string{"buses", "active"}, 2}, {[]string{"buses", "online"}, 1},
 		{[]string{"absences_today"}, 1},
-		{[]string{"riders", "expected_today"}, 4}, {[]string{"riders", "boarded_today"}, 2},
+		{[]string{"riders", "expected_today"}, 3}, {[]string{"riders", "boarded_today"}, 2},
 		{[]string{"riders", "alighted_today"}, 1}, {[]string{"riders", "absent_today"}, 2}, {[]string{"riders", "not_on_bus_today"}, 1},
 		{[]string{"sweeps", "empty_scans_clear"}, 2}, {[]string{"sweeps", "left_on_bus_open"}, 1}, {[]string{"sweeps", "units_antenna_warn"}, 2},
 		{[]string{"compliance", "vehicle_docs_expiring_30d"}, 1}, {[]string{"compliance", "crew_licences_expiring_30d"}, 1},
@@ -263,13 +263,13 @@ func TestDashboardTwoSchoolsAndCampusScope(t *testing.T) {
 	dC1 := e.do(t, schoolCall(oa, http.MethodGet, fmt.Sprintf("%s?campus_id=%d", dashboard.Path, c1A), nil))
 	wantCode(t, "owner A filter c1A", dC1, http.StatusOK, "")
 	if num(dC1, "buses", "active") != 1 || num(dC1, "alerts", "open") != 3 ||
-		num(dC1, "riders", "expected_today") != 3 || num(dC1, "sweeps", "empty_scans_clear") != 1 {
+		num(dC1, "riders", "expected_today") != 2 || num(dC1, "sweeps", "empty_scans_clear") != 1 {
 		t.Fatalf("owner A c1A filter: %s", dC1.raw)
 	}
 	dTmC1 := e.do(t, schoolCall(tmC1, http.MethodGet, dashboard.Path, nil))
 	wantCode(t, "tmC1 dashboard", dTmC1, http.StatusOK, "")
 	if num(dTmC1, "buses", "active") != 1 || num(dTmC1, "alerts", "open") != 3 ||
-		num(dTmC1, "riders", "expected_today") != 3 {
+		num(dTmC1, "riders", "expected_today") != 2 {
 		t.Fatalf("tmC1 dashboard: %s", dTmC1.raw)
 	}
 	wantCode(t, "tmC1 own campus_id", e.do(t, schoolCall(tmC1, http.MethodGet, fmt.Sprintf("%s?campus_id=%d", dashboard.Path, c1A), nil)), http.StatusOK, "")

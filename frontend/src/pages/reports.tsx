@@ -7,8 +7,8 @@ import { Field } from "../shell/field";
 import { EmptyState, ErrorBanner, LoadingTable, PageHeader, TableWrap } from "../shell/ui";
 
 const KINDS: [ReportKind, string, string][] = [
-  ["boardings", "Boarding attendance", "Every tap and manual mark, voids included"],
-  ["trips", "Trip summary", "Start, end, crew, km and children boarded per trip"],
+  ["boardings", "Boarding attendance", "Every card read and manual mark, voids included"],
+  ["trips", "Trip summary", "Start, end, crew, km and students boarded per trip"],
   ["alerts", "Alerts", "Every alert with acknowledge and resolve times"],
   ["incidents", "Incident register", "Incidents the crew reported, with resolutions"],
 ];

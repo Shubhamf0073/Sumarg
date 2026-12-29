@@ -131,6 +131,65 @@ function allocatePills(r: RiderCounts): { cls: string; key: string }[] {
   return out;
 }
 
+function tripSortRank(t: DashboardActiveTrip): number {
+  if (t.status === "started") return 0;
+  if (t.status === "completed") return t.empty_sweep_clear ? 2 : 1;
+  return 3;
+}
+
+function selectActiveRun(
+  trips: DashboardActiveTrip[],
+  hour: number,
+  minute: number,
+): { direction: DashboardActiveTrip["direction"]; visible: DashboardActiveTrip[]; later: DashboardActiveTrip[] } {
+  const nonCancelled = trips.filter((t) => t.status !== "cancelled");
+  const isMorningTime = hour < 12 || (hour === 12 && minute < 30);
+  const started = nonCancelled.filter((t) => t.status === "started");
+
+  let direction: DashboardActiveTrip["direction"];
+  let active: DashboardActiveTrip[];
+
+  if (started.length > 0) {
+    const hasTo = started.some((t) => t.direction === "to_school");
+    const hasFrom = started.some((t) => t.direction === "from_school");
+    direction =
+      hasTo && hasFrom
+        ? isMorningTime
+          ? "to_school"
+          : "from_school"
+        : hasTo
+          ? "to_school"
+          : "from_school";
+    active = nonCancelled.filter((t) => t.status === "started" || t.direction === direction);
+  } else if (isMorningTime) {
+    direction = "to_school";
+    active = nonCancelled.filter((t) => t.direction === "to_school");
+  } else {
+    const fromTrips = nonCancelled.filter((t) => t.direction === "from_school");
+    if (fromTrips.length > 0) {
+      direction = "from_school";
+      active = fromTrips;
+    } else {
+      const completed = nonCancelled.filter((t) => t.status === "completed");
+      direction =
+        completed.length > 0 && completed.every((t) => t.direction === "from_school")
+          ? "from_school"
+          : "to_school";
+      active = completed;
+    }
+  }
+
+  const visible = [...active].sort(
+    (a, b) =>
+      tripSortRank(a) - tripSortRank(b) ||
+      a.planned_start.localeCompare(b.planned_start) ||
+      a.bus_label.localeCompare(b.bus_label),
+  );
+  const visibleIds = new Set(visible.map((t) => t.trip_id));
+  const later = nonCancelled.filter((t) => t.status === "scheduled" && !visibleIds.has(t.trip_id));
+  return { direction, visible, later };
+}
+
 /** Mounted only for school-wide users (`user.campus_id == null`). */
 function CampusScopeSelect(props: {
   value: number | undefined;
@@ -186,16 +245,19 @@ export function DashboardPage() {
 
   const { hour, minute, dateLabel } = istParts();
   const allTrips = c?.active_trips ?? [];
-  const visibleTrips = allTrips.filter((t) => t.status !== "cancelled");
-  const laterTrips = allTrips.filter((t) => t.status === "scheduled");
+  const { direction: activeDirection, visible: visibleTrips, later: laterTrips } = useMemo(
+    () => selectActiveRun(allTrips, hour, minute),
+    [allTrips, hour, minute],
+  );
+  const isAfternoon = activeDirection === "from_school";
 
   const activeTotal = c ? c.trips.started + c.trips.scheduled + c.trips.completed : 0;
   const shiftTitle =
     c && activeTotal === 0
       ? "Today's runs"
-      : hour < 12 || (hour === 12 && minute < 30)
-        ? "Morning run"
-        : "Afternoon run";
+      : isAfternoon
+        ? "Afternoon run"
+        : "Morning run";
 
   const busCount = useMemo(() => {
     const ids = new Set(visibleTrips.map((t) => t.vehicle_id));
@@ -265,9 +327,9 @@ export function DashboardPage() {
           <div className="card-b fs13 mut">All clear. No open alerts right now.</div>
         ) : (
           <div className="needs-action-list">
-            {topAlerts.map((a, idx) => {
+            {topAlerts.map((a) => {
               const critical = isCriticalAlert(a);
-              const highlightRow = critical && idx === 0;
+              const highlightRow = critical;
               const busy = ack.isPending && ack.variables === a.id;
               const meta = [
                 a.vehicle_label,
@@ -339,7 +401,8 @@ export function DashboardPage() {
             <span className="fleet-legend-item">
               <span className="fleet-swatch is-dropped" aria-hidden="true" />
               <span>
-                <strong className="num">{totals.dropped}</strong> at {v.destLower}
+                <strong className="num">{totals.dropped}</strong>{" "}
+                {isAfternoon ? "dropped" : `at ${v.destLower}`}
               </span>
             </span>
             <span className="fleet-legend-item">
@@ -384,7 +447,9 @@ export function DashboardPage() {
                   <th>Route</th>
                   <th>Students</th>
                   <th>Status</th>
-                  <th style={{ textAlign: "right" }}>At {v.destLower}</th>
+                  <th style={{ textAlign: "right" }}>
+                    {isAfternoon ? "Dropped" : `At ${v.destLower}`}
+                  </th>
                 </tr>
               </thead>
               <tbody>
@@ -501,9 +566,14 @@ export function DashboardPage() {
           <section className="card" aria-label="Later today">
             <div className="dash-section-head">
               <h2 className="dash-section-title">Later today</h2>
-              <Link className="link fs13" to="/trips">
-                All trips
-              </Link>
+              <div className="row" style={{ gap: 10 }}>
+                {laterTrips.length > 6 && (
+                  <span className="mut fs12 num">Showing 6 of {laterTrips.length}</span>
+                )}
+                <Link className="link fs13" to="/trips">
+                  {laterTrips.length > 0 ? `All ${laterTrips.length} scheduled` : "All trips"}
+                </Link>
+              </div>
             </div>
             {laterTrips.length === 0 ? (
               <div className="card-b mut fs13">No later trips scheduled today.</div>
@@ -744,10 +814,11 @@ function StudentPillCell({
   destLower: string;
 }) {
   const pills = allocatePills(r);
-  const label = `${r.dropped} at ${destLower}, ${r.onBus} on bus, ${r.pending} yet to board, ${r.absent} absent, ${r.missing} not on bus`;
+  const alightLabel = t.direction === "from_school" ? "dropped" : `at ${destLower}`;
+  const label = `${r.dropped} ${alightLabel}, ${r.onBus} on bus, ${r.pending} yet to board, ${r.absent} absent, ${r.missing} not on bus`;
   const summaryParts: string[] = [];
   if (t.status === "completed") {
-    summaryParts.push(`${r.dropped}/${t.expected_riders} at ${destLower}`);
+    summaryParts.push(`${r.dropped}/${t.expected_riders} ${alightLabel}`);
   } else if (t.expected_riders > 0) {
     summaryParts.push(`${t.boarded_count}/${t.expected_riders} read`);
   } else {

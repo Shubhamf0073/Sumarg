@@ -274,7 +274,7 @@ export function OsmMapView({
                   left: Math.round(x),
                   top: Math.round(y),
                   backgroundColor: bg,
-                  borderColor: isBus ? theme.signal : "#ffffff",
+                  borderColor: "#ffffff",
                   zIndex: isBus ? 4 : 3,
                 },
               ]}
@@ -365,8 +365,8 @@ const st = StyleSheet.create({
     gap: 6,
   },
   toolBtn: {
-    width: 38,
-    height: 38,
+    width: 48,
+    height: 48,
     borderRadius: 10,
     borderWidth: 1,
     alignItems: "center",

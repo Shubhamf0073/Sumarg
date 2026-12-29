@@ -94,7 +94,7 @@ FROM
            JOIN active_trips atp ON atp.tenant_id = tnb.tenant_id AND atp.id = tnb.trip_id
            WHERE tnb.cleared_at IS NULL) AS not_on_bus_n
    FROM
-     (SELECT count(*)::int AS expected_n,
+     (SELECT count(DISTINCT st.id)::int AS expected_n,
              (count(*) FILTER (WHERE EXISTS (
                  SELECT 1 FROM absences x
                  CROSS JOIN ctx

@@ -53,7 +53,7 @@ export function RoleSwitcher({
               {
                 flexGrow: 1,
                 flexBasis: "46%",
-                minHeight: 44,
+                minHeight: 48,
                 borderRadius: 9,
                 flexDirection: "row",
                 alignItems: "center",

@@ -230,7 +230,7 @@ export function JourneyStepper({ trip }: { trip: RideLegData }) {
 
   const dotColor = (state: StepState): string => {
     if (state === "done") return theme.green;
-    if (state === "active") return theme.signal;
+    if (state === "active") return theme.primary;
     if (state === "skipped") return theme.amber;
     return theme.border;
   };
