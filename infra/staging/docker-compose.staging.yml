@@ -93,6 +93,7 @@ services:
       - ../nginx/snippets/schoolfleet-proxy.conf:/etc/nginx/snippets/schoolfleet-proxy.conf:ro
       - ../nginx/snippets/schoolfleet-admin-allow.conf:/etc/nginx/snippets/schoolfleet-admin-allow.conf:ro
       - ${DATA_DIR:-../../.data/staging}/files:/srv/schoolfleet/data/files:ro
+      - ${DATA_DIR:-../../.data/staging}/downloads:/srv/schoolfleet/data/downloads:ro
     mem_limit: 64m
     depends_on:
       api:

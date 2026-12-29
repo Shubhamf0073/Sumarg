@@ -4,14 +4,13 @@ import { BrandMark, ErrorBanner } from "../shell/ui";
 
 /** Store listing of the parent app (mobile/app.json android.package). No iOS listing yet. */
 const PLAY_URL = "https://play.google.com/store/apps/details?id=com.previasoftwares.sumarg";
-const STAGING_APK_URL =
-  "https://expo.dev/accounts/previasoftwares-in/projects/sumarg/builds/4995e763-756f-405a-92de-db1a8973e897";
+const STAGING_APK_URL = "/downloads/sumarg-staging.apk";
 
 function androidInstallUrl(): { href: string; label: string } {
   const isStaging =
     typeof window !== "undefined" && window.location.hostname.startsWith("staging-");
   if (isStaging) {
-    return { href: STAGING_APK_URL, label: "Download Android Staging APK" };
+    return { href: STAGING_APK_URL, label: "Download Sumarg Staging APK" };
   }
   return { href: PLAY_URL, label: "Get it on Google Play" };
 }

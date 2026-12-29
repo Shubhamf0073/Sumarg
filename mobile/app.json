@@ -30,6 +30,7 @@
       "package": "com.previasoftwares.sumarg",
       "adaptiveIcon": {
         "foregroundImage": "./assets/adaptive-icon.png",
+        "monochromeImage": "./assets/monochrome-icon.png",
         "backgroundColor": "#1657CB"
       },
       "permissions": [
@@ -65,6 +66,11 @@
       [
         "expo-build-properties",
         {
+          "android": {
+            "enableMinifyInReleaseBuilds": false,
+            "enableShrinkResourcesInReleaseBuilds": false,
+            "extraProguardRules": "-keep class com.swmansion.gesturehandler.** { *; }\n-keep class com.swmansion.rnscreens.** { *; }\n-keep class com.th3rdwave.safeareacontext.** { *; }\n-keep class expo.modules.** { *; }\n-keep class com.facebook.react.** { *; }"
+          },
           "ios": {
             "useFrameworks": "static"
           }

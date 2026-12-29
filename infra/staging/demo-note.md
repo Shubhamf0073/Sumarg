@@ -26,8 +26,9 @@ such as `Student-1` or `Parent A of Student-1`, and no real SMS or pushes are se
 | Transport Manager, Campus 1 | 9800000003 | the demo password |
 | Transport Manager, Campus 2 | 9800000004 | the demo password |
 
-**Phone app (Android):** https://expo.dev/accounts/previasoftwares-in/projects/sumarg/builds/4995e763-756f-405a-92de-db1a8973e897
+**Phone app (Android):** https://staging-sumarg.previasoftwares.com/downloads/sumarg-staging.apk
 Open the link on the phone, download it and allow the install ("Sumarg Staging" installs alongside production builds).
+If you installed an earlier staging build, uninstall the old "Sumarg Staging" once before installing (the signing key switched from Expo cloud to the native Kotlin build).
 The iPhone app comes through TestFlight once the Apple organization account is active; ask for a screen recording until
 then.
 
