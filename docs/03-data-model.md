@@ -35,12 +35,12 @@ platform: platform_users/passkeys/enrolments/sessions/audit_log · agents · pla
 ## 3. Volumes (per school, 30 buses, 750 transport students)
 | Table | Per day | Kept |
 |---|---|---|
-| positions | ≈ 45,000 rows (30 buses × 4 h × 360/h) | 30 days (daily partitions) |
+| positions | ≈ 45,000 rows once `M8R.2` tracker-vendor GPS is live (30 buses × 4 h × 360/h); 0 from Rev R units | 30 days (daily partitions) |
 | boardings | ≈ 3,000 | package + 1 year |
-| files (photos) | ≈ 3,000 × ~35 KB ≈ 100 MB | 30 days |
+| files (photos) | Incident photos only (negligible — Rev R has no boarding photos, `docs/02 A33`) | 30 days |
 | notifications | ≈ 6,000 | 90 days (worker deletes sent rows older than 90 days — platform role) |
-At 30 schools: positions ≈ 1.35 M rows/day (~40 M kept), photos ≈ 3 GB/day (~90 GB kept at 30 days) — photos are the
-disk driver; keep an eye on the shared disk (docs/06 §7, docs/10 §6).
+At 30 schools: positions ≈ 1.35 M rows/day (~40 M kept once `M8R.2` is live); without boarding photos, file storage is
+small (incident photos only, `docs/06 §7`, `docs/10 §6`).
 
 ## 4. Derived values
 - `vehicle_live`: written by ingest ≤ every 30 s; the API serves live data from memory (`internal/shared/live.Map`,

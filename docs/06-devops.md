@@ -60,7 +60,7 @@ privacy answers and the release runbook: `mobile/store/listing.md`.
 ```
 make dev-db migrate seed   # Postgres + roles; seed: Previa admin, 2 demo schools, routes, students, cards
 make run                   # api + worker + ingest in one process (MQTT on :1883 plain + :8883 with a dev cert)
-make sim                   # tools/simulator: virtual buses drive routes and tap cards over MQTT
+make sim                   # tools/simulator: virtual buses run Rev R door/cabin/empty-bus UHF scenarios over MQTT (SCENARIO=rev-r-*)
 make web                   # portal on :5173
 make app                   # Expo dev server (scan with Expo Go / dev build)
 make fw-test               # firmware logic tests on the host (pio test -e native)
@@ -69,9 +69,9 @@ Admin passkeys (`/admin`) work locally only on `http://localhost:5173`: with `AP
 `localhost`, which browsers refuse on `127.0.0.1`; setting `APP_DOMAIN` locally makes it the RP ID and breaks Vite.
 
 ## 7. Capacity (shared box)
-RAM caps ≈ 1.65 GB (docs/02 §4) + Cargo ≈ 1.45 GB + existing apps ≈ 2.6 GB → ≈ 5.7 GB of 8 GB. Disk: photos
-≈ 100 MB/school/day at 30 days' retention → 3 GB per school kept; alert at 70 % disk. Move Sumarg to its own VPS
-at ~100 schools or when photos exceed 40 GB (docs/10 §6).
+RAM caps ≈ 1.65 GB (docs/02 §4) + Cargo ≈ 1.45 GB + existing apps ≈ 2.6 GB → ≈ 5.7 GB of 8 GB. Disk: Rev R has no
+boarding photos (`docs/02 A33`), so file storage is incident photos only (negligible); alert at 70 % disk. Move Sumarg
+to its own VPS at ~100 schools or ~3,000 units (`docs/10 §6`).
 
 ## 8. Backups
 Postgres nightly encrypted dump to R2 *(Cargo)*, including `positions` partitions of the last 2 days only (older

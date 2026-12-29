@@ -42,7 +42,9 @@ Every account below checks the **legal name exactly as on the PAN/GST/incorporat
 - **Apple Developer Program, organization:** US$99/year; needs the D-U-N-S number, legal entity status, a website,
   and a person with authority to accept Apple's agreements. Then in App Store Connect: app record with bundle id
   `com.previasoftwares.sumarg`; an **APNs auth key (.p8)** — download once, upload to Firebase (R5), store
-  the file in the password manager; privacy "nutrition" labels from docs/07 §3; a **review demo account** (§8).
+  the file in the password manager; privacy "nutrition" labels from `docs/07 §3` (Rev R Phase 1: UHF card boarding
+  events, crew-only trip location for campus-return end, phone number, incident photos — no boarding photos, no unit
+  GPS, no SOS); a **review demo account** (§8).
 - **Google Play Console, organization:** US$25 once; organization accounts need the D-U-N-S number and identity
   verification. Choose **organization**, not personal: the "12 testers for 14 days" closed-testing rule applies to
   personal accounts created after 13 Nov 2023, and organization accounts are exempt. Then: app with package
@@ -119,12 +121,12 @@ guardians without the app (docs/05 §6).
 2. **What to ask operators for (Airtel IoT, Jio IoT, Vi Business IoT):**
    - M2M/IoT SIMs (13-digit M2M numbering where offered), LTE on B1/B3/B5/B8/B40/B41, data only + SMS (for the
      unit's SMS fallback, docs/12) — no voice.
-   - **Pooled data** across all units, sized ~250 MB per unit per month (docs/13 §8), with overage price and
-     alerts; no throttling below 64 kbps on pool exhaustion.
+   - **Pooled data** across all units, sized for ≈ 30 MB per unit per month expected on Rev R (no boarding photos,
+     `docs/12 §0`; verify in the pilot, `docs/09 V20`), with overage price and alerts; no throttling below 64 kbps on
+     pool exhaustion.
    - Private APN or at least a fixed APN name; static IP not needed (units connect out to `devices.` over TLS).
    - A management portal/API: activate/suspend per ICCID, usage per SIM, last-seen cell, SMS to SIM.
-   - Industrial SIM form factor option (MFF2 solder-down for SB-R1; nano-SIM industrial grade for SB-C1, rated
-     −25…+85 °C).
+   - Industrial-grade **nano-SIM** form factor (rated −25…+85 °C) for the Rev R `A7670C` modem (`docs/12 §0`).
    - Business KYC with the M2MSP number; end-user (school) details if the operator asks; invoices with GST.
    - Price target ≤ ₹150 per SIM per month all-in (docs/10 §1); 12-month price lock; no minimum commitment above
      the first year's forecast (start with 50 SIMs).

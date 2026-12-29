@@ -1,8 +1,10 @@
 # 01 — Scope
 
-**Sumarg** is Previa Softwares' multi-tenant product for school transport: a bus unit (4G, GNSS, RFID
-reader, camera, SOS buttons) in every bus, a school portal, and one mobile app for parents and drivers. Schools are
-tenants (one school, or a trust with several campuses); Previa's superadmin sees everything. Same family and code
+**Sumarg** is Previa Softwares' multi-tenant product for school and campus transport: a tapless UHF boarding unit
+(Rev R: 4G, UHF RFID reader on 4 antennas, door pod, accelerometer and ignition — no GNSS, camera or SOS buttons;
+live GPS comes from the bus's existing tracker vendor API, `docs/02 A33–A34`) in every bus, a portal, and one mobile
+app for parents, students (where enabled) and crew. Institutions are
+tenants (one school, university, or a trust with several campuses); Previa's superadmin sees everything. Same family and code
 base as Previa Cargo and Previa Fleet. Production: `https://sumarg.previasoftwares.com`.
 
 ## 0. Name
@@ -57,10 +59,14 @@ School (portal + app):
 - **S4** Parent invites (link + QR with school code), app login with OTP
 - **S5** Trips: created daily from routes; start from the driver app (after inspection) or automatically when the bus
   leaves the campus geofence in its window
-- **S6** Attendance: RFID tap + photo; manual/QR fallback; board/alight; "not dropped" check at trip end
-- **S7** Live board (portal) and live tracking (app): bus position, next stop, ETA, online state
-- **S8** Notifications: trip started, approaching my stop, boarded, dropped, arrived at school, delay, SOS
-- **S9** SOS: unit buttons and driver app → critical alert to school staff (push + portal siren) with location
+- **S6** Attendance: tapless UHF door watch + after-stop cabin scans reconciled on the server (no boarding photos,
+  `docs/02 A33`, `docs/05 §3`); manual/QR fallback in the crew app; `not_on_bus` and empty-bus `left_on_bus` sweep
+  checks at trip end
+- **S7** Live board (portal) and live tracking (app): online state and boarding progress; bus position, next stop and
+  ETA when `features.live_location` is on (via the bus's tracker vendor API, `M8R.2`, `docs/02 A34`)
+- **S8** Notifications: trip started, boarded, dropped, arrived at campus; approaching stop and delay when
+  `features.live_location` is on (no SOS in Phase 1)
+- **S9** SOS: **off in Phase 1** (`SOS_ENABLED=false`, `docs/02 A33` — Rev R has no SOS buttons)
 - **S10** Alerts: overspeed, route deviation, late start, delay, unit offline, power cut, tamper, unknown card,
   inspection failed
 - **S11** Absences (parent marks "not travelling"; the stop is greyed for the driver) and requests (stop change,
@@ -95,12 +101,18 @@ certification of the SB unit (docs/12 §6), seat-level SOS buttons, in-bus camer
 | Driver portal (desktop) | Driver uses the app; portal is for school staff | Drivers don't sit at desks |
 | Parent sees bus all day | Live position only while a trip of their child's route is running | Data minimisation (docs/07 §3) |
 
-## 6. Go-live acceptance (first school)
+## 6. Go-live acceptance (first school — Rev R, `docs/09 V30`, human decision 2026-12-18)
 
-1. Units installed on all buses of the pilot routes; each shows online, GNSS fix and correct bus on the portal.
-2. Every transport student has an active card; parents invited; ≥ 70 % logged in on the app before day 1.
-3. Five consecutive school days: every tap produced a boarding row and a push (< 5 s p95 when online); no
-   cross-route or cross-school data in any screen (two-tenant tests green in CI).
-4. SOS from each unit and from the app reaches the transport manager within 10 s.
-5. Unit unplugged → "power cut" alert; journal replays after reconnect with no gaps in `seq`.
-6. Backups restore-tested; OTA to beta units and rollback tested.
+Phase 1 acceptance is the **seven pilot checks in `docs/12 §0`** plus the **`V20` read-rate threshold**, alongside
+the operational checks below:
+
+1. **Seven Rev R pilot checks (`docs/12 §0`, 2 KSV buses — one 12 V and one 24 V — for 2 weeks with real UHF cards):**
+   (a) rush test (35 boarding at once vs head count); (b) scan hit rate per seat row (lanyard vs bag, with/without
+   spacer) meeting **`V20` (`≤ 1` miss in 50 per scan)**; (c) wrong "got off" events per day; (d) students outside
+   read by mistake (zero at 20 dBm); (e) whether antenna C2 can be dropped; (f) 4G signal (CSQ) in the cabin; (g) data
+   usage per month (≈ 30 MB expected).
+2. Every transport student has an active UHF EPC card; parents invited; ≥ 70 % logged in on the app before day 1.
+3. Five consecutive school days: door/cabin scans reconcile cleanly into boarding rows and pushes (< 5 s p95 when
+   online); no cross-route or cross-school data in any screen (two-tenant tests green in CI).
+4. Unit unplugged → "power cut" alert; 7-day flash journal replays after reconnect with no gaps in `seq`.
+5. Backups restore-tested; OTA to beta units and rollback tested.

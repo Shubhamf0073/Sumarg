@@ -3,33 +3,31 @@
 All figures in ₹. Hardware and SIM prices are planning estimates (to be replaced by quotes, docs/09); server and
 maps figures follow Previa Cargo's costing. Market prices are from public listings checked 19 Nov 2026.
 
-## 1. What one bus costs Previa
+## 1. What one bus costs Previa (Rev R Build B, `docs/02 A33`, `docs/12 §0`)
 
 | Item | Basis | ₹ per bus per month |
 |---|---|---|
-| Bus unit + installation | ₹6,820 unit (docs/12 §2) + ₹500 install = ₹7,320, written off over 36 months | 203 |
-| 4G data SIM | IoT/M2M data plan sized for ~250 MB/month (docs/13 §8) | 150 |
+| Bus unit + installation | ₹5,160 Rev R Build B unit (`docs/02 A33`, `docs/12 §0`) + ₹500 install = ₹5,660, written off over 36 months | 157 |
+| 4G data SIM | IoT/M2M nano-SIM (≈ 30 MB/month expected on Rev R, no boarding photos; `docs/12 §0`) | 150 |
 | Server share | Shared VPS; this product's caps are ~1.65 GB of 8 GB; spread over buses | ~10 |
-| Maps | App maps (Maps SDK) are free and unlimited; portal maps within the free cap; Routes only on route save | 0 |
+| Maps | App maps (Maps SDK / OSM) are free; portal maps within the free cap; Routes only on route save | 0 |
 | Push notifications | FCM | 0 |
-| **Total** | | **≈ 363** |
+| **Total** | | **≈ 317** |
 
 Per student per year, with the bus's cost shared by the students on it:
 
-| Students per bus | Running cost / student / year | First year incl. card (₹40) |
+| Students per bus | Running cost / student / year | First year incl. UHF card (₹40) |
 |---|---|---|
-| 20 | 218 | 258 |
-| 30 | 145 | 185 |
-| 40 | 109 | 149 |
+| 20 | 190 | 230 |
+| 30 | 127 | 167 |
+| 40 | 95 | 135 |
 
 If a school buys the units (`hardware_model = 'purchased'`), Previa's running cost drops to ≈ ₹64 per student per
 year at 30 per bus (SIM + server only).
 
-**First schools run on SB-C1** (docs/12): the Waveshare board on our carrier costs ≈ ₹10,700 per unit instead of
-≈ ₹6,820 for SB-R1. While a bus runs SB-C1: (₹10,700 + ₹500) ÷ 36 = ₹311 + SIM ₹150 + server ₹10 ≈ **₹471 per bus per
-month** → ≈ ₹188 per student per year at 30 per bus (₹228 in year one with the card) → net profit ≈ ₹619 at ₹1,000
-(73 %). SB-C1 units stay in service until they fail or a school's renewal brings an SB-R1 swap; returned SB-C1 units
-become spares.
+*(Historical note: the earlier SB-C1 carrier ≈ ₹10,700 and SB-R1 ≈ ₹6,820 plans are superseded by Rev R Build B
+≈ ₹5,160, `docs/02 A33`; 32 units for KSV ≈ ₹1,65,120. Build C with a 33 dBm Impinj reader ≈ ₹12,344 is used only if
+the pilot misses > 1 card in 50 per scan, `docs/09 V20`.)*
 
 One-time hardware development (budget, replace with quotes — docs/09 H9): SB-C1 design by a contracted KiCad
 designer, first 10 boards, enclosure samples, test equipment, compliance consultant. Plan for ₹1.5–3 lakh before the
@@ -45,7 +43,7 @@ token; installer travel.
 - Per-student SaaS: SafeBus from **₹30/student/month** (≈ ₹360/year); ERP bundles from ₹10/student/month (Schoolites).
 - Per-bus tracking-only: ₹199–299 per bus per month (app-only) up to ₹800–1,500 per bus per month (GPS-first).
 
-Sumarg includes the bus unit, RFID cards, photo-backed attendance and the parent app, so it competes with
+Sumarg includes the bus unit, UHF RFID cards, tapless boarding attendance and the parent app, so it competes with
 the RFID bundles, not with app-only trackers.
 
 ## 3. Price scenarios (per student, 12-month package, GST-inclusive, 30 students per bus, first year)
@@ -113,7 +111,8 @@ Rules the code follows (docs/05 §11):
 - An agent marked inactive stops receiving new commission rows; rows already `due` are still paid (docs/09 V11).
 
 ## 6. Guardrails
-- Watch data: a SIM plan below 200 MB/month needs `photo:false` or QVGA photos for that school.
+- Watch data: Rev R has no boarding photos (`docs/02 A33`) and expects ≈ 30 MB/unit/month (`docs/12 §0`); verify
+  actual usage in the 2-bus pilot (`docs/09 V20`).
 - Server: at ~100 schools or 3,000 units, move Sumarg to its own 4 vCPU / 16 GB VPS (≈ ₹3,300/month) — still
   < ₹1/student/month.
 - Hardware failures: budget 5 % unit replacements per year (≈ ₹10/student/year at 30 per bus).
