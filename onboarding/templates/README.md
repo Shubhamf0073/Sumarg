@@ -33,7 +33,8 @@ UTF-8 CSV or XLSX with exactly these headers (order doesn't matter; extra column
 | ownership | | `school` (default) or `contractor` |
 | contractor_name | | when ownership = contractor |
 | fitness_expiry, insurance_expiry, permit_expiry, puc_expiry | | dates; expiry alerts go to the transport desk |
-| vltd_vendor | | the bus's existing AIS-140 tracker brand, if known |
+| vltd_vendor | | the bus's existing AIS-140 tracker vendor/brand, if known (required if `vltd_device_id` is set) |
+| vltd_device_id | | the existing AIS-140 tracker's device ID on this bus (for M8R.2 live GPS feed); optional if not yet collected |
 
 ## crew.csv
 | Column | R | Rule |
@@ -79,6 +80,6 @@ UTF-8 CSV or XLSX with exactly these headers (order doesn't matter; extra column
 | Column | R | Rule |
 |---|---|---|
 | admission_no | R | must exist |
-| card_uid | R | hex, 8–20 characters (from the card encoder file or the portal's desk reader) |
+| card_uid | R | hex UHF EPC-96/128 (`24` or `32` hex characters, spaces/`:`/`-` stripped); legacy 13.56 MHz (`8`, `14`, or `20` hex, docs/09 V26) also accepted |
 
 A student can hold one active card; importing a new UID for the same student revokes the old card.

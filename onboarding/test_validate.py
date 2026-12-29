@@ -1,4 +1,4 @@
-"""Tests for validate.py — run: python3 -m unittest discover -s onboarding"""
+"""Tests for validate.py — run: python3 -I -B -m unittest discover -s onboarding"""
 import csv
 import shutil
 import tempfile
@@ -54,9 +54,78 @@ class ValidateTest(unittest.TestCase):
         self.assertIn("route columns: differ from row 2", probs)
         self.assertIn("route R-01 to_school must be 1..4", probs)
 
+    def set_col(self, name, row_idx, col, value):
+        def _update(rows):
+            if col not in rows[0]:
+                rows[0].append(col)
+                for r in rows[1:]:
+                    r.append("")
+            idx = rows[0].index(col)
+            rows[row_idx][idx] = value
+
+        self.edit(name, _update)
+
     def test_duplicate_card_uid(self):
         self.edit("cards", lambda r: r[2].__setitem__(1, r[1][1]))
-        self.assertIn("cards.csv row 3: card_uid: duplicate ('DE100001')", validate.validate(self.dir).problems)
+        self.assertIn("cards.csv row 3: card_uid: duplicate ('E28011700000020A1B2C0001')", validate.validate(self.dir).problems)
+
+    def test_uhf_epc_and_legacy_card_uids_accepted(self):
+        # 24-hex EPC-96 with lowercase, spaces, colons, hyphens; 32-hex EPC-128; legacy 8/14/20 hex.
+        self.edit("cards", lambda r: (
+            r[1].__setitem__(1, "e2 80 11:70-00 00 02 09 2c 3d 4e 5f"),
+            r[2].__setitem__(1, "E2801170000002092C3D4E5F00112233"),
+            r[3].__setitem__(1, "DE100003"),
+            r[4].__setitem__(1, "04:A1:B2:C3:D4:E5:F6"),
+            r[5].__setitem__(1, "0102030405060708090A"),
+        ))
+        self.assertEqual(validate.validate(self.dir).problems, [])
+
+    def test_invalid_card_uid_lengths_and_non_hex_rejected(self):
+        invalid = [
+            "ABCDEF",                               # 6
+            "0123456789",                           # 10
+            "0123456789ABCDEF",                     # 16
+            "0123456789ABCDEF012345",               # 22
+            "0123456789ABCDEF0123456789",           # 26
+            "0123456789ABCDEF0123456789ABCD",       # 30
+            "0123456789ABCDEF0123456789ABCDEF01",   # 34
+            "E2801170000002092C3D4E5Z",             # 24 non-hex
+        ]
+        for idx, bad in enumerate(invalid, start=1):
+            self.edit("cards", lambda r, i=idx, v=bad: r[i].__setitem__(1, v))
+        probs = validate.validate(self.dir).problems
+        self.assertEqual(len(probs), len(invalid))
+        for row_num, bad in enumerate(invalid, start=2):
+            self.assertIn(
+                f"cards.csv row {row_num}: card_uid: hex 24 or 32 chars (UHF EPC), or 8/14/20 (older card) ({bad!r})",
+                probs,
+            )
+
+    def test_duplicate_epc_across_separators_rejected(self):
+        self.edit("cards", lambda r: (
+            r[1].__setitem__(1, "e2 80 11 70 00 00 02 09 2c 3d 4e 5f"),
+            r[2].__setitem__(1, "E2-80-11-70-00-00-02-09-2C-3D-4E-5F"),
+        ))
+        probs = validate.validate(self.dir).problems
+        self.assertIn(
+            "cards.csv row 3: card_uid: duplicate ('E2801170000002092C3D4E5F')",
+            probs,
+        )
+
+    def test_vehicles_vltd_survey_columns(self):
+        # vendor + device_id accepted; both blank accepted
+        self.set_col("vehicles", 1, "vltd_vendor", "Tracknovate")
+        self.set_col("vehicles", 1, "vltd_device_id", "IMEI-86420001")
+        self.set_col("vehicles", 2, "vltd_vendor", "")
+        self.set_col("vehicles", 2, "vltd_device_id", "")
+        self.assertEqual(validate.validate(self.dir).problems, [])
+
+        # device_id without vendor rejected
+        self.set_col("vehicles", 2, "vltd_device_id", "IMEI-86420002")
+        self.assertEqual(
+            validate.validate(self.dir).problems,
+            ["vehicles.csv row 3: vltd_vendor: required when vltd_device_id is set"],
+        )
 
 
 if __name__ == "__main__":

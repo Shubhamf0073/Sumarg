@@ -15,9 +15,9 @@ hypercare.
 | 3 | Data collection | School transport desk | 1–2 weeks | The seven CSVs, dry-run clean (`02-data-collection.md`) | `data` |
 | 4 | Route and bus survey | Previa installer + transport manager | 1–3 days | Stops pinned/verified, bus wiring survey (`03-installation.md`) | `survey` |
 | 5 | Cards | Previa / card printer | 5–7 days (parallel with 4) | Printed cards, UIDs imported | `survey` |
-| 6 | Installation | Installer pair | 4–6 buses/day/pair | Units `installed`, test taps, SOS tests | `install` |
+| 6 | Installation | Installer pair | 4–6 buses/day/pair | Units `installed`, 4 UHF antennas + door pod fitted, door read & cabin scan verified | `install` |
 | 7 | Training + invites | Previa trainer | 1 day + 1 week | Crew trained, parent invites sent, posters up (`04-training-and-go-live.md`) | `training` |
-| 8 | Go-live + hypercare | Previa support | 2 weeks | Daily review of taps, alerts, offline units, parent activation | `live` |
+| 8 | Go-live + hypercare | Previa support | 2 weeks | Daily review of UHF read coverage, alerts, offline units, parent activation | `live` |
 
 **Contract → go-live: about 4–5 weeks** for a 20–40 bus school, mostly waiting on the school's data and cards.
 Start stage 3 the day the agreement is signed.
@@ -43,7 +43,7 @@ long breaks. Best windows: **the first weeks of the academic year** and **right 
 months before, collect data during the break, install while buses are idle.
 
 ## Renewals (every renewal pays the agent — docs/10 §5)
-- 60 days before package end: usage summary for the school (taps, alerts handled, parent activation, uptime) —
+- 60 days before package end: usage summary for the school (trips & boardings, alerts handled, parent activation, uptime) —
   the agent presents it.
 - 30 days before: renewal invoice; student count refreshed from the school's list.
 - Agent commission is created when the renewal invoice is paid (`agent_commissions.package_no` ≥ 2).

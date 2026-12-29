@@ -7,11 +7,11 @@ Send the seven templates from `templates/` (Excel or Google Sheets copies are fi
 |---|---|---|
 | `campuses.csv` | Office | Usually one row; pin from Google Maps |
 | `staff.csv` | Principal / office | Portal users: owner, admins, transport manager |
-| `vehicles.csv` | Transport desk | Every bus/van, including contractor buses |
+| `vehicles.csv` | Transport desk | Every bus/van, including contractor buses, plus existing AIS-140 tracker vendor & device ID |
 | `crew.csv` | Transport desk | Drivers and attendants; driver licence number and expiry required |
 | `routes_stops.csv` | Transport manager | One row per stop; Google Maps link or address is enough — we pin |
 | `students_guardians.csv` | Admissions / class teachers | Only students using school transport; up to 2 guardians each |
-| `cards.csv` | Card printer / Previa | Card UID per admission number; produced when cards are encoded |
+| `cards.csv` | Card printer / Previa | UHF EPC-96/128 (or legacy hex) card UID per admission number; produced when cards are encoded |
 
 ## How data travels (docs/07 S18)
 - The school uploads to a link it controls (its Google Drive/OneDrive share to `ops@`), or emails `ops@` — never

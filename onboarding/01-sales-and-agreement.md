@@ -1,10 +1,13 @@
 # 01 — Sales, agreement and setup
 
 ## Demo (20 minutes, on the demo school)
-1. Parent app: live bus on the map, ETA to "my stop", boarded notification with the time, absence request.
-2. Driver app: today's trip, start, stop list with students, SOS.
-3. Portal: live board of all buses, an SOS alert arriving and being acknowledged, boarding report with photos.
-4. The bus unit in hand: tap a card, show the photo and the parent notification arriving.
+1. Parent app: live bus on the map (when the school's AIS-140 live tracking switch is enabled), ETA to "my stop",
+   boarded notification with the time, absence request.
+2. Crew app: today's trip, start/end, stop list with students, manual mark.
+3. Portal: live board of all buses, safety alerts (`left_on_bus` / `not_on_bus`) arriving and being acknowledged,
+   boarding report.
+4. The bus unit in hand: pass a UHF card past the antenna (tapless — no touch needed), show the door read / cabin scan
+   and the parent notification arriving.
 5. Price and what's included (unit, SIM, cards, apps, support) — docs/10 §3; the school's existing AIS-140 tracker
    stays (docs/02 A29).
 Keep the simulator running (`make sim` against the demo tenant) so buses move during the demo.
@@ -15,7 +18,7 @@ Keep the simulator running (`make sim` against the demo tenant) so buses move du
 - Hardware: units remain Previa's property; school provides installation access and power; damage beyond wear at
   cost; units returned at termination.
 - **DPA**: school is the data fiduciary; Previa processes students', guardians' and crew data only to run the
-  service; retention (photos 30 days, positions per docs/05 §9); sub-processors (hosting, SMS provider, Google
+  service; retention (positions per docs/05 §9; no boarding photos on Rev R); sub-processors (hosting, SMS provider, Google
   FCM/Maps); breach notice; deletion/export on termination (docs/07 §3).
 - Parent communication: the school informs parents (privacy notice text from Previa); the school sends invites.
 - Support hours and response times; go-live date depends on data and access from the school.

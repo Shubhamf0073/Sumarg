@@ -21,7 +21,7 @@ MOBILE = re.compile(r"^[6-9][0-9]{9}$")
 CAMPUS = re.compile(r"^[A-Z0-9]{2,8}$")
 REG = re.compile(r"^[A-Z]{2}[0-9]{1,2}[A-Z]{0,3}[0-9]{1,4}$")
 ROUTE = re.compile(r"^[A-Z0-9-]{2,12}$")
-UID = re.compile(r"^[0-9A-F]{8,20}$")
+UID = re.compile(r"^(?:[0-9A-F]{8}|[0-9A-F]{14}|[0-9A-F]{20}|[0-9A-F]{24}|[0-9A-F]{32})$")
 TIME = re.compile(r"^([01][0-9]|2[0-3]):[0-5][0-9]$")
 RELATIONS = {"mother", "father", "guardian", "grandparent", "sibling", "other"}
 
@@ -48,6 +48,10 @@ def norm_mobile(v):
 
 def norm_reg(v):
     return re.sub(r"[\s\-]", "", (v or "").upper())
+
+
+def norm_uid(v):
+    return re.sub(r"[\s:\-]", "", (v or "").upper())
 
 
 def is_date(v):
@@ -141,6 +145,8 @@ def validate(folder):
         for col in ("fitness_expiry", "insurance_expiry", "permit_expiry", "puc_expiry"):
             if r.get(col) and not is_date(r[col]):
                 rep.add(f, n, col, "date DD-MM-YYYY or YYYY-MM-DD", r[col])
+        if r.get("vltd_device_id") and not r.get("vltd_vendor"):
+            rep.add(f, n, "vltd_vendor", "required when vltd_device_id is set")
 
     crew = {}
     for n, r in enumerate(data["crew"] or [], 2):
@@ -244,9 +250,9 @@ def validate(folder):
         f = "cards.csv"
         if r.get("admission_no") not in admissions:
             rep.add(f, n, "admission_no", "not in students_guardians.csv", r.get("admission_no"))
-        uid = (r.get("card_uid") or "").upper().replace(":", "").replace(" ", "")
+        uid = norm_uid(r.get("card_uid"))
         if not UID.match(uid):
-            rep.add(f, n, "card_uid", "hex, 8–20 characters", r.get("card_uid"))
+            rep.add(f, n, "card_uid", "hex 24 or 32 chars (UHF EPC), or 8/14/20 (older card)", r.get("card_uid"))
         elif uid in uids:
             rep.add(f, n, "card_uid", "duplicate", uid)
         uids.add(uid)
