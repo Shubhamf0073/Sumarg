@@ -21,9 +21,12 @@ import {
   UsersRound,
   X,
 } from "lucide-react";
+import { skipToken, useQuery } from "@tanstack/react-query";
 import { useId } from "react";
 import { Link, Navigate, NavLink, Outlet, useLocation, useNavigate } from "react-router";
+import type { OpenAlert } from "../api/alerts";
 import { SignedOut, useLogout, useMe } from "../api/auth";
+import type { Dashboard } from "../api/inbox";
 import { useFeatures } from "../lib/features";
 import { can } from "../lib/perms";
 import { AlertBell } from "./alert-bell";
@@ -31,7 +34,7 @@ import { navigationSemantics, useNavigationDrawer } from "./drawer";
 import { NAV_GROUPS, type NavIconName, type NavItem } from "./nav";
 import { SosSiren } from "./sos-siren";
 import { PortalThemeToggle } from "./theme";
-import { BrandMark, ErrorBanner } from "./ui";
+import { ErrorBanner, SumargMark } from "./ui";
 
 const NAV_ICONS: Record<NavIconName, LucideIcon> = {
   dashboard: LayoutDashboard,
@@ -79,6 +82,15 @@ export function Shell({ items, brand }: { items: NavItem[]; brand: string }) {
   const { pathname } = useLocation();
   const drawer = useNavigationDrawer(!!me.data && !me.error);
   const navigationId = useId();
+  // Read live/cached counts reactively without issuing extra network requests.
+  const openAlertsCache = useQuery<{ items: OpenAlert[]; more: boolean }>({
+    queryKey: ["school", "alerts", "open"],
+    queryFn: skipToken,
+  });
+  const dashboardCache = useQuery<Dashboard>({
+    queryKey: ["school", "dashboard"],
+    queryFn: skipToken,
+  });
 
   if (me.error instanceof SignedOut) return <Navigate to="/login" replace />;
   if (me.error) {
@@ -86,7 +98,7 @@ export function Shell({ items, brand }: { items: NavItem[]; brand: string }) {
       <div className="auth-shell">
         <div className="auth-card">
           <div className="auth-brand">
-            <BrandMark size="lg" />
+            <SumargMark size={40} />
             <div>
               <div className="auth-brand-title">Sumarg</div>
               <div className="auth-brand-sub">Campus transport portal</div>
@@ -102,7 +114,7 @@ export function Shell({ items, brand }: { items: NavItem[]; brand: string }) {
       <div className="dk sf-shell" role="status" aria-busy="true" aria-label="Loading portal">
         <aside className="sb" aria-hidden="true">
           <div className="sb-brand">
-            <BrandMark />
+            <SumargMark size={32} />
             <div className="school-name">
               <div className="skeleton-line" style={{ width: 120, opacity: 0.2 }} />
             </div>
@@ -144,6 +156,12 @@ export function Shell({ items, brand }: { items: NavItem[]; brand: string }) {
   })).filter((g) => g.items.length > 0);
   const title = pageTitle(pathname, items);
 
+  const openAlertLen = openAlertsCache.data?.items?.length ?? 0;
+  const alertsBadge =
+    openAlertLen > 0 ? (openAlertsCache.data?.more ? `${openAlertLen}+` : String(openAlertLen)) : null;
+  const incidentsCount = dashboardCache.data?.incidents_open ?? 0;
+  const requestsCount = dashboardCache.data?.requests_open ?? 0;
+
   return (
     <div className="dk sf-shell">
       <div
@@ -154,7 +172,7 @@ export function Shell({ items, brand }: { items: NavItem[]; brand: string }) {
         inert={drawer.mobile && !drawer.open}
       >
         <div className="sb-brand">
-          <BrandMark />
+          <SumargMark size={32} />
           <div className="school-name">
             <div className="t1" title={me.data.school.name || brand}>
               {me.data.school.name || brand}
@@ -178,6 +196,14 @@ export function Shell({ items, brand }: { items: NavItem[]; brand: string }) {
               <div className="sb-group-label">{group}</div>
               {groupItems.map((n) => {
                 const Icon = n.icon ? NAV_ICONS[n.icon] : null;
+                const badge =
+                  n.to === "/alerts" && alertsBadge
+                    ? { text: alertsBadge, cls: "sb-badge sb-badge-red" }
+                    : n.to === "/incidents" && incidentsCount > 0
+                      ? { text: String(incidentsCount), cls: "sb-badge sb-badge-cobalt" }
+                      : n.to === "/requests" && requestsCount > 0
+                        ? { text: String(requestsCount), cls: "sb-badge sb-badge-cobalt" }
+                        : null;
                 return (
                   <NavLink
                     key={n.to}
@@ -187,6 +213,7 @@ export function Shell({ items, brand }: { items: NavItem[]; brand: string }) {
                   >
                     {Icon && <Icon size={17} aria-hidden="true" />}
                     <span>{n.label}</span>
+                    {badge && <span className={badge.cls}>{badge.text}</span>}
                   </NavLink>
                 );
               })}

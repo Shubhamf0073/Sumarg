@@ -5,11 +5,17 @@
     "scheme": "sumarg",
     "version": "0.1.0",
     "orientation": "portrait",
+    "icon": "./assets/icon.png",
+    "splash": {
+      "image": "./assets/splash-icon.png",
+      "resizeMode": "contain",
+      "backgroundColor": "#19235B"
+    },
     "userInterfaceStyle": "light",
     "androidStatusBar": {
       "barStyle": "dark-content"
     },
-    "primaryColor": "#0f2f57",
+    "primaryColor": "#2446C8",
     "ios": {
       "bundleIdentifier": "com.previasoftwares.sumarg",
       "supportsTablet": false,
@@ -22,6 +28,10 @@
     },
     "android": {
       "package": "com.previasoftwares.sumarg",
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/adaptive-icon.png",
+        "backgroundColor": "#1657CB"
+      },
       "permissions": [
         "POST_NOTIFICATIONS",
         "CAMERA",
@@ -39,7 +49,7 @@
       [
         "expo-notifications",
         {
-          "color": "#0f2f57"
+          "color": "#19235B"
         }
       ],
       [

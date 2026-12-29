@@ -58,7 +58,7 @@ type ComplianceSummary struct {
 	CrewLicencesExpiring30d int32 `json:"crew_licences_expiring_30d"`
 }
 
-// ActiveTrip is one row in today's interactive operations board (max 50).
+// ActiveTrip is one row in today's interactive operations board (max 120).
 type ActiveTrip struct {
 	TripID          int64      `json:"trip_id"`
 	RouteID         int64      `json:"route_id"`
@@ -79,7 +79,13 @@ type ActiveTrip struct {
 	BoardedCount    int32      `json:"boarded_count"`
 	AlightedCount   int32      `json:"alighted_count"`
 	AbsentCount     int32      `json:"absent_count"`
+	NotOnBusCount   int32      `json:"not_on_bus_count"`
 	EmptySweepClear bool       `json:"empty_sweep_clear"`
+	StopsTotal      int32      `json:"stops_total"`
+	StopsDone       int32      `json:"stops_done"`
+	NextStopSeq     *int32     `json:"next_stop_seq"`
+	NextStopName    *string    `json:"next_stop_name"`
+	ETANextAt       *time.Time `json:"eta_next_at"`
 	LastEventAt     *time.Time `json:"last_event_at"`
 }
 
@@ -205,29 +211,7 @@ func get(ctx context.Context, in *dashboardIn) (*out, error) {
 
 	d.ActiveTrips = make([]ActiveTrip, 0, len(tripRows))
 	for _, tr := range tripRows {
-		d.ActiveTrips = append(d.ActiveTrips, ActiveTrip{
-			TripID:          tr.TripID,
-			RouteID:         tr.RouteID,
-			RouteCode:       tr.RouteCode,
-			RouteName:       tr.RouteName,
-			Direction:       tr.Direction,
-			Status:          tr.Status,
-			PlannedStart:    clockString(tr.PlannedStart),
-			StartedAt:       tr.StartedAt,
-			EndedAt:         tr.EndedAt,
-			StartedBy:       tr.StartedBy,
-			VehicleID:       tr.VehicleID,
-			BusLabel:        tr.BusLabel,
-			BusRegNo:        tr.BusRegNo,
-			UnitUID:         tr.UnitUid,
-			UnitOnline:      tr.UnitOnline,
-			ExpectedRiders:  tr.ExpectedRiders,
-			BoardedCount:    tr.BoardedCount,
-			AlightedCount:   tr.AlightedCount,
-			AbsentCount:     tr.AbsentCount,
-			EmptySweepClear: tr.EmptySweepClear,
-			LastEventAt:     latestTime(tr.LastBoardingAt, tr.LastUnitEventAt),
-		})
+		d.ActiveTrips = append(d.ActiveTrips, mapActiveTrip(tr))
 	}
 
 	d.ActivityBuckets = make([]ActivityBucket, 0, len(bucketRows))
@@ -254,6 +238,38 @@ func get(ctx context.Context, in *dashboardIn) (*out, error) {
 		})
 	}
 	return &out{Body: d}, nil
+}
+
+func mapActiveTrip(tr tenantq.DashboardActiveTripsRow) ActiveTrip {
+	return ActiveTrip{
+		TripID:          tr.TripID,
+		RouteID:         tr.RouteID,
+		RouteCode:       tr.RouteCode,
+		RouteName:       tr.RouteName,
+		Direction:       tr.Direction,
+		Status:          tr.Status,
+		PlannedStart:    clockString(tr.PlannedStart),
+		StartedAt:       tr.StartedAt,
+		EndedAt:         tr.EndedAt,
+		StartedBy:       tr.StartedBy,
+		VehicleID:       tr.VehicleID,
+		BusLabel:        tr.BusLabel,
+		BusRegNo:        tr.BusRegNo,
+		UnitUID:         tr.UnitUid,
+		UnitOnline:      tr.UnitOnline,
+		ExpectedRiders:  tr.ExpectedRiders,
+		BoardedCount:    tr.BoardedCount,
+		AlightedCount:   tr.AlightedCount,
+		AbsentCount:     tr.AbsentCount,
+		NotOnBusCount:   tr.NotOnBusCount,
+		EmptySweepClear: tr.EmptySweepClear,
+		StopsTotal:      tr.StopsTotal,
+		StopsDone:       tr.StopsDone,
+		NextStopSeq:     tr.NextStopSeq,
+		NextStopName:    tr.NextStopName,
+		ETANextAt:       tr.EtaNextAt,
+		LastEventAt:     latestTime(tr.LastBoardingAt, tr.LastUnitEventAt),
+	}
 }
 
 func clockString(t pgtype.Time) string {

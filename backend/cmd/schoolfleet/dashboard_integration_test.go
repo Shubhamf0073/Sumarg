@@ -137,8 +137,33 @@ func TestDashboardTwoSchoolsAndCampusScope(t *testing.T) {
 
 	// Absence for s1 ('both' -> 1 row in absences_today, 2 legs in riders.absent_today across rA1 + rA1Pm).
 	e.exec(t, `INSERT INTO absences (tenant_id, student_id, on_date, direction) VALUES ($1, $2, (now() AT TIME ZONE 'Asia/Kolkata')::date, 'both')`, a.id, s1)
-	// Uncleared not_on_bus for s2 on tA1.
-	e.exec(t, `INSERT INTO trip_not_boarded (tenant_id, trip_id, student_id, at) VALUES ($1, $2, $3, now())`, a.id, tA1, s2)
+	// Uncleared not_on_bus for s2 on tA1; cleared row for s1 must be excluded from not_on_bus counts.
+	e.exec(t, `INSERT INTO trip_not_boarded (tenant_id, trip_id, student_id, at, cleared_at) VALUES
+		($1, $2, $3, now(), NULL),
+		($1, $2, $4, now() - interval '5 minutes', now())`, a.id, tA1, s2, s1)
+	// Uncleared not_on_bus on School B must never leak into School A.
+	e.exec(t, `INSERT INTO trip_not_boarded (tenant_id, trip_id, student_id, at) VALUES ($1, $2, $3, now())`, b.id, tB1, sB)
+
+	// Stops & trip_stops: rA1 has 3 active stops (1 arrived, 2 skipped, 3 pending) + 1 inactive stop.
+	var rA1St1, rA1St2 int64
+	e.q(t, `INSERT INTO stops (tenant_id, route_id, seq, name, lat, lon) VALUES ($1, $2, 1, 'Stop 1', 23.01, 72.51) RETURNING id`, &rA1St1, a.id, rA1)
+	e.q(t, `INSERT INTO stops (tenant_id, route_id, seq, name, lat, lon) VALUES ($1, $2, 2, 'Stop 2', 23.02, 72.52) RETURNING id`, &rA1St2, a.id, rA1)
+	e.exec(t, `INSERT INTO stops (tenant_id, route_id, seq, name, lat, lon, is_active) VALUES
+		($1, $2, 3, 'Stop 3', 23.03, 72.53, true),
+		($1, $2, 4, 'Inactive Stop', 23.04, 72.54, false)`, a.id, rA1)
+	e.exec(t, `INSERT INTO trip_stops (tenant_id, trip_id, stop_id, arrived_at, skipped) VALUES
+		($1, $2, $3, now() - interval '10 minutes', false),
+		($1, $2, $4, NULL, true)`, a.id, tA1, rA1St1, rA1St2)
+	// rA1Pm has 2 active stops and no trip_stops arrivals yet (pre-AIS-140 state).
+	e.exec(t, `INSERT INTO stops (tenant_id, route_id, seq, name, lat, lon) VALUES
+		($1, $2, 1, 'PM Stop 1', 23.05, 72.55),
+		($1, $2, 2, 'PM Stop 2', 23.06, 72.56)`, a.id, rA1Pm)
+	// School B route has 1 active stop and no vehicle_live ETA.
+	e.exec(t, `INSERT INTO stops (tenant_id, route_id, seq, name, lat, lon) VALUES ($1, $2, 1, 'B Stop 1', 23.07, 72.57)`, b.id, rB1)
+	// Live ETA on vA1 belongs strictly to running trip tA1 (must not leak onto scheduled afternoon trip tA1Pm).
+	etaA1 := time.Now().UTC().Add(6 * time.Minute).Truncate(time.Second)
+	e.exec(t, `INSERT INTO vehicle_live (tenant_id, vehicle_id, unit_id, trip_id, at, lat, lon, eta_next_at, online)
+		VALUES ($1, $2, $3, $4, now(), 23.025, 72.525, $5, true)`, a.id, vA1, uA1, tA1, etaA1)
 
 	// Empty-bus scans: 1 clear on tA1, 1 clear on tA2, 1 dirty on tA1, 1 unknown-baseline on tA1.
 	e.exec(t, `INSERT INTO unit_events (tenant_id, unit_id, vehicle_id, trip_id, seq, kind, at, d, result, scan_cards, source_key, received_at) VALUES
@@ -193,8 +218,20 @@ func TestDashboardTwoSchoolsAndCampusScope(t *testing.T) {
 	}
 	if tr0 := trips[0].(map[string]any); tr0["empty_sweep_clear"] != true || tr0["expected_riders"] != float64(2) ||
 		tr0["boarded_count"] != float64(1) || tr0["alighted_count"] != float64(1) || tr0["absent_count"] != float64(1) ||
+		tr0["not_on_bus_count"] != float64(1) || tr0["stops_total"] != float64(3) || tr0["stops_done"] != float64(1) ||
+		tr0["next_stop_seq"] != float64(3) || tr0["next_stop_name"] != "Stop 3" || tr0["eta_next_at"] == nil ||
 		tr0["last_event_at"] == nil {
 		t.Fatalf("active_trips[0] = %v", tr0)
+	}
+	if tr1 := trips[1].(map[string]any); tr1["absent_count"] != float64(1) || tr1["not_on_bus_count"] != float64(0) ||
+		tr1["stops_total"] != float64(2) || tr1["stops_done"] != float64(0) ||
+		tr1["next_stop_seq"] != float64(1) || tr1["next_stop_name"] != "PM Stop 1" || tr1["eta_next_at"] != nil {
+		t.Fatalf("active_trips[1] (scheduled, pre-arrivals, must not inherit tA1 ETA) = %v", tr1)
+	}
+	if tr2 := trips[2].(map[string]any); tr2["not_on_bus_count"] != float64(0) ||
+		tr2["stops_total"] != float64(0) || tr2["stops_done"] != float64(0) ||
+		tr2["next_stop_seq"] != nil || tr2["next_stop_name"] != nil || tr2["eta_next_at"] != nil {
+		t.Fatalf("active_trips[2] (completed, no stops) = %v", tr2)
 	}
 	// Activity buckets: 07:00 (2 boards, 0 alights), 07:30 (0 boards, 1 alight).
 	buckets := arrOf(t, d, "activity_buckets")
@@ -246,8 +283,75 @@ func TestDashboardTwoSchoolsAndCampusScope(t *testing.T) {
 	wantCode(t, "owner B dashboard", dB, http.StatusOK, "")
 	if num(dB, "buses", "active") != 1 || num(dB, "alerts", "open") != 1 ||
 		num(dB, "riders", "expected_today") != 1 || num(dB, "riders", "boarded_today") != 1 ||
+		num(dB, "riders", "not_on_bus_today") != 1 ||
 		num(dB, "compliance", "vehicle_docs_expiring_30d") != 1 || num(dB, "compliance", "crew_licences_expiring_30d") != 1 {
 		t.Fatalf("owner B dashboard leaked or wrong: %s", dB.raw)
+	}
+	bTrips := arrOf(t, dB, "active_trips")
+	if len(bTrips) != 1 {
+		t.Fatalf("school B active_trips len = %d, want 1", len(bTrips))
+	}
+	if tb0 := bTrips[0].(map[string]any); tb0["not_on_bus_count"] != float64(1) || tb0["absent_count"] != float64(0) ||
+		tb0["stops_total"] != float64(1) || tb0["stops_done"] != float64(0) ||
+		tb0["next_stop_seq"] != float64(1) || tb0["next_stop_name"] != "B Stop 1" || tb0["eta_next_at"] != nil {
+		t.Fatalf("school B active_trips[0] = %v", tb0)
+	}
+}
+
+// TestDashboardActiveTripsLimit120 confirms 32-bus × 2-leg KSV fleets (>50 daily legs) are not truncated at 50,
+// while capping active_trips at 120 rows and staying isolated across schools.
+func TestDashboardActiveTripsLimit120(t *testing.T) {
+	e, a, b := newAuthEnv(t)
+	oa, ob := e.owner(t, a), e.owner(t, b)
+	cA, cB := e.campusOf(t, a), e.campusOf(t, b)
+	e.exec(t, `UPDATE vehicles SET status = 'retired' WHERE tenant_id IN ($1, $2)`, a.id, b.id)
+
+	// 32 buses × 2 legs = 64 trips for school A (must return all 64).
+	e.exec(t, `
+		WITH buses AS (
+			INSERT INTO vehicles (tenant_id, campus_id, reg_no, label, seats, status)
+			SELECT $1, $2, 'GJ01K' || lpad(g::text, 5, '0'), 'KSV ' || g, 40, 'active'
+			FROM generate_series(1, 32) g
+			RETURNING id, reg_no
+		), numbered AS (
+			SELECT id, row_number() OVER (ORDER BY reg_no) AS n FROM buses
+		), routes_ins AS (
+			INSERT INTO routes (tenant_id, campus_id, code, name, direction, vehicle_id, planned_start)
+			SELECT $1, $2,
+			       CASE WHEN dir = 'to_school' THEN 'KM-' ELSE 'KP-' END || lpad(n::text, 2, '0'),
+			       'KSV ' || dir || ' ' || n, dir, id,
+			       CASE WHEN dir = 'to_school' THEN '07:00'::time ELSE '13:30'::time END
+			FROM numbered, (VALUES ('to_school'), ('from_school')) d(dir)
+			RETURNING id, vehicle_id
+		)
+		INSERT INTO trips (tenant_id, route_id, service_date, vehicle_id, status)
+		SELECT $1, id, (now() AT TIME ZONE 'Asia/Kolkata')::date, vehicle_id, 'scheduled'
+		FROM routes_ins`, a.id, cA)
+
+	// 125 trips for school B (must cap at 120 without leaking into school A).
+	e.exec(t, `
+		WITH bus AS (
+			INSERT INTO vehicles (tenant_id, campus_id, reg_no, label, seats, status)
+			VALUES ($1, $2, 'GJ01L00001', 'Bulk B', 40, 'active') RETURNING id
+		), routes_ins AS (
+			INSERT INTO routes (tenant_id, campus_id, code, name, direction, vehicle_id, planned_start)
+			SELECT $1, $2, 'BL-' || lpad(g::text, 3, '0'), 'Bulk ' || g, 'to_school', bus.id, '07:00'::time
+			FROM bus, generate_series(1, 125) g
+			RETURNING id, vehicle_id
+		)
+		INSERT INTO trips (tenant_id, route_id, service_date, vehicle_id, status)
+		SELECT $1, id, (now() AT TIME ZONE 'Asia/Kolkata')::date, vehicle_id, 'scheduled'
+		FROM routes_ins`, b.id, cB)
+
+	dA := e.do(t, schoolCall(oa, http.MethodGet, dashboard.Path, nil))
+	wantCode(t, "school A 64 legs", dA, http.StatusOK, "")
+	if got := len(arrOf(t, dA, "active_trips")); got != 64 {
+		t.Fatalf("school A active_trips len = %d, want 64 (must not truncate at 50)", got)
+	}
+	dB := e.do(t, schoolCall(ob, http.MethodGet, dashboard.Path, nil))
+	wantCode(t, "school B 125 legs capped", dB, http.StatusOK, "")
+	if got := len(arrOf(t, dB, "active_trips")); got != 120 {
+		t.Fatalf("school B active_trips len = %d, want 120", got)
 	}
 }
 

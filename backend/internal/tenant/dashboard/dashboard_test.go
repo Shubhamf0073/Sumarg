@@ -1,10 +1,13 @@
 package dashboard
 
 import (
+	"encoding/json"
 	"testing"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgtype"
+
+	"github.com/Shubhamf0073/previa-school-fleet/backend/internal/store/tenantq"
 )
 
 func strPtr(s string) *string { return &s }
@@ -60,5 +63,120 @@ func TestClockStringAndLatestTime(t *testing.T) {
 	}
 	if got := latestTime(&t2, &t1); got == nil || !got.Equal(t2) {
 		t.Errorf("got %v, want %v", got, t2)
+	}
+}
+
+func TestMapActiveTripA44Fields(t *testing.T) {
+	seq3 := int32(3)
+	eta := time.Date(2026, 12, 29, 2, 10, 0, 0, time.UTC)
+	boardAt := time.Date(2026, 12, 29, 1, 50, 0, 0, time.UTC)
+	evAt := time.Date(2026, 12, 29, 1, 55, 0, 0, time.UTC)
+
+	tests := []struct {
+		name         string
+		row          tenantq.DashboardActiveTripsRow
+		wantNotOnBus int32
+		wantAbsent   int32
+		wantTotal    int32
+		wantDone     int32
+		wantSeq      *int32
+		wantStopName *string
+		wantETA      *time.Time
+		wantLastEv   *time.Time
+	}{
+		{
+			name: "live trip with distinct absence/not_on_bus and AIS-140 ETA",
+			row: tenantq.DashboardActiveTripsRow{
+				TripID:          11,
+				PlannedStart:    pgtype.Time{Microseconds: (7 * 60) * 6e7, Valid: true},
+				AbsentCount:     2,
+				NotOnBusCount:   1,
+				StopsTotal:      4,
+				StopsDone:       2,
+				NextStopSeq:     &seq3,
+				NextStopName:    strPtr("SG Highway Circle"),
+				EtaNextAt:       &eta,
+				LastBoardingAt:  &boardAt,
+				LastUnitEventAt: &evAt,
+			},
+			wantNotOnBus: 1,
+			wantAbsent:   2,
+			wantTotal:    4,
+			wantDone:     2,
+			wantSeq:      &seq3,
+			wantStopName: strPtr("SG Highway Circle"),
+			wantETA:      &eta,
+			wantLastEv:   &evAt,
+		},
+		{
+			name: "pre-M8R.2 trip with no arrivals keeps stops_done 0 and eta_next_at nil",
+			row: tenantq.DashboardActiveTripsRow{
+				TripID:        12,
+				PlannedStart:  pgtype.Time{Microseconds: (13*60 + 30) * 6e7, Valid: true},
+				StopsTotal:    3,
+				StopsDone:     0,
+				NextStopSeq:   &seq3,
+				NextStopName:  strPtr("Gate A"),
+				NotOnBusCount: 0,
+				AbsentCount:   1,
+			},
+			wantNotOnBus: 0,
+			wantAbsent:   1,
+			wantTotal:    3,
+			wantDone:     0,
+			wantSeq:      &seq3,
+			wantStopName: strPtr("Gate A"),
+		},
+		{
+			name: "route without stops keeps next_stop and eta null",
+			row: tenantq.DashboardActiveTripsRow{
+				TripID:     13,
+				StopsTotal: 0,
+				StopsDone:  0,
+			},
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			got := mapActiveTrip(tc.row)
+			if got.NotOnBusCount != tc.wantNotOnBus || got.AbsentCount != tc.wantAbsent ||
+				got.StopsTotal != tc.wantTotal || got.StopsDone != tc.wantDone {
+				t.Fatalf("counts mismatch: got %+v", got)
+			}
+			if (got.NextStopSeq == nil) != (tc.wantSeq == nil) ||
+				(got.NextStopSeq != nil && *got.NextStopSeq != *tc.wantSeq) {
+				t.Fatalf("NextStopSeq = %v, want %v", got.NextStopSeq, tc.wantSeq)
+			}
+			if (got.NextStopName == nil) != (tc.wantStopName == nil) ||
+				(got.NextStopName != nil && *got.NextStopName != *tc.wantStopName) {
+				t.Fatalf("NextStopName = %v, want %v", got.NextStopName, tc.wantStopName)
+			}
+			if (got.ETANextAt == nil) != (tc.wantETA == nil) ||
+				(got.ETANextAt != nil && !got.ETANextAt.Equal(*tc.wantETA)) {
+				t.Fatalf("ETANextAt = %v, want %v", got.ETANextAt, tc.wantETA)
+			}
+			if (got.LastEventAt == nil) != (tc.wantLastEv == nil) ||
+				(got.LastEventAt != nil && !got.LastEventAt.Equal(*tc.wantLastEv)) {
+				t.Fatalf("LastEventAt = %v, want %v", got.LastEventAt, tc.wantLastEv)
+			}
+
+			raw, err := json.Marshal(got)
+			if err != nil {
+				t.Fatalf("json.Marshal: %v", err)
+			}
+			var obj map[string]any
+			if err := json.Unmarshal(raw, &obj); err != nil {
+				t.Fatalf("json.Unmarshal: %v", err)
+			}
+			for _, key := range []string{
+				"not_on_bus_count", "stops_total", "stops_done",
+				"next_stop_seq", "next_stop_name", "eta_next_at",
+			} {
+				if _, ok := obj[key]; !ok {
+					t.Errorf("missing JSON key %q in %s", key, raw)
+				}
+			}
+		})
 	}
 }

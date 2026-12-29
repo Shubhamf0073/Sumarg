@@ -10,7 +10,7 @@ function readStoredTheme(): PortalTheme {
   if (typeof window === "undefined") return "light";
   try {
     const raw = window.localStorage.getItem(STORAGE_KEY);
-    if (raw === "dark" || raw === "midnight") return "dark";
+    if (raw === "dark") return "dark";
     return "light";
   } catch {
     return "light";
@@ -20,8 +20,7 @@ function readStoredTheme(): PortalTheme {
 function applyTheme(theme: PortalTheme): void {
   if (typeof document === "undefined") return;
   document.documentElement.dataset.theme = theme;
-  // Both Light (#20309A Royal Blue base) and Dark (#0D1447 Midnight Royal base) use Pure White (#FFFFFF) text.
-  document.documentElement.style.colorScheme = "dark";
+  document.documentElement.style.colorScheme = theme === "dark" ? "dark" : "light";
 }
 
 function persistTheme(theme: PortalTheme): void {

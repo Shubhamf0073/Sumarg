@@ -2039,10 +2039,17 @@ export interface components {
             empty_sweep_clear: boolean;
             /** Format: date-time */
             ended_at: string | null;
+            /** Format: date-time */
+            eta_next_at: string | null;
             /** Format: int32 */
             expected_riders: number;
             /** Format: date-time */
             last_event_at: string | null;
+            next_stop_name: string | null;
+            /** Format: int32 */
+            next_stop_seq: number | null;
+            /** Format: int32 */
+            not_on_bus_count: number;
             /** @description HH:MM, IST */
             planned_start: string;
             route_code: string;
@@ -2054,6 +2061,10 @@ export interface components {
             started_by: string | null;
             /** @enum {string} */
             status: "scheduled" | "started" | "completed" | "cancelled";
+            /** Format: int32 */
+            stops_done: number;
+            /** Format: int32 */
+            stops_total: number;
             /** Format: int64 */
             trip_id: number;
             unit_online: boolean;

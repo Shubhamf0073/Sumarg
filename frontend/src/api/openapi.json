@@ -226,6 +226,13 @@
               "null"
             ]
           },
+          "eta_next_at": {
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "expected_riders": {
             "format": "int32",
             "type": "integer"
@@ -236,6 +243,23 @@
               "string",
               "null"
             ]
+          },
+          "next_stop_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "next_stop_seq": {
+            "format": "int32",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "not_on_bus_count": {
+            "format": "int32",
+            "type": "integer"
           },
           "planned_start": {
             "description": "HH:MM, IST",
@@ -272,6 +296,14 @@
               "cancelled"
             ],
             "type": "string"
+          },
+          "stops_done": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "stops_total": {
+            "format": "int32",
+            "type": "integer"
           },
           "trip_id": {
             "format": "int64",
@@ -311,7 +343,13 @@
           "boarded_count",
           "alighted_count",
           "absent_count",
+          "not_on_bus_count",
           "empty_sweep_clear",
+          "stops_total",
+          "stops_done",
+          "next_stop_seq",
+          "next_stop_name",
+          "eta_next_at",
           "last_event_at"
         ],
         "type": "object"

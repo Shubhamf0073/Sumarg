@@ -123,8 +123,9 @@ FROM
      AND e.at < ((ctx.today_ist + 1)::timestamp AT TIME ZONE 'Asia/Kolkata')) sw;
 
 -- name: DashboardActiveTrips :many
--- Portal → Dashboard (M8R.34): today's (IST) operational trips in scope (max 50), started → scheduled → completed
--- → cancelled, then planned_start ASC.
+-- Portal → Dashboard (M8R.34, A44): today's (IST) operational trips in scope (max 120), started → scheduled → completed
+-- → cancelled, then planned_start ASC. Includes uncleared not_on_bus count (distinct from absent_count), active stop
+-- progress, next pending stop, and vehicle_live.eta_next_at (null until AIS-140 / M8R.2 populates it).
 WITH ctx AS (
     SELECT (now() AT TIME ZONE 'Asia/Kolkata')::date AS today_ist
 ),
@@ -143,7 +144,7 @@ day_trips AS (
       AND (sqlc.narg(scope)::bigint IS NULL OR r.campus_id = sqlc.narg(scope)::bigint)
     ORDER BY CASE t.status WHEN 'started' THEN 0 WHEN 'scheduled' THEN 1 WHEN 'completed' THEN 2 ELSE 3 END,
              r.planned_start ASC, t.id ASC
-    LIMIT 50
+    LIMIT 120
 ),
 roster AS (
     SELECT dt.trip_id,
@@ -170,6 +171,61 @@ bstats AS (
     JOIN boardings b ON b.tenant_id = dt.tenant_id AND b.trip_id = dt.trip_id AND b.voided_at IS NULL
     GROUP BY dt.trip_id
 ),
+nbstats AS (
+    SELECT dt.trip_id,
+           count(*)::int AS not_on_bus_count
+    FROM day_trips dt
+    JOIN trip_not_boarded tnb
+      ON tnb.tenant_id = dt.tenant_id
+     AND tnb.trip_id = dt.trip_id
+     AND tnb.cleared_at IS NULL
+    WHERE tnb.tenant_id = app_tenant()
+    GROUP BY dt.trip_id
+),
+sstats AS (
+    SELECT s.route_id,
+           count(*)::int AS stops_total
+    FROM stops s
+    WHERE s.tenant_id = app_tenant()
+      AND s.is_active
+      AND s.route_id IN (SELECT route_id FROM day_trips)
+    GROUP BY s.route_id
+),
+tsstats AS (
+    SELECT dt.trip_id,
+           count(*)::int AS stops_done
+    FROM day_trips dt
+    JOIN trip_stops ts
+      ON ts.tenant_id = dt.tenant_id
+     AND ts.trip_id = dt.trip_id
+     AND ts.arrived_at IS NOT NULL
+    JOIN stops s
+      ON s.tenant_id = ts.tenant_id
+     AND s.id = ts.stop_id
+     AND s.route_id = dt.route_id
+     AND s.is_active
+    WHERE ts.tenant_id = app_tenant()
+    GROUP BY dt.trip_id
+),
+next_stop AS (
+    SELECT DISTINCT ON (dt.trip_id)
+           dt.trip_id,
+           s.seq::int AS next_stop_seq,
+           s.name::text AS next_stop_name
+    FROM day_trips dt
+    JOIN stops s
+      ON s.tenant_id = dt.tenant_id
+     AND s.route_id = dt.route_id
+     AND s.is_active
+    LEFT JOIN trip_stops ts
+      ON ts.tenant_id = dt.tenant_id
+     AND ts.trip_id = dt.trip_id
+     AND ts.stop_id = s.id
+    WHERE s.tenant_id = app_tenant()
+      AND ts.arrived_at IS NULL
+      AND NOT coalesce(ts.skipped, false)
+    ORDER BY dt.trip_id, s.seq ASC
+),
 estats AS (
     SELECT dt.trip_id,
            bool_or(e.kind = 'SCAN' AND e.d->>'why' = 'empty' AND coalesce(e.scan_cards = '{}'::text[], false)
@@ -190,12 +246,28 @@ SELECT dt.trip_id, dt.route_id, dt.route_code, dt.route_name, dt.direction, dt.s
        coalesce(bs.boarded_count, 0)::int AS boarded_count,
        coalesce(bs.alighted_count, 0)::int AS alighted_count,
        coalesce(ro.absent_count, 0)::int AS absent_count,
+       coalesce(nb.not_on_bus_count, 0)::int AS not_on_bus_count,
        coalesce(es.empty_sweep_clear, false)::boolean AS empty_sweep_clear,
+       coalesce(ss.stops_total, 0)::int AS stops_total,
+       coalesce(ts.stops_done, 0)::int AS stops_done,
+       ns.next_stop_seq,
+       ns.next_stop_name,
+       vl.eta_next_at,
        bs.last_boarding_at,
        es.last_unit_event_at
 FROM day_trips dt
 LEFT JOIN roster ro ON ro.trip_id = dt.trip_id
 LEFT JOIN bstats bs ON bs.trip_id = dt.trip_id
+LEFT JOIN nbstats nb ON nb.trip_id = dt.trip_id
+LEFT JOIN sstats ss ON ss.route_id = dt.route_id
+LEFT JOIN tsstats ts ON ts.trip_id = dt.trip_id
+LEFT JOIN next_stop ns ON ns.trip_id = dt.trip_id
+LEFT JOIN vehicle_live vl
+  ON vl.tenant_id = dt.tenant_id
+ AND vl.vehicle_id = dt.vehicle_id
+ AND vl.trip_id = dt.trip_id
+ AND dt.status = 'started'
+ AND ns.next_stop_seq IS NOT NULL
 LEFT JOIN estats es ON es.trip_id = dt.trip_id
 ORDER BY CASE dt.status WHEN 'started' THEN 0 WHEN 'scheduled' THEN 1 WHEN 'completed' THEN 2 ELSE 3 END,
          dt.planned_start ASC, dt.trip_id ASC;

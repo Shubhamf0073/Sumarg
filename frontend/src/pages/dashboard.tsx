@@ -1,19 +1,13 @@
 import {
   AlertTriangle,
-  BarChart3,
-  Bell,
-  Bus,
-  Map as MapIcon,
-  Megaphone,
-  Navigation,
+  BusFront,
   Radio,
   RefreshCw,
   Route as RouteIcon,
   ShieldCheck,
-  UsersRound,
 } from "lucide-react";
-import { type ReactNode, useEffect, useRef, useState } from "react";
-import { Link, useNavigate } from "react-router";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { Link } from "react-router";
 import { useMe } from "../api/auth";
 import { useCampuses } from "../api/campuses";
 import {
@@ -27,20 +21,12 @@ import { type ScanList, useTripScans } from "../api/trips";
 import { formatTime } from "../lib/dates";
 import { can } from "../lib/perms";
 import { useVocab } from "../lib/vocab";
-import { ActivityBars, DonutRing } from "../shell/charts";
 import { InspectorKV, InspectorSection, SplitWorkspace, useInspector } from "../shell/inspector";
 import { type OsmMarker, OsmSlippyMap } from "../shell/osm-map";
-import { EmptyState, ErrorBanner, LoadingCards, PageHeader, TableWrap } from "../shell/ui";
+import { EmptyState, ErrorBanner, LoadingCards } from "../shell/ui";
 
-type KpiDot = "red" | "amber" | "live";
-type TripFilter = "all" | "started" | "scheduled" | "completed" | "unboarded" | "offline";
-
-const TRIP_BADGE: Record<DashboardActiveTrip["status"], [string, string]> = {
-  scheduled: ["Scheduled", "bd bd-blue"],
-  started: ["Running", "bd bd-green"],
-  completed: ["Done", "bd bd-gray"],
-  cancelled: ["Cancelled", "bd bd-red"],
-};
+const IST = "Asia/Kolkata";
+const MAX_PILLS = 20;
 
 const SCAN_WHY: Record<ScanList["why"], string> = {
   arrived: "Arrived with",
@@ -48,57 +34,101 @@ const SCAN_WHY: Record<ScanList["why"], string> = {
   dep: "Leaving campus",
 };
 
-const QUICK_LINKS = [
-  { to: "/live", label: "Live fleet", icon: Radio, perms: ["live"] },
-  { to: "/alerts", label: "Alerts inbox", icon: Bell, perms: ["live"] },
-  { to: "/trips", label: "Trips", icon: RouteIcon, perms: ["transport", "live"] },
-  { to: "/announcements", label: "Announcements", icon: Megaphone, perms: ["live"] },
-  { to: "/routes", label: "Routes & stops", icon: MapIcon, perms: ["transport"] },
-  { to: "/students", label: "Students", icon: UsersRound },
-  { to: "/fleet", label: "Vehicles & crew", icon: Bus, perms: ["transport"] },
-  { to: "/reports", label: "Reports", icon: BarChart3, perms: ["reports"] },
-] as const;
+const SEV_RANK: Record<DashboardOpenAlert["severity"], number> = {
+  critical: 0,
+  high: 1,
+  normal: 2,
+};
 
-function KpiButton(props: {
-  icon: ReactNode;
-  value: number | string;
-  label: string;
-  foot?: ReactNode;
-  active?: boolean;
-  dot?: KpiDot;
-  onClick: () => void;
-}) {
-  return (
-    <button
-      type="button"
-      className={props.active ? "kpi clk is-active" : "kpi clk"}
-      aria-pressed={props.active}
-      onClick={props.onClick}
-    >
-      <div className="kpi-top">
-        <div className="kpi-label-wrap">
-          {props.dot && (
-            <span
-              className={
-                props.dot === "live"
-                  ? "dotc live-pulse"
-                  : props.dot === "red"
-                    ? "dotc dotc-red"
-                    : "dotc dotc-amber"
-              }
-              aria-hidden="true"
-            />
-          )}
-          <span className="kpi-l">{props.label}</span>
-        </div>
-        <div className="kpi-ic" aria-hidden="true">
-          {props.icon}
-        </div>
-      </div>
-      <div className="kpi-v num">{props.value}</div>
-      <div className="kpi-f num">{props.foot}</div>
-    </button>
+function istParts(now = new Date()): { hour: number; minute: number; dateLabel: string } {
+  const hour = Number(
+    new Intl.DateTimeFormat("en-GB", { timeZone: IST, hour: "2-digit", hour12: false }).format(now),
   );
+  const minute = Number(
+    new Intl.DateTimeFormat("en-GB", { timeZone: IST, minute: "2-digit" }).format(now),
+  );
+  const weekday = new Intl.DateTimeFormat("en-IN", { timeZone: IST, weekday: "long" }).format(now);
+  const day = new Intl.DateTimeFormat("en-IN", { timeZone: IST, day: "numeric" }).format(now);
+  const month = new Intl.DateTimeFormat("en-IN", { timeZone: IST, month: "long" }).format(now);
+  return { hour, minute, dateLabel: `${weekday} ${day} ${month}` };
+}
+
+function isCriticalAlert(a: DashboardOpenAlert): boolean {
+  return a.severity === "critical" || a.kind === "not_on_bus" || a.kind === "left_on_bus";
+}
+
+function cleanAlertText(msg: string): string {
+  return msg.replace(/\bno tap\b/gi, "not detected at stop");
+}
+
+type RiderCounts = {
+  dropped: number;
+  onBus: number;
+  pending: number;
+  absent: number;
+  missing: number;
+  total: number;
+};
+
+function tripRiders(t: DashboardActiveTrip): RiderCounts {
+  const dropped = Math.max(0, t.alighted_count);
+  const onBus = Math.max(0, t.boarded_count - t.alighted_count);
+  const missing = Math.max(0, t.not_on_bus_count);
+  const absent = Math.max(0, t.absent_count);
+  const pending = Math.max(0, t.expected_riders - dropped - onBus - absent - missing);
+  return { dropped, onBus, pending, absent, missing, total: dropped + onBus + pending + absent + missing };
+}
+
+/**
+ * Scales rider categories to at most `MAX_PILLS` visual pills while guaranteeing every
+ * non-zero category stays visible (e.g., 1 `not_on_bus` rider on a 50-seat bus keeps 1 red pill).
+ */
+function allocatePills(r: RiderCounts): { cls: string; key: string }[] {
+  if (r.total === 0) return [];
+  const cats: { key: string; cls: string; count: number }[] = [
+    { key: "dropped", cls: "is-dropped", count: r.dropped },
+    { key: "onbus", cls: "is-onbus", count: r.onBus },
+    { key: "pending", cls: "is-pending", count: r.pending },
+    { key: "absent", cls: "is-absent", count: r.absent },
+    { key: "missing", cls: "is-missing", count: r.missing },
+  ].filter((x) => x.count > 0);
+
+  let counts: number[];
+  if (r.total <= MAX_PILLS) {
+    counts = cats.map((x) => x.count);
+  } else {
+    const raw = cats.map((x) => (x.count / r.total) * MAX_PILLS);
+    counts = raw.map((v, i) => (cats[i] && cats[i].count > 0 ? Math.max(1, Math.floor(v)) : 0));
+    let sum = counts.reduce((a, b) => a + b, 0);
+    while (sum > MAX_PILLS) {
+      let idx = 0;
+      for (let i = 1; i < counts.length; i++) {
+        if ((counts[i] ?? 0) > (counts[idx] ?? 0)) idx = i;
+      }
+      if ((counts[idx] ?? 0) <= 1) break;
+      counts[idx] = (counts[idx] ?? 0) - 1;
+      sum--;
+    }
+    const order = cats
+      .map((_, i) => ({ i, frac: (raw[i] ?? 0) - Math.floor(raw[i] ?? 0) }))
+      .sort((a, b) => b.frac - a.frac);
+    let k = 0;
+    while (sum < MAX_PILLS && order.length > 0) {
+      const target = order[k % order.length];
+      if (target) counts[target.i] = (counts[target.i] ?? 0) + 1;
+      sum++;
+      k++;
+    }
+  }
+
+  const out: { cls: string; key: string }[] = [];
+  cats.forEach((cat, ci) => {
+    const n = counts[ci] ?? 0;
+    for (let j = 0; j < n; j++) {
+      out.push({ cls: cat.cls, key: `${cat.key}-${j}` });
+    }
+  });
+  return out;
 }
 
 /** Mounted only for school-wide users (`user.campus_id == null`). */
@@ -112,6 +142,7 @@ function CampusScopeSelect(props: {
   return (
     <select
       className="sel"
+      style={{ width: "auto", minWidth: 160 }}
       aria-label="Campus scope"
       value={props.value ?? ""}
       onChange={(e) => {
@@ -130,659 +161,658 @@ function CampusScopeSelect(props: {
 }
 
 /**
- * `/dashboard`: Interactive Operations Command Center (M8R.35, ADR A41).
- * 4-up clickable KPI filters, pure-SVG trip & rider donuts + 30-min IST activity bars,
- * Rev R empty-bus sweep / 4-antenna / 30-day compliance strip, docked live map when
- * server-enabled with a Maps key, active trips Master-Detail inspector, and 1-click alert triage.
+ * `/dashboard`: ADR A44 v2.1 Operational Run View.
+ * Calm porcelain / slate-navy hierarchy: `Needs action` strip, `Every student, every bus`
+ * accountability centerpiece with honest Rev R route timelines and proportional rider pills,
+ * plus bottom live map / `Later today` / `Due in 30 days` split.
  */
 export function DashboardPage() {
   const me = useMe();
-  const nav = useNavigate();
   const v = useVocab();
   const isSchoolWide = me.data != null && me.data.user?.campus_id == null;
   const [campusId, setCampusId] = useState<number | undefined>(undefined);
-  const [filter, setFilter] = useState<TripFilter>("all");
 
   const dash = useDashboard(campusId);
+  const ack = useAckFromInbox();
   const c = dash.data;
   const perms = new Set(me.data?.permissions ?? []);
   const liveEnabled = Boolean(me.data?.features?.live_location);
   const canLive = can(perms, "live");
   const canTransport = can(perms, "transport");
   const readOnly = Boolean(me.data?.read_only);
-  const links = QUICK_LINKS.filter((l) => !("perms" in l) || l.perms.some((p) => can(perms, p)));
 
   const inspector = useInspector(["overview", "scans"] as const);
   const inspectorOpen = inspector.inspectId != null;
 
+  const { hour, minute, dateLabel } = istParts();
   const allTrips = c?.active_trips ?? [];
-  const filteredTrips = allTrips.filter((t) => {
-    if (filter === "all") return true;
-    if (filter === "unboarded") {
-      return (
-        (t.status === "started" || t.status === "completed") &&
-        t.expected_riders > t.boarded_count + t.absent_count
-      );
-    }
-    if (filter === "offline") return !t.unit_online;
-    return t.status === filter;
-  });
+  const visibleTrips = allTrips.filter((t) => t.status !== "cancelled");
+  const laterTrips = allTrips.filter((t) => t.status === "scheduled");
+
+  const activeTotal = c ? c.trips.started + c.trips.scheduled + c.trips.completed : 0;
+  const shiftTitle =
+    c && activeTotal === 0
+      ? "Today's runs"
+      : hour < 12 || (hour === 12 && minute < 30)
+        ? "Morning run"
+        : "Afternoon run";
+
+  const busCount = useMemo(() => {
+    const ids = new Set(visibleTrips.map((t) => t.vehicle_id));
+    return ids.size > 0 ? ids.size : (c?.buses.active ?? 0);
+  }, [visibleTrips, c?.buses.active]);
+
+  const studentCount = c?.riders.expected_today ?? 0;
+  const subtitle = c
+    ? `${dateLabel}. ${studentCount} ${studentCount === 1 ? "student" : "students"} on ${busCount} ${busCount === 1 ? "bus" : "buses"}.`
+    : `${dateLabel}.`;
+
+  const topAlerts = useMemo(() => {
+    const raw = [...(c?.open_alerts ?? [])];
+    raw.sort((a, b) => {
+      const ca = isCriticalAlert(a) ? 0 : 1;
+      const cb = isCriticalAlert(b) ? 0 : 1;
+      if (ca !== cb) return ca - cb;
+      const sa = SEV_RANK[a.severity] ?? 9;
+      const sb = SEV_RANK[b.severity] ?? 9;
+      if (sa !== sb) return sa - sb;
+      return Date.parse(b.at) - Date.parse(a.at);
+    });
+    return raw.slice(0, 3);
+  }, [c?.open_alerts]);
+
+  const totals = useMemo(() => {
+    return visibleTrips.reduce<RiderCounts>(
+      (acc, t) => {
+        const r = tripRiders(t);
+        return {
+          dropped: acc.dropped + r.dropped,
+          onBus: acc.onBus + r.onBus,
+          pending: acc.pending + r.pending,
+          absent: acc.absent + r.absent,
+          missing: acc.missing + r.missing,
+          total: acc.total + r.total,
+        };
+      },
+      { dropped: 0, onBus: 0, pending: 0, absent: 0, missing: 0, total: 0 },
+    );
+  }, [visibleTrips]);
 
   const inspectedTrip =
     inspector.inspectId != null
       ? (allTrips.find((t) => t.trip_id === inspector.inspectId) ?? null)
       : null;
 
-  const openAlerts = c?.open_alerts ?? [];
-  const totalTrips = c
-    ? c.trips.started + c.trips.scheduled + c.trips.completed + c.trips.cancelled
-    : 0;
-  const activeCount = c ? c.trips.started + c.trips.scheduled + c.trips.completed : 0;
-  const complianceTotal = c
-    ? c.compliance.vehicle_docs_expiring_30d + c.compliance.crew_licences_expiring_30d
-    : 0;
-
-  const toggleFilter = (next: TripFilter) => {
-    setFilter((cur) => (cur === next ? "all" : next));
-  };
-
-  const tripsBoardCard = c ? (
-    <section className="card">
-      <div className="card-h" style={{ flexWrap: "wrap", gap: 8 }}>
-        <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
-          <span className="card-t">Today's active trips</span>
-          <span className="mut fs12 num">
-            {filteredTrips.length} of {allTrips.length}
-          </span>
+  const mainContent = c ? (
+    <>
+      {/* 1. Needs action strip */}
+      <section className="card mb16" aria-label="Needs action">
+        <div className="dash-section-head">
+          <div className="row" style={{ gap: 8 }}>
+            <h2 className="dash-section-title">Needs action</h2>
+            {c.alerts.open > 0 && <span className="bd bd-red num">{c.alerts.open}</span>}
+          </div>
+          <Link className="link fs13" to="/alerts">
+            {c.alerts.open > 0 ? `All ${c.alerts.open} open alerts` : "All alerts"}
+          </Link>
         </div>
-        <div className="status-pills" style={{ margin: 0 }} role="group" aria-label="Filter trips">
-          {(
-            [
-              ["all", "All"],
-              ["started", "Running"],
-              ["scheduled", "Scheduled"],
-              ["completed", "Done"],
-            ] as const
-          ).map(([key, label]) => (
-            <button
-              key={key}
-              type="button"
-              className={filter === key ? "btn btn-sm btn-soft" : "btn btn-sm btn-outline"}
-              aria-pressed={filter === key}
-              onClick={() => setFilter(key)}
-            >
-              {label}
-            </button>
-          ))}
-          {(filter === "unboarded" || filter === "offline") && (
-            <button
-              type="button"
-              className="btn btn-sm btn-soft"
-              aria-pressed="true"
-              onClick={() => setFilter("all")}
-            >
-              {filter === "unboarded" ? "Unboarded riders" : "Unit offline"} ×
-            </button>
+        {ack.error && (
+          <div style={{ padding: "12px 18px 0" }}>
+            <ErrorBanner message={ack.error.message} />
+          </div>
+        )}
+        {topAlerts.length === 0 ? (
+          <div className="card-b fs13 mut">All clear. No open alerts right now.</div>
+        ) : (
+          <div className="needs-action-list">
+            {topAlerts.map((a, idx) => {
+              const critical = isCriticalAlert(a);
+              const highlightRow = critical && idx === 0;
+              const busy = ack.isPending && ack.variables === a.id;
+              const meta = [
+                a.vehicle_label,
+                a.route_code,
+                formatTime(a.at),
+                a.status === "acknowledged" ? "Acknowledged" : null,
+              ]
+                .filter(Boolean)
+                .join(" · ");
+              return (
+                <div
+                  key={a.id}
+                  className={highlightRow ? "needs-action-row is-critical" : "needs-action-row"}
+                >
+                  <span
+                    className={
+                      critical
+                        ? "needs-action-icon is-critical"
+                        : "needs-action-icon is-warn"
+                    }
+                    aria-hidden="true"
+                  >
+                    <AlertTriangle size={16} />
+                  </span>
+                  <div className="needs-action-body">
+                    <div className="needs-action-msg">{cleanAlertText(a.message)}</div>
+                    <div className="needs-action-meta">{meta}</div>
+                  </div>
+                  <div className="needs-action-actions">
+                    {a.trip_id != null ? (
+                      <button
+                        type="button"
+                        className={highlightRow ? "btn btn-danger" : "btn btn-outline"}
+                        onClick={() => inspector.openInspector(a.trip_id as number)}
+                      >
+                        Inspect trip
+                      </button>
+                    ) : (
+                      <Link
+                        className={highlightRow ? "btn btn-danger" : "btn btn-outline"}
+                        to="/alerts"
+                      >
+                        Review alert
+                      </Link>
+                    )}
+                    {canLive && !readOnly && a.status === "open" && (
+                      <button
+                        type="button"
+                        className="btn btn-outline"
+                        disabled={busy}
+                        onClick={() => ack.mutate(a.id)}
+                      >
+                        {busy ? "Saving…" : "Acknowledge"}
+                      </button>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </section>
+
+      {/* 2. Every student, every bus centerpiece */}
+      <section className="card mb16" aria-label="Every student, every bus">
+        <div className="dash-section-head" style={{ gap: "10px 18px" }}>
+          <h2 className="dash-section-title">Every student, every bus</h2>
+          <div className="fleet-legend">
+            <span className="fleet-legend-item">
+              <span className="fleet-swatch is-dropped" aria-hidden="true" />
+              <span>
+                <strong className="num">{totals.dropped}</strong> at {v.destLower}
+              </span>
+            </span>
+            <span className="fleet-legend-item">
+              <span className="fleet-swatch is-onbus" aria-hidden="true" />
+              <span>
+                <strong className="num">{totals.onBus}</strong> on bus
+              </span>
+            </span>
+            <span className="fleet-legend-item">
+              <span className="fleet-swatch is-pending" aria-hidden="true" />
+              <span>
+                <strong className="num">{totals.pending}</strong> yet to board
+              </span>
+            </span>
+            <span className="fleet-legend-item">
+              <span className="fleet-swatch is-absent" aria-hidden="true" />
+              <span>
+                <strong className="num">{totals.absent}</strong> absent
+              </span>
+            </span>
+            <span className="fleet-legend-item">
+              <span className="fleet-swatch is-missing" aria-hidden="true" />
+              <span>
+                <strong className="num">{totals.missing}</strong> not on bus
+              </span>
+            </span>
+          </div>
+        </div>
+
+        {visibleTrips.length === 0 ? (
+          <EmptyState
+            icon={<RouteIcon size={20} />}
+            title="No runs scheduled today"
+            description={`Regular routes schedule automatically on ${v.destLower} days at 00:30 IST.`}
+          />
+        ) : (
+          <div className="tbl-wrap">
+            <table className="tbl">
+              <thead>
+                <tr>
+                  <th>Bus</th>
+                  <th>Route</th>
+                  <th>Students</th>
+                  <th>Status</th>
+                  <th style={{ textAlign: "right" }}>At {v.destLower}</th>
+                </tr>
+              </thead>
+              <tbody>
+                {visibleTrips.map((t) => {
+                  const selected = inspector.inspectId === t.trip_id;
+                  const r = tripRiders(t);
+                  return (
+                    <tr
+                      key={t.trip_id}
+                      className={selected ? "tr-selectable tr-selected" : "tr-selectable"}
+                      onClick={() => inspector.openInspector(t.trip_id)}
+                    >
+                      <td className="nowrap">
+                        <button
+                          type="button"
+                          className="fleet-bus-btn"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            inspector.openInspector(t.trip_id);
+                          }}
+                        >
+                          <span className="fleet-bus-name">{t.bus_label}</span>
+                          <span className="fleet-bus-reg">{t.bus_reg_no}</span>
+                        </button>
+                      </td>
+                      <td>
+                        <RouteTimelineCell trip={t} destLower={v.destLower} />
+                      </td>
+                      <td>
+                        <StudentPillCell riders={r} trip={t} destLower={v.destLower} />
+                      </td>
+                      <td className="nowrap">
+                        <TripStatusBadge trip={t} destLower={v.destLower} />
+                      </td>
+                      <td className="nowrap num" style={{ textAlign: "right" }}>
+                        <ArrivalCell trip={t} />
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
+
+      {/* 3. Bottom 2-column split */}
+      <div className="dash-bottom-split">
+        <section className="card" aria-label="Live fleet">
+          <div className="dash-section-head">
+            <div className="row" style={{ gap: 8 }}>
+              <h2 className="dash-section-title">Live fleet</h2>
+              <span className="mut fs12 num">
+                {c.buses.online} of {c.buses.active} online
+              </span>
+            </div>
+            {canLive && liveEnabled && (
+              <Link className="btn btn-outline btn-sm" to="/live">
+                Open live map
+              </Link>
+            )}
+          </div>
+          {liveEnabled && canLive ? (
+            <div className="card-b">
+              <DockedFleetMap
+                focusVehicleId={inspectedTrip?.vehicle_id ?? null}
+                onSelectTrip={(tripId) => inspector.openInspector(tripId)}
+              />
+            </div>
+          ) : (
+            <div className="card-b">
+              <div className="row" style={{ gap: 10, alignItems: "flex-start" }}>
+                <span
+                  className="needs-action-icon is-warn"
+                  style={{ background: "var(--surface-2)", color: "var(--ink-2)" }}
+                  aria-hidden="true"
+                >
+                  <Radio size={16} />
+                </span>
+                <div style={{ minWidth: 0, flex: 1 }}>
+                  <div className="sb6 fs14">Live GPS is not enabled yet</div>
+                  <p className="mut fs13 mt4">
+                    Boarding events are recorded by the on-bus UHF reader. Map pins turn on once
+                    bus tracker feeds are connected.
+                  </p>
+                  <div className="row fs13 mt12 num" style={{ gap: "6px 16px", flexWrap: "wrap" }}>
+                    <span>
+                      <strong>{c.buses.online}</strong>/{c.buses.active} units online
+                    </span>
+                    <span>
+                      <strong>{c.sweeps.empty_scans_clear}</strong> empty-bus sweeps clear
+                    </span>
+                    <span className={c.sweeps.units_antenna_warn > 0 ? "c-orange b" : undefined}>
+                      <strong>{c.sweeps.units_antenna_warn}</strong> antenna warnings
+                    </span>
+                  </div>
+                  <div className="row mt12" style={{ gap: 8, flexWrap: "wrap" }}>
+                    <Link className="btn btn-outline btn-sm" to="/trips">
+                      View trips
+                    </Link>
+                    {canTransport && (
+                      <Link className="btn btn-outline btn-sm" to="/fleet">
+                        Manage fleet
+                      </Link>
+                    )}
+                  </div>
+                </div>
+              </div>
+            </div>
           )}
+        </section>
+
+        <div className="dash-side-stack">
+          <section className="card" aria-label="Later today">
+            <div className="dash-section-head">
+              <h2 className="dash-section-title">Later today</h2>
+              <Link className="link fs13" to="/trips">
+                All trips
+              </Link>
+            </div>
+            {laterTrips.length === 0 ? (
+              <div className="card-b mut fs13">No later trips scheduled today.</div>
+            ) : (
+              <div>
+                {laterTrips.slice(0, 6).map((t) => (
+                  <div key={t.trip_id} className="later-row">
+                    <div className="later-time">{t.planned_start}</div>
+                    <div className="later-body">
+                      <div className="later-title">
+                        {t.bus_label} · {t.direction === "to_school" ? v.toDest : v.fromDest}
+                      </div>
+                      <div className="later-sub">
+                        {t.route_code} · {t.route_name}
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      className="btn btn-outline btn-sm"
+                      onClick={() => inspector.openInspector(t.trip_id)}
+                    >
+                      View
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
+          </section>
+
+          <section className="card" aria-label="Due in 30 days">
+            <div className="dash-section-head">
+              <h2 className="dash-section-title">Due in 30 days</h2>
+              <ShieldCheck size={16} color="var(--muted)" aria-hidden="true" />
+            </div>
+            <div>
+              <div className="due-row">
+                <div>
+                  <div className="later-title num">
+                    {c.compliance.vehicle_docs_expiring_30d} bus{" "}
+                    {c.compliance.vehicle_docs_expiring_30d === 1 ? "document" : "documents"}
+                  </div>
+                  <div className="later-sub">Fitness, insurance, permit or PUC</div>
+                </div>
+                {canTransport ? (
+                  <Link className="btn btn-outline btn-sm" to="/fleet">
+                    View bus
+                  </Link>
+                ) : (
+                  <span className="mut fs12">—</span>
+                )}
+              </div>
+              <div className="due-row">
+                <div>
+                  <div className="later-title num">
+                    {c.compliance.crew_licences_expiring_30d} crew{" "}
+                    {c.compliance.crew_licences_expiring_30d === 1 ? "licence" : "licences"}
+                  </div>
+                  <div className="later-sub">Driver driving licences due for renewal</div>
+                </div>
+                {canTransport ? (
+                  <Link className="btn btn-outline btn-sm" to="/fleet/crew">
+                    View crew
+                  </Link>
+                ) : (
+                  <span className="mut fs12">—</span>
+                )}
+              </div>
+            </div>
+          </section>
         </div>
       </div>
-      {filteredTrips.length === 0 ? (
-        <EmptyState
-          icon={<RouteIcon size={20} />}
-          title={allTrips.length === 0 ? "No trips scheduled today" : "No matching trips"}
-          description={
-            allTrips.length === 0
-              ? `Regular routes schedule automatically on ${v.destLower} days at 00:30.`
-              : "Clear the active filter to view all trips."
-          }
-          action={
-            filter !== "all" ? (
-              <button
-                type="button"
-                className="btn btn-outline btn-sm"
-                onClick={() => setFilter("all")}
-              >
-                Show all trips
-              </button>
-            ) : undefined
-          }
-        />
-      ) : (
-        <TableWrap>
-          <table className="tbl">
-            <thead>
-              <tr>
-                <th>Start</th>
-                <th>Route</th>
-                <th>Bus & unit</th>
-                <th>Riders</th>
-                <th>Status</th>
-              </tr>
-            </thead>
-            <tbody>
-              {filteredTrips.map((t) => {
-                const selected = inspector.inspectId === t.trip_id;
-                const [statusLabel, statusCls] = TRIP_BADGE[t.status];
-                const dir =
-                  t.direction === "to_school" ? v.toDest.toLowerCase() : v.fromDest.toLowerCase();
-                return (
-                  <tr
-                    key={t.trip_id}
-                    className={selected ? "tr-selectable tr-selected" : "tr-selectable"}
-                    tabIndex={0}
-                    aria-selected={selected}
-                    onClick={() => inspector.openInspector(t.trip_id)}
-                    onKeyDown={(e) => {
-                      if (e.target !== e.currentTarget) return;
-                      if (e.key === "Enter" || e.key === " ") {
-                        e.preventDefault();
-                        inspector.openInspector(t.trip_id);
-                      }
-                    }}
-                  >
-                    <td className="b num nowrap">{t.planned_start}</td>
-                    <td>
-                      <span className="b">{t.route_code}</span> {t.route_name}{" "}
-                      <span className="mut fs12">{dir}</span>
-                    </td>
-                    <td className="nowrap">
-                      <span className="row nowrap" style={{ gap: 6 }}>
-                        <span
-                          className={
-                            t.unit_online ? "dotc dotc-green live-pulse" : "dotc dotc-muted"
-                          }
-                          title={
-                            t.unit_uid
-                              ? t.unit_online
-                                ? "Unit online"
-                                : "Unit offline"
-                              : "No unit installed"
-                          }
-                          aria-hidden="true"
-                        />
-                        <span>{t.bus_label}</span>
-                        <span className="mut fs12 num">{t.bus_reg_no}</span>
-                      </span>
-                    </td>
-                    <td className="num nowrap">
-                      <span className="sb6">
-                        {t.boarded_count}/{t.expected_riders}
-                      </span>
-                      {(t.alighted_count > 0 || t.absent_count > 0) && (
-                        <div className="mut fs12">
-                          {t.alighted_count > 0 ? `${t.alighted_count} dropped` : ""}
-                          {t.alighted_count > 0 && t.absent_count > 0 ? " · " : ""}
-                          {t.absent_count > 0 ? `${t.absent_count} absent` : ""}
-                        </div>
-                      )}
-                    </td>
-                    <td className="nowrap">
-                      <div className="row" style={{ gap: 6, flexWrap: "wrap" }}>
-                        <span className={statusCls}>{statusLabel}</span>
-                        {t.empty_sweep_clear && <span className="bd bd-green">Sweep clear</span>}
-                      </div>
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </TableWrap>
-      )}
-    </section>
-  ) : null;
-
-  const triageCard = c ? (
-    <SafetyAlertTriageCard
-      alerts={openAlerts}
-      totalOpen={c.alerts.open}
-      requestsOpen={c.requests_open}
-      absencesToday={c.absences_today}
-      incidentsOpen={c.incidents_open}
-      canAck={canLive && !readOnly}
-      onInspectTrip={(tripId) => inspector.openInspector(tripId)}
-    />
+    </>
   ) : null;
 
   return (
     <>
-      <PageHeader
-        title="Dashboard"
-        subtitle={`Today's ${v.destLower} transport status.`}
-        actions={
-          <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
-            {isSchoolWide && <CampusScopeSelect value={campusId} onChange={setCampusId} />}
-            {dash.dataUpdatedAt > 0 && (
-              <span className="mut fs12 num nowrap">
-                Updated {formatTime(new Date(dash.dataUpdatedAt).toISOString())}
-              </span>
-            )}
-            <button
-              className="btn btn-outline"
-              type="button"
-              disabled={dash.isFetching}
-              onClick={() => dash.refetch()}
-            >
-              <RefreshCw
-                size={15}
-                className={dash.isFetching ? "sf-spin" : undefined}
-                aria-hidden="true"
-              />
-              Refresh
-            </button>
-          </div>
-        }
-      />
+      <div className="dash-head">
+        <div>
+          <h1 className="dash-title">{shiftTitle}</h1>
+          <p className="dash-sub">{subtitle}</p>
+        </div>
+        <div className="dash-meta-row">
+          {dash.dataUpdatedAt > 0 && (
+            <span className="dash-live-pill">
+              <span className="dotc dotc-green live-pulse" aria-hidden="true" />
+              <span>Updated {formatTime(new Date(dash.dataUpdatedAt).toISOString())}</span>
+            </span>
+          )}
+          {isSchoolWide && <CampusScopeSelect value={campusId} onChange={setCampusId} />}
+          <button
+            className="btn btn-outline"
+            type="button"
+            disabled={dash.isFetching}
+            onClick={() => dash.refetch()}
+          >
+            <RefreshCw
+              size={15}
+              className={dash.isFetching ? "sf-spin" : undefined}
+              aria-hidden="true"
+            />
+            Refresh
+          </button>
+        </div>
+      </div>
 
       {dash.error && <ErrorBanner message={dash.error.message} />}
-      {dash.isPending && !c && <LoadingCards count={4} />}
+      {dash.isPending && !c && <LoadingCards count={3} />}
 
       {c && (
-        <>
-          <div className="dash-kpis-4" role="group" aria-label="Operations filters">
-            <KpiButton
-              icon={<Navigation size={16} />}
-              value={activeCount}
-              label="Trips today"
-              active={filter === "started"}
-              onClick={() => toggleFilter("started")}
-              foot={
-                <>
-                  <span>{c.trips.started} running</span>
-                  <span className="sep" />
-                  <span>{c.trips.scheduled} queued</span>
-                  <span className="sep" />
-                  <span>{c.trips.completed} done</span>
-                </>
-              }
-            />
-            <KpiButton
-              icon={<UsersRound size={16} />}
-              value={
-                c.riders.expected_today > 0
-                  ? `${c.riders.boarded_today} / ${c.riders.expected_today}`
-                  : c.riders.boarded_today
-              }
-              label="Riders accounted"
-              active={filter === "unboarded"}
-              onClick={() => toggleFilter("unboarded")}
-              foot={
-                <>
-                  <span>{c.riders.alighted_today} dropped</span>
-                  <span className="sep" />
-                  <span>{c.riders.absent_today} absent</span>
-                  <span className="sep" />
-                  <span className={c.riders.not_on_bus_today > 0 ? "c-red b" : undefined}>
-                    {c.riders.not_on_bus_today} not on bus
-                  </span>
-                </>
-              }
-            />
-            <KpiButton
-              dot={c.buses.online > 0 ? "live" : c.buses.active > 0 ? "amber" : undefined}
-              icon={<Radio size={16} />}
-              value={`${c.buses.online} / ${c.buses.active}`}
-              label="Buses & units online"
-              active={filter === "offline"}
-              onClick={() => toggleFilter("offline")}
-              foot={
-                <>
-                  <span>{Math.max(0, c.buses.active - c.buses.online)} offline</span>
-                  <span className="sep" />
-                  <span className={c.sweeps.units_antenna_warn > 0 ? "c-orange b" : undefined}>
-                    {c.sweeps.units_antenna_warn} antenna warn
-                  </span>
-                </>
-              }
-            />
-            <KpiButton
-              dot={c.alerts.critical > 0 ? "red" : c.alerts.open > 0 ? "amber" : undefined}
-              icon={<AlertTriangle size={16} />}
-              value={c.alerts.open}
-              label="Safety & desk queue"
-              onClick={() => nav(canLive ? "/alerts" : "/incidents")}
-              foot={
-                <>
-                  <span className={c.alerts.critical > 0 ? "c-red b" : undefined}>
-                    {c.alerts.critical} critical
-                  </span>
-                  <span className="sep" />
-                  <span>{c.alerts.high} high</span>
-                  <span className="sep" />
-                  <span>{c.requests_open} req</span>
-                  <span className="sep" />
-                  <span>{c.incidents_open} inc</span>
-                </>
-              }
-            />
-          </div>
-
-          <section className="dash-analytics mt12" aria-label="Daily analytics">
-            <div className="analytic-pane">
-              <div className="analytic-head">
-                <span className="analytic-title">Trip progress</span>
-                <span className="analytic-meta">{totalTrips} scheduled</span>
-              </div>
-              <DonutRing
-                ariaLabel="Today's trip progress breakdown"
-                centerValue={totalTrips}
-                centerLabel="today"
-                segments={[
-                  { label: "Running", value: c.trips.started, color: "var(--brand)" },
-                  { label: "Done", value: c.trips.completed, color: "var(--green)" },
-                  { label: "Queued", value: c.trips.scheduled, color: "var(--orange)" },
-                  { label: "Cancelled", value: c.trips.cancelled, color: "var(--muted)" },
-                ]}
+        <SplitWorkspace
+          open={inspectorOpen}
+          onClose={inspector.closeInspector}
+          ariaLabel="Trip inspector"
+          title={
+            inspectedTrip
+              ? `${inspectedTrip.route_code} · ${inspectedTrip.route_name}`
+              : inspector.inspectId != null
+                ? `Trip #${inspector.inspectId}`
+                : undefined
+          }
+          subtitle={
+            inspectedTrip
+              ? `${inspectedTrip.bus_label} · ${inspectedTrip.planned_start} IST`
+              : undefined
+          }
+          badge={
+            inspectedTrip ? (
+              <TripStatusBadge trip={inspectedTrip} destLower={v.destLower} />
+            ) : undefined
+          }
+          headerActions={
+            inspector.inspectId != null ? (
+              <Link className="btn btn-outline btn-sm" to={`/trips?inspect=${inspector.inspectId}`}>
+                Open trip
+              </Link>
+            ) : undefined
+          }
+          tabs={[
+            { key: "overview", label: "Overview" },
+            { key: "scans", label: "Scans" },
+          ]}
+          activeTab={inspector.activeTab}
+          onTabChange={inspector.setTab}
+          inspector={
+            inspector.inspectId != null ? (
+              <TripInspectorBody
+                tripId={inspector.inspectId}
+                trip={inspectedTrip}
+                activeTab={inspector.activeTab}
+                canLive={canLive && liveEnabled}
               />
-            </div>
-
-            <div className="analytic-pane">
-              <div className="analytic-head">
-                <span className="analytic-title">Rider accountability</span>
-                <span className="analytic-meta">{c.riders.expected_today} expected</span>
-              </div>
-              <DonutRing
-                ariaLabel="Today's rider accountability breakdown"
-                total={c.riders.expected_today}
-                centerValue={c.riders.expected_today}
-                centerLabel="expected"
-                segments={[
-                  {
-                    label: "On bus",
-                    value: Math.max(0, c.riders.boarded_today - c.riders.alighted_today),
-                    color: "var(--brand)",
-                  },
-                  { label: "Dropped", value: c.riders.alighted_today, color: "var(--green)" },
-                  {
-                    label: "Declared absent",
-                    value: c.riders.absent_today,
-                    color: "var(--orange)",
-                  },
-                  { label: "Not on bus", value: c.riders.not_on_bus_today, color: "var(--red)" },
-                ]}
-              />
-            </div>
-
-            <div className="analytic-pane">
-              <div className="analytic-head">
-                <span className="analytic-title">Boarding & drop cadence</span>
-                <span className="analytic-meta">30-min IST</span>
-              </div>
-              <ActivityBars buckets={c.activity_buckets ?? []} />
-            </div>
-          </section>
-
-          <section className="sweep-strip mt12" aria-label="Unit health and compliance">
-            <div className="sweep-cell">
-              <div className="sweep-cell-head">
-                <span>Verified empty-bus sweeps</span>
-                <ShieldCheck size={14} aria-hidden="true" />
-              </div>
-              <div className="sweep-cell-val">{c.sweeps.empty_scans_clear}</div>
-              <div className="sweep-cell-sub">Cleared after trips today</div>
-            </div>
-
-            <div className="sweep-cell">
-              <div className="sweep-cell-head">
-                <span>Left-on-bus alerts</span>
-              </div>
-              <div
-                className={
-                  c.sweeps.left_on_bus_open > 0 ? "sweep-cell-val c-red" : "sweep-cell-val"
-                }
-              >
-                {c.sweeps.left_on_bus_open}
-              </div>
-              <div className="sweep-cell-sub">
-                {c.sweeps.left_on_bus_open > 0 ? (
-                  <Link to="/alerts">Open alerts queue</Link>
-                ) : (
-                  "No open alerts"
-                )}
-              </div>
-            </div>
-
-            <div className="sweep-cell">
-              <div className="sweep-cell-head">
-                <span>4-antenna / reader warnings</span>
-              </div>
-              <div
-                className={
-                  c.sweeps.units_antenna_warn > 0 ? "sweep-cell-val c-orange" : "sweep-cell-val"
-                }
-              >
-                {c.sweeps.units_antenna_warn}
-              </div>
-              <div className="sweep-cell-sub">
-                {c.sweeps.units_antenna_warn > 0
-                  ? "R300 / antenna check due"
-                  : "Reporting units normal"}
-              </div>
-            </div>
-
-            <div className="sweep-cell">
-              <div className="sweep-cell-head">
-                <span>30-day compliance</span>
-              </div>
-              <div className={complianceTotal > 0 ? "sweep-cell-val c-orange" : "sweep-cell-val"}>
-                {complianceTotal}
-              </div>
-              <div className="sweep-cell-sub num">
-                {canTransport ? (
-                  <>
-                    <Link to="/fleet">{c.compliance.vehicle_docs_expiring_30d} bus docs</Link>
-                    {" · "}
-                    <Link to="/fleet/crew">
-                      {c.compliance.crew_licences_expiring_30d} crew licences
-                    </Link>
-                  </>
-                ) : (
-                  `${c.compliance.vehicle_docs_expiring_30d} bus docs · ${c.compliance.crew_licences_expiring_30d} crew licences`
-                )}
-              </div>
-            </div>
-          </section>
-
-          <div className="mt12">
-            <SplitWorkspace
-              open={inspectorOpen}
-              onClose={inspector.closeInspector}
-              ariaLabel="Trip inspector"
-              title={
-                inspectedTrip
-                  ? `${inspectedTrip.route_code} · ${inspectedTrip.route_name}`
-                  : inspector.inspectId != null
-                    ? `Trip #${inspector.inspectId}`
-                    : undefined
-              }
-              subtitle={
-                inspectedTrip
-                  ? `${inspectedTrip.bus_label} · ${inspectedTrip.planned_start} IST`
-                  : undefined
-              }
-              badge={
-                inspectedTrip ? (
-                  <span className={TRIP_BADGE[inspectedTrip.status][1]}>
-                    {TRIP_BADGE[inspectedTrip.status][0]}
-                  </span>
-                ) : undefined
-              }
-              headerActions={
-                inspector.inspectId != null ? (
-                  <Link className="btn btn-outline btn-sm" to={`/trips?inspect=${inspector.inspectId}`}>
-                    Open trip
-                  </Link>
-                ) : undefined
-              }
-              tabs={[
-                { key: "overview", label: "Overview" },
-                { key: "scans", label: "Scans" },
-              ]}
-              activeTab={inspector.activeTab}
-              onTabChange={inspector.setTab}
-              inspector={
-                inspector.inspectId != null ? (
-                  <TripInspectorBody
-                    tripId={inspector.inspectId}
-                    trip={inspectedTrip}
-                    activeTab={inspector.activeTab}
-                    canLive={canLive && liveEnabled}
-                  />
-                ) : null
-              }
-            >
-              {inspectorOpen ? (
-                <>
-                  {liveEnabled && canLive && (
-                    <DockedFleetMap
-                      focusVehicleId={inspectedTrip?.vehicle_id ?? null}
-                      onSelectTrip={(tripId) => inspector.openInspector(tripId)}
-                    />
-                  )}
-                  {tripsBoardCard}
-                  <div className="mt12">{triageCard}</div>
-                </>
-              ) : (
-                <div className="dash-ops-layout">
-                  <div style={{ minWidth: 0 }}>
-                    {liveEnabled && canLive && (
-                      <DockedFleetMap
-                        focusVehicleId={null}
-                        onSelectTrip={(tripId) => inspector.openInspector(tripId)}
-                      />
-                    )}
-                    {tripsBoardCard}
-                  </div>
-                  {triageCard}
-                </div>
-              )}
-            </SplitWorkspace>
-          </div>
-        </>
-      )}
-
-      {links.length > 0 && (
-        <section className="card mt12">
-          <div className="card-h">
-            <span className="card-t">Quick links</span>
-          </div>
-          <div className="card-b">
-            <div className="quick-links">
-              {links.map((l) => {
-                const Icon = l.icon;
-                return (
-                  <Link key={l.to} className="quick-link" to={l.to}>
-                    <Icon size={17} aria-hidden="true" />
-                    <span>{l.label}</span>
-                  </Link>
-                );
-              })}
-            </div>
-          </div>
-        </section>
+            ) : null
+          }
+        >
+          {mainContent}
+        </SplitWorkspace>
       )}
     </>
   );
 }
 
-function SafetyAlertTriageCard(props: {
-  alerts: DashboardOpenAlert[];
-  totalOpen: number;
-  requestsOpen: number;
-  absencesToday: number;
-  incidentsOpen: number;
-  canAck: boolean;
-  onInspectTrip: (tripId: number) => void;
-}) {
-  const ack = useAckFromInbox();
+function RouteTimelineCell({ trip: t, destLower }: { trip: DashboardActiveTrip; destLower: string }) {
+  const isCompleted = t.status === "completed";
+  const isScheduled = t.status === "scheduled";
+  const isOffline = !t.unit_online && !isCompleted && !isScheduled;
+  const hasStopProgress = t.stops_total > 0 && t.stops_done > 0;
+
+  let pct = 8;
+  let caption = `${t.route_code}, scheduled ${t.planned_start}`;
+  if (isCompleted) {
+    pct = 96;
+    caption =
+      t.direction === "to_school"
+        ? `${t.route_code}, reached ${destLower}`
+        : `${t.route_code}, completed`;
+  } else if (isOffline) {
+    pct = hasStopProgress ? Math.min(88, Math.max(12, Math.round((t.stops_done / t.stops_total) * 100))) : 16;
+    caption = t.unit_uid ? `${t.route_code}, unit offline` : `${t.route_code}, no unit installed`;
+  } else if (!isScheduled) {
+    if (hasStopProgress) {
+      pct = Math.min(90, Math.max(12, Math.round((t.stops_done / t.stops_total) * 100)));
+      caption =
+        t.next_stop_seq != null && t.next_stop_seq > 0
+          ? `${t.route_code}, stop ${t.next_stop_seq} of ${t.stops_total} next`
+          : `${t.route_code}, ${t.stops_done} of ${t.stops_total} stops`;
+    } else {
+      pct = 18;
+      caption = `${t.route_code}, running`;
+    }
+  }
+
+  const dotCount = Math.min(t.stops_total, 6);
+  const dotPositions =
+    hasStopProgress && dotCount >= 2
+      ? Array.from({ length: dotCount }, (_, i) => Math.round((i / (dotCount - 1)) * 100))
+      : [0, 100];
+
   return (
-    <section className="card" aria-label="Safety alert triage">
-      <div className="card-h">
-        <div className="row" style={{ gap: 8 }}>
-          <span className="card-t">Safety alerts</span>
-          <span className="mut fs12 num">{props.totalOpen} open</span>
-        </div>
-        <Link className="btn btn-outline btn-sm" to="/alerts">
-          All alerts
-        </Link>
+    <div className="route-cell">
+      <div className="route-track" aria-hidden="true">
+        <span
+          className={
+            isCompleted ? "route-line is-done" : isOffline ? "route-line is-offline" : "route-line"
+          }
+        />
+        {!isCompleted && !isOffline && !isScheduled && (
+          <span className="route-line-fill" style={{ width: `calc(${pct}% - 4px)` }} />
+        )}
+        {dotPositions.map((dp, idx) => {
+          const done = isCompleted || (hasStopProgress && dp <= pct);
+          return (
+            <span
+              // biome-ignore lint/suspicious/noArrayIndexKey: visual stop ticks ordered left-to-right
+              key={idx}
+              className={done ? "route-dot is-done" : "route-dot"}
+              style={{ left: dp === 0 ? 4 : dp === 100 ? "calc(100% - 4px)" : `${dp}%` }}
+            />
+          );
+        })}
+        {!isCompleted && (
+          <span className="route-bus-pin" style={{ left: `${pct}%` }}>
+            <BusFront size={10} strokeWidth={2.5} />
+          </span>
+        )}
       </div>
-      {ack.error && (
-        <div style={{ padding: "10px 16px 0" }}>
-          <ErrorBanner message={ack.error.message} />
-        </div>
-      )}
-      {props.alerts.length === 0 ? (
-        <div className="card-b mut fs13">No open safety alerts right now.</div>
-      ) : (
-        <div className="triage-list">
-          {props.alerts.map((a) => {
-            const dotCls =
-              a.severity === "critical"
-                ? "dotc dotc-red"
-                : a.severity === "high"
-                  ? "dotc dotc-amber"
-                  : "dotc dotc-blue";
-            const metaParts = [
-              a.vehicle_label,
-              a.route_code,
-              a.status === "acknowledged" ? "Acknowledged" : null,
-            ].filter(Boolean);
-            const busy = ack.isPending && ack.variables === a.id;
-            return (
-              <div key={a.id} className="triage-item">
-                <div className="triage-item-top">
-                  <div className="row" style={{ gap: 8, alignItems: "flex-start", minWidth: 0 }}>
-                    <span className={dotCls} style={{ marginTop: 5 }} aria-hidden="true" />
-                    <span className="triage-msg">{a.message}</span>
-                  </div>
-                  <span className="triage-meta nowrap">{formatTime(a.at)}</span>
-                </div>
-                {metaParts.length > 0 && <div className="triage-meta">{metaParts.join(" · ")}</div>}
-                <div className="triage-actions">
-                  {props.canAck && a.status === "open" && (
-                    <button
-                      type="button"
-                      className={
-                        a.severity === "critical"
-                          ? "btn btn-primary btn-sm"
-                          : "btn btn-outline btn-sm"
-                      }
-                      disabled={busy}
-                      onClick={() => ack.mutate(a.id)}
-                    >
-                      {busy ? "Saving…" : "Acknowledge"}
-                    </button>
-                  )}
-                  {a.trip_id != null && (
-                    <button
-                      type="button"
-                      className="btn btn-outline btn-sm"
-                      onClick={() => props.onInspectTrip(a.trip_id as number)}
-                    >
-                      Inspect trip
-                    </button>
-                  )}
-                </div>
-              </div>
-            );
-          })}
-        </div>
-      )}
-      <div
-        className="card-b fs12 num"
-        style={{
-          borderTop: "1px solid var(--line)",
-          display: "flex",
-          flexWrap: "wrap",
-          gap: "8px 14px",
-        }}
-      >
-        <Link to="/requests">{props.requestsOpen} requests</Link>
-        <Link to="/absences">{props.absencesToday} absent today</Link>
-        <Link to="/incidents">{props.incidentsOpen} incidents</Link>
-      </div>
-    </section>
+      <span className="route-caption">{caption}</span>
+    </div>
   );
+}
+
+function StudentPillCell({
+  riders: r,
+  trip: t,
+  destLower,
+}: {
+  riders: RiderCounts;
+  trip: DashboardActiveTrip;
+  destLower: string;
+}) {
+  const pills = allocatePills(r);
+  const label = `${r.dropped} at ${destLower}, ${r.onBus} on bus, ${r.pending} yet to board, ${r.absent} absent, ${r.missing} not on bus`;
+  const summaryParts: string[] = [];
+  if (t.status === "completed") {
+    summaryParts.push(`${r.dropped}/${t.expected_riders} at ${destLower}`);
+  } else if (t.expected_riders > 0) {
+    summaryParts.push(`${t.boarded_count}/${t.expected_riders} read`);
+  } else {
+    summaryParts.push("No roster assigned");
+  }
+  if (r.missing > 0) summaryParts.push(`${r.missing} not on bus`);
+
+  return (
+    <div>
+      {pills.length > 0 ? (
+        <div className="pill-strip" role="img" aria-label={label} title={label}>
+          {pills.map((p) => (
+            <span key={p.key} className={`rpill ${p.cls}`} />
+          ))}
+        </div>
+      ) : (
+        <span className="mut fs12">—</span>
+      )}
+      <div className="pill-caption">{summaryParts.join(" · ")}</div>
+    </div>
+  );
+}
+
+function TripStatusBadge({
+  trip: t,
+  destLower,
+}: {
+  trip: DashboardActiveTrip;
+  destLower: string;
+}) {
+  if (t.status === "cancelled") return <span className="bd bd-red">Cancelled</span>;
+  if (t.status === "completed") {
+    if (!t.empty_sweep_clear) return <span className="bd bd-yellow">Sweep pending</span>;
+    return (
+      <span className="bd bd-green">
+        {t.direction === "to_school" ? `At ${destLower}` : "Sweep clear"}
+      </span>
+    );
+  }
+  if (t.status === "scheduled") return <span className="bd bd-gray">Scheduled</span>;
+  if (!t.unit_online) {
+    return <span className="bd bd-yellow">{t.unit_uid ? "Unit offline" : "No unit"}</span>;
+  }
+  return <span className="bd bd-blue">Running</span>;
+}
+
+function ArrivalCell({ trip: t }: { trip: DashboardActiveTrip }) {
+  if (t.status === "completed" && t.ended_at) {
+    return <span className="sb6">{formatTime(t.ended_at)}</span>;
+  }
+  if (t.eta_next_at) {
+    return (
+      <span>
+        <span className="sb6">{formatTime(t.eta_next_at)}</span>{" "}
+        <span className="mut fs12">expected</span>
+      </span>
+    );
+  }
+  if (t.status === "scheduled") {
+    return <span className="mut">{t.planned_start}</span>;
+  }
+  if (!t.unit_online) {
+    return <span className="mut">Not known</span>;
+  }
+  return <span className="mut">—</span>;
 }
 
 function TripInspectorBody(props: {
@@ -810,7 +840,10 @@ function TripInspectorBody(props: {
         </InspectorSection>
       );
     }
-    const scans = [...(scansQ.data.departure ?? []), ...(scansQ.data.arrived ? [scansQ.data.arrived] : [])];
+    const scans = [
+      ...(scansQ.data.departure ?? []),
+      ...(scansQ.data.arrived ? [scansQ.data.arrived] : []),
+    ];
     const route = scansQ.data.route_students ?? [];
     const notBoarded = scansQ.data.not_boarded ?? [];
     if (scans.length === 0 && notBoarded.length === 0) {
@@ -847,7 +880,7 @@ function TripInspectorBody(props: {
               </div>
               {s.known && missing.length > 0 && (
                 <div className="fs12 mut mt8">
-                  Not read: {missing.map((x) => x.name).join(", ")}
+                  Not read on bus: {missing.map((x) => x.name).join(", ")}
                 </div>
               )}
             </InspectorSection>
@@ -931,7 +964,7 @@ function TripInspectorBody(props: {
         <InspectorKV
           items={[
             { label: "Expected", value: t.expected_riders, mono: true },
-            { label: "Boarded", value: t.boarded_count, mono: true },
+            { label: "Read on bus", value: t.boarded_count, mono: true },
             { label: "Dropped", value: t.alighted_count, mono: true },
             { label: "Declared absent", value: t.absent_count, mono: true },
           ]}
@@ -973,7 +1006,12 @@ function DockedFleetMap(props: {
   const buses = board.data?.items ?? [];
   const mapsKey = board.data?.maps_key;
   const withFix = buses.filter((b) => b.position != null);
-  if (!board.data || withFix.length === 0) return null;
+  if (board.isPending && !board.data) {
+    return <p className="mut fs13">Loading live positions…</p>;
+  }
+  if (!board.data || withFix.length === 0) {
+    return <p className="mut fs13">No buses have sent a live GPS fix yet today.</p>;
+  }
   if (mapsKey) {
     return <DockedMapCanvas mapsKey={mapsKey} buses={buses} focus={props.focusVehicleId} />;
   }
@@ -994,8 +1032,8 @@ function DockedFleetMap(props: {
       : null;
   return (
     <OsmSlippyMap
-      className="card mb12"
-      height="clamp(240px, 34vh, 320px)"
+      className="card"
+      height="clamp(250px, 34vh, 330px)"
       ariaLabel="Live fleet map"
       markers={markers}
       focusKey={props.focusVehicleId}
@@ -1051,7 +1089,7 @@ function DockedMapCanvas(props: { mapsKey: string; buses: BoardBus[]; focus: num
         path: google.maps.SymbolPath.FORWARD_CLOSED_ARROW,
         scale: 5,
         rotation: pos.heading ?? 0,
-        fillColor: b.online ? (b.trip ? "#137a3e" : "#20309a") : "#94a3b8",
+        fillColor: b.online ? (b.trip ? "#15803d" : "#2446c8") : "#64748b",
         fillOpacity: 1,
         strokeColor: "#fff",
         strokeWeight: 1.5,
@@ -1095,8 +1133,7 @@ function DockedMapCanvas(props: { mapsKey: string; buses: BoardBus[]; focus: num
   return (
     <div
       ref={el}
-      className="card mb12"
-      style={{ height: 260, overflow: "hidden" }}
+      style={{ height: 280, borderRadius: 10, overflow: "hidden" }}
       role="application"
       aria-label="Live fleet map"
     />

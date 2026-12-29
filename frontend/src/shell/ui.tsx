@@ -1,12 +1,20 @@
-import { AlertCircle, AlertTriangle, BusFront, CheckCircle2, Info } from "lucide-react";
+import { AlertCircle, AlertTriangle, CheckCircle2, Info } from "lucide-react";
 import type { ReactNode } from "react";
 
-export function BrandMark({ size = "sm" }: { size?: "sm" | "lg" }) {
+export function SumargMark({ size = 32 }: { size?: number }) {
   return (
-    <span className={size === "lg" ? "brand-mark brand-mark-lg" : "brand-mark"} aria-hidden="true">
-      <BusFront size={size === "lg" ? 22 : 18} />
+    <span
+      className="sumarg-mark"
+      style={{ width: size, height: size, borderRadius: Math.round(size * 0.25) }}
+      aria-hidden="true"
+    >
+      <img src="/favicon.svg" alt="" width={size} height={size} />
     </span>
   );
+}
+
+export function BrandMark({ size = "sm" }: { size?: "sm" | "lg" }) {
+  return <SumargMark size={size === "lg" ? 40 : 32} />;
 }
 
 export function PageHeader(props: {

@@ -1,11 +1,69 @@
 import { Bell, VolumeX } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { useNavigate } from "react-router";
 import { type OpenAlert, useOpenAlerts } from "../api/alerts";
 import { useAckFromInbox } from "../api/inbox";
 import { ALERT_KIND, isUrgent, SEVERITY_BADGE } from "../lib/alert-kinds";
 import { formatDate, formatTime } from "../lib/dates";
 import { ErrorBanner } from "./ui";
+
+const SOUND_KEY = "sf_alert_sound";
+const soundListeners = new Set<() => void>();
+let soundMuted = readMuted();
+let soundBlocked = false;
+let soundUnlockFn: (() => void) | null = null;
+
+function readMuted(): boolean {
+  if (typeof window === "undefined") return false;
+  try {
+    return window.localStorage.getItem(SOUND_KEY) === "off";
+  } catch {
+    return false;
+  }
+}
+
+function notifySound() {
+  for (const fn of soundListeners) fn();
+}
+
+function subscribeSound(fn: () => void) {
+  soundListeners.add(fn);
+  return () => soundListeners.delete(fn);
+}
+
+function getSoundSnapshot() {
+  return soundMuted ? "muted" : soundBlocked ? "blocked" : "on";
+}
+
+function setSoundMuted(next: boolean) {
+  soundMuted = next;
+  try {
+    window.localStorage.setItem(SOUND_KEY, next ? "off" : "on");
+  } catch {
+    // Ignore storage errors in restricted browsing modes.
+  }
+  notifySound();
+}
+
+function setSoundBlocked(next: boolean) {
+  if (soundBlocked === next) return;
+  soundBlocked = next;
+  notifySound();
+}
+
+/** Shared alert sound preference & browser audio-unlock state used by AlertBell and AlertsPage. */
+export function useAlertSound() {
+  const status = useSyncExternalStore(subscribeSound, getSoundSnapshot, () => "on");
+  const toggle = () => {
+    if (status === "on") {
+      setSoundMuted(true);
+      return;
+    }
+    setSoundMuted(false);
+    soundUnlockFn?.();
+  };
+  return { status, enabled: status === "on", muted: status === "muted", blocked: status === "blocked", toggle };
+}
 
 /**
  * A short two-note chime from the Web Audio API (no sound file). Browsers start audio only after a click or a key
@@ -24,7 +82,11 @@ function useChime(enabled: boolean) {
     if (!enabled) return;
     const ac0 = new AudioContext();
     ctx.current = ac0;
-    const sync = () => setBlocked(ac0.state !== "running");
+    const sync = () => {
+      const b = ac0.state !== "running";
+      setBlocked(b);
+      setSoundBlocked(b);
+    };
     ac0.addEventListener("statechange", sync);
     sync();
     const sound = (ac: AudioContext) => {
@@ -47,26 +109,42 @@ function useChime(enabled: boolean) {
       const ac = ctx.current;
       if (!ac) return;
       void ac.resume().then(() => {
-        setBlocked(ac.state !== "running");
-        if (ac.state === "running" && pending.current) sound(ac);
+        const b = ac.state !== "running";
+        setBlocked(b);
+        setSoundBlocked(b);
+        if (ac.state === "running" && pending.current && !soundMuted) sound(ac);
+      });
+    };
+    soundUnlockFn = () => {
+      const ac = ctx.current ?? new AudioContext();
+      ctx.current = ac;
+      void ac.resume().then(() => {
+        const b = ac.state !== "running";
+        setBlocked(b);
+        setSoundBlocked(b);
+        if (ac.state === "running") sound(ac);
       });
     };
     document.addEventListener("pointerdown", unlock);
     document.addEventListener("keydown", unlock);
     play.current = () => {
+      if (soundMuted) return;
       const ac = ctx.current ?? new AudioContext();
       ctx.current = ac;
       if (ac.state === "running") return sound(ac);
       pending.current = true;
       void ac.resume().then(() => {
-        setBlocked(ac.state !== "running");
-        if (ac.state === "running" && pending.current) sound(ac);
+        const b = ac.state !== "running";
+        setBlocked(b);
+        setSoundBlocked(b);
+        if (ac.state === "running" && pending.current && !soundMuted) sound(ac);
       });
     };
     return () => {
       document.removeEventListener("pointerdown", unlock);
       document.removeEventListener("keydown", unlock);
       ac0.removeEventListener("statechange", sync);
+      if (soundUnlockFn) soundUnlockFn = null;
       play.current = () => {};
       void ac0.close();
       ctx.current = null;
@@ -116,6 +194,7 @@ export function AlertBell({ enabled, readOnly }: { enabled: boolean; readOnly: b
   const box = useRef<HTMLDivElement>(null);
   const items = open.data?.items;
   const blocked = useChimeOnNew(enabled, items);
+  const sound = useAlertSound();
 
   useEffect(() => {
     if (!shown) return;
@@ -142,12 +221,17 @@ export function AlertBell({ enabled, readOnly }: { enabled: boolean; readOnly: b
 
   return (
     <div ref={box} style={{ position: "relative", display: "flex", alignItems: "center", gap: 6 }}>
-      {blocked && (
+      {(blocked || sound.muted) && (
         <button
           type="button"
           className="tb-audio-btn"
-          title="Alert sounds are off — browsers play sound only after a click on the page"
+          title={
+            sound.muted
+              ? "Alert sounds are muted — click to turn them on"
+              : "Alert sounds are off — browsers play sound only after a click on the page"
+          }
           aria-label="Alert sounds are off — click to turn them on"
+          onClick={sound.toggle}
         >
           <VolumeX size={14} aria-hidden="true" />
           <span>Sound off</span>
