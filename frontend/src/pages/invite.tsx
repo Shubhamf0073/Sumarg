@@ -4,6 +4,17 @@ import { BrandMark, ErrorBanner } from "../shell/ui";
 
 /** Store listing of the parent app (mobile/app.json android.package). No iOS listing yet. */
 const PLAY_URL = "https://play.google.com/store/apps/details?id=com.previasoftwares.sumarg";
+const STAGING_APK_URL =
+  "https://expo.dev/accounts/previasoftwares-in/projects/sumarg/builds/4995e763-756f-405a-92de-db1a8973e897";
+
+function androidInstallUrl(): { href: string; label: string } {
+  const isStaging =
+    typeof window !== "undefined" && window.location.hostname.startsWith("staging-");
+  if (isStaging) {
+    return { href: STAGING_APK_URL, label: "Download Android Staging APK" };
+  }
+  return { href: PLAY_URL, label: "Get it on Google Play" };
+}
 
 /** Same rule as tenants.code (docs/schema.sql). */
 const CODE = /^[a-z0-9-]{3,30}$/;
@@ -13,6 +24,7 @@ const CODE = /^[a-z0-9-]{3,30}$/;
 export function InvitePage() {
   const raw = (useParams().code ?? "").toLowerCase();
   const code = CODE.test(raw) ? raw : "";
+  const androidInstall = androidInstallUrl();
 
   return (
     <div className="auth-shell">
@@ -45,9 +57,13 @@ export function InvitePage() {
               </li>
               <li>Enter the 6-digit code we send you by SMS.</li>
             </ol>
-            <a className="btn btn-primary btn-block mt16" href={PLAY_URL} rel="noopener noreferrer">
+            <a
+              className="btn btn-primary btn-block mt16"
+              href={androidInstall.href}
+              rel="noopener noreferrer"
+            >
               <Smartphone size={16} aria-hidden="true" />
-              Get it on Google Play
+              {androidInstall.label}
             </a>
             <p className="mut fs12 mt8" style={{ textAlign: "center" }}>
               iPhone app: coming soon.
