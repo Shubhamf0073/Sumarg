@@ -79,8 +79,8 @@ export default function StudentPassScreen() {
             },
           ]}
         >
-          {/* Royal Blue (#20309A) credential crest with Tomato Red (#BB232B) live IST seal */}
-          <View style={[st.passHeader, { backgroundColor: "#20309A" }]}>
+          {/* Deep Navy (#19235B Light / #0D111E Dark) credential crest with Signal Red (#C62828 / #DC2626) live IST seal */}
+          <View style={[st.passHeader, { backgroundColor: theme.headerBg }]}>
             <View style={st.headerTextCol}>
               <Text style={[st.kicker, { color: "#FFFFFF" }]}>{t("pass.kicker")}</Text>
               <Text numberOfLines={1} style={[st.campusName, { color: "#FFFFFF" }]}>

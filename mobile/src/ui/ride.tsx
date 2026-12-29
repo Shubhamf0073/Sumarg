@@ -105,7 +105,6 @@ export function HeroRideCard({
   const liveLocationOn = useFeatures().live_location;
   const stage = resolveStage(trip);
   const meta = stagePresentation(stage);
-  const accentFg = toneColors(theme, meta.accent).fg;
   const dirKey = trip.direction === "to_school" ? "dir.to_school" : "dir.from_school";
   const busText = [trip.bus_label, trip.bus_reg_no].filter(Boolean).join(" · ");
   const stopName = liveLocationOn ? trip.stop?.name : undefined;
@@ -115,8 +114,8 @@ export function HeroRideCard({
       style={[
         st.heroCard,
         {
-          backgroundColor: "#20309A",
-          borderColor: theme.dark ? "rgba(255, 255, 255, 0.22)" : "#18247A",
+          backgroundColor: theme.headerBg,
+          borderColor: theme.dark ? theme.border : "#141C4A",
         },
       ]}
     >
@@ -125,7 +124,7 @@ export function HeroRideCard({
           <Ionicons
             name={trip.direction === "to_school" ? "sunny-outline" : "home-outline"}
             size={14}
-            color={accentFg ? "#FFFFFF" : "#FFFFFF"}
+            color="#FFFFFF"
           />
           <Text style={[st.eyebrow, { color: "rgba(255, 255, 255, 0.84)" }]}>
             {eyebrow ? `${eyebrow} · ${tk(dirKey, kind)}` : tk(dirKey, kind)}

@@ -202,31 +202,31 @@ describe("dark mode rendering", () => {
     jest.spyOn(RN, "useColorScheme").mockReturnValue("dark");
   });
 
-  it("renders ParentHome with Dark Midnight Royal background #0D1447", async () => {
+  it("renders ParentHome with Dark background #121726", async () => {
     serve({});
     await show(<ParentHome />);
     expect(await screen.findByText("Aarav Patel")).toBeTruthy();
     const scroll = screen.getByTestId("page-scroll");
-    expect(StyleSheet.flatten(scroll.props.style).backgroundColor).toBe("#0D1447");
+    expect(StyleSheet.flatten(scroll.props.style).backgroundColor).toBe("#121726");
   });
 
-  it("renders DriverHome with Dark Midnight Royal background #0D1447", async () => {
+  it("renders DriverHome with Dark background #121726", async () => {
     serve({});
     await show(<DriverHome />);
     expect(await screen.findByText("R1 · North Route")).toBeTruthy();
     const scroll = screen.getByTestId("page-scroll");
-    expect(StyleSheet.flatten(scroll.props.style).backgroundColor).toBe("#0D1447");
+    expect(StyleSheet.flatten(scroll.props.style).backgroundColor).toBe("#121726");
   });
 
-  it("renders StaffAlerts with Dark Midnight Royal background #0D1447", async () => {
+  it("renders StaffAlerts with Dark background #121726", async () => {
     serve({});
     await show(<StaffAlerts />);
     expect(await screen.findByText("Late start")).toBeTruthy();
     const scroll = screen.getByTestId("page-scroll");
-    expect(StyleSheet.flatten(scroll.props.style).backgroundColor).toBe("#0D1447");
+    expect(StyleSheet.flatten(scroll.props.style).backgroundColor).toBe("#121726");
   });
 
-  it("uses high-contrast dangerBg (#BB232B) on Button kind=danger and SosButton in Dark mode", async () => {
+  it("uses high-contrast dangerBg (#DC2626) on Button kind=danger and SosButton in Dark mode", async () => {
     serve({ sos: true });
     await render(<Button kind="danger" label="pin.signOut" onPress={() => {}} />);
     const dangerBtn = screen.getByRole("button", { name: "Sign out" });
@@ -254,7 +254,7 @@ function ThemeProbe() {
 }
 
 describe("ThemePicker mode switching", () => {
-  it("switches between system, dark (#0D1447), and light (#20309A)", async () => {
+  it("switches between system, dark (#121726), and light (#F5F7FB)", async () => {
     jest.spyOn(RN, "useColorScheme").mockReturnValue("light");
     await render(
       <ThemeProvider>
@@ -262,15 +262,15 @@ describe("ThemePicker mode switching", () => {
       </ThemeProvider>,
     );
     expect(StyleSheet.flatten(screen.getByTestId("probe").props.style).backgroundColor).toBe(
-      "#20309A",
+      "#F5F7FB",
     );
     await fireEvent.press(screen.getByText(t("more.themeDark")));
     expect(StyleSheet.flatten(screen.getByTestId("probe").props.style).backgroundColor).toBe(
-      "#0D1447",
+      "#121726",
     );
     await fireEvent.press(screen.getByText(t("more.themeLight")));
     expect(StyleSheet.flatten(screen.getByTestId("probe").props.style).backgroundColor).toBe(
-      "#20309A",
+      "#F5F7FB",
     );
   });
 });
@@ -313,12 +313,12 @@ describe("light mode rendering", () => {
     jest.spyOn(RN, "useColorScheme").mockReturnValue("light");
   });
 
-  it("renders ParentHome with Royal Blue Light background #20309A", async () => {
+  it("renders ParentHome with Light background #F5F7FB", async () => {
     serve({});
     await show(<ParentHome />);
     expect(await screen.findByText("Aarav Patel")).toBeTruthy();
     const scroll = screen.getByTestId("page-scroll");
-    expect(StyleSheet.flatten(scroll.props.style).backgroundColor).toBe("#20309A");
+    expect(StyleSheet.flatten(scroll.props.style).backgroundColor).toBe("#F5F7FB");
   });
 });
 

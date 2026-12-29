@@ -71,10 +71,11 @@ function Gate() {
     if (target) router.replace(target);
   }, [target]);
 
-  // Both Light (#20309A Royal Blue base) and Dark (#0D1447 Midnight Royal base) use crisp Pure White status-bar icons.
+  // Deep Navy headers (#19235B Light / #0D111E Dark) use white status-bar icons; Light auth/pin porcelain uses dark icons.
+  const lightPorcelainHeader = !theme.dark && (group === "(auth)" || group === "(pin)");
   return (
     <>
-      <StatusBar barStyle={theme.dark ? "light-content" : "light-content"} />
+      <StatusBar barStyle={lightPorcelainHeader ? "dark-content" : "light-content"} />
       <Slot key={lang} />
     </>
   );

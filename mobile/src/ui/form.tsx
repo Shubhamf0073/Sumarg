@@ -1,7 +1,7 @@
 import Ionicons from "@expo/vector-icons/Ionicons";
 import type { ReactNode } from "react";
 import { useMemo } from "react";
-import { KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, View } from "react-native";
+import { Image, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { t } from "../i18n";
 import { bold } from "./font";
@@ -107,25 +107,17 @@ export function useFormStyles(theme: Theme) {
           gap: 6,
         },
         emblem: {
-          position: "relative",
-          width: 56,
-          height: 56,
+          width: 64,
+          height: 64,
           borderRadius: 16,
-          backgroundColor: theme.primary,
-          alignItems: "center",
-          justifyContent: "center",
-          marginBottom: 2,
+          overflow: "hidden",
+          borderWidth: 1,
+          borderColor: theme.dark ? "rgba(255, 255, 255, 0.16)" : theme.border,
+          marginBottom: 4,
         },
-        emblemBeacon: {
-          position: "absolute",
-          top: 3,
-          right: 3,
-          width: 8,
-          height: 8,
-          borderRadius: 4,
-          backgroundColor: theme.signal,
-          borderWidth: 1.5,
-          borderColor: theme.bg,
+        emblemImage: {
+          width: "100%",
+          height: "100%",
         },
         brandName: { fontSize: 24, ...bold("800"), color: theme.ink, letterSpacing: 0.2 },
         brandRole: { fontSize: 13, ...bold("600"), color: theme.muted },
@@ -227,8 +219,12 @@ export function AuthShell({ roleLabel, children }: { roleLabel: string; children
         <ScrollView contentContainerStyle={f.scroll} keyboardShouldPersistTaps="handled">
           <View style={f.brand}>
             <View style={f.emblem}>
-              <Ionicons name="bus" size={28} color={theme.primaryOnFill} />
-              <View style={f.emblemBeacon} />
+              <Image
+                source={require("../../assets/icon.png")}
+                style={f.emblemImage}
+                resizeMode="cover"
+                accessibilityLabel={t("app.name")}
+              />
             </View>
             <Text style={f.brandName}>{t("app.name")}</Text>
             <Text style={f.brandRole}>{roleLabel}</Text>
@@ -242,26 +238,26 @@ export function AuthShell({ roleLabel, children }: { roleLabel: string; children
 
 /** Static light form styles kept for backward compatibility. Prefer `useFormStyles(useTheme())`. */
 export const ui = StyleSheet.create({
-  screen: { flex: 1, justifyContent: "center", padding: 16, backgroundColor: "#20309A" },
+  screen: { flex: 1, justifyContent: "center", padding: 16, backgroundColor: "#F5F7FB" },
   card: {
-    backgroundColor: "#2536A8",
+    backgroundColor: "#FFFFFF",
     borderRadius: 16,
     borderWidth: 1,
-    borderColor: "rgba(255, 255, 255, 0.22)",
+    borderColor: "#E2E7F0",
     padding: 20,
     gap: 8,
     maxWidth: 480,
     width: "100%",
     alignSelf: "center",
   },
-  title: { fontSize: 22, ...bold("700"), color: "#FFFFFF" },
-  sub: { fontSize: 14, color: "rgba(255, 255, 255, 0.80)", marginBottom: 8 },
-  label: { fontSize: 14, ...bold("600"), color: "rgba(255, 255, 255, 0.82)", marginTop: 8 },
+  title: { fontSize: 22, ...bold("700"), color: "#0F172A" },
+  sub: { fontSize: 14, color: "#475569", marginBottom: 8 },
+  label: { fontSize: 14, ...bold("600"), color: "#475569", marginTop: 8 },
   row: { flexDirection: "row", alignItems: "center", gap: 8 },
   grow: { flex: 1 },
   prefix: {
     fontSize: 18,
-    color: "rgba(255, 255, 255, 0.82)",
+    color: "#475569",
     minHeight: 50,
     textAlignVertical: "center",
     lineHeight: 50,
@@ -269,27 +265,27 @@ export const ui = StyleSheet.create({
   input: {
     minHeight: 50,
     borderWidth: 1,
-    borderColor: "rgba(255, 255, 255, 0.30)",
+    borderColor: "#E2E7F0",
     borderRadius: 12,
     paddingHorizontal: 12,
     fontSize: 18,
-    color: "#FFFFFF",
-    backgroundColor: "#1B2886",
+    color: "#0F172A",
+    backgroundColor: "#EEF2F9",
   },
   code: { fontSize: 28, letterSpacing: 10, textAlign: "center" },
-  error: { color: "#FF9499", fontSize: 14, marginTop: 4 },
-  hint: { color: "rgba(255, 255, 255, 0.74)", fontSize: 13, marginTop: 12, textAlign: "center" },
+  error: { color: "#B91C1C", fontSize: 14, marginTop: 4 },
+  hint: { color: "#64748B", fontSize: 13, marginTop: 12, textAlign: "center" },
   button: {
     minHeight: 50,
     borderRadius: 12,
-    backgroundColor: "#BB232B",
+    backgroundColor: "#2446C8",
     alignItems: "center",
     justifyContent: "center",
     marginTop: 12,
   },
-  buttonOff: { backgroundColor: "rgba(255, 255, 255, 0.24)" },
+  buttonOff: { opacity: 0.45 },
   buttonText: { color: "#FFFFFF", fontSize: 17, ...bold("600") },
   link: { minHeight: 48, alignItems: "center", justifyContent: "center" },
-  linkText: { color: "#FFFFFF", fontSize: 15, ...bold("600") },
-  linkOff: { color: "rgba(255, 255, 255, 0.45)" },
+  linkText: { color: "#1E3A8A", fontSize: 15, ...bold("600") },
+  linkOff: { color: "#94A3B8" },
 });
