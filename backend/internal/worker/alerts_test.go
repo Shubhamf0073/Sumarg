@@ -87,6 +87,23 @@ func TestLateStops(t *testing.T) {
 	if LateStops(nil, planned) != nil {
 		t.Fatal("no stops: want none")
 	}
+	t.Run("notify_delay off", func(t *testing.T) {
+		rows := trip(900)
+		for i := range rows {
+			rows[i].NotifyDelay = false
+		}
+		late := LateStops(rows, planned.Add(910*time.Second))
+		if len(late) != 4 {
+			t.Fatalf("staff LateStops = %+v, want 4 stops even when notify_delay is off", late)
+		}
+		if got := delayPushStops(rows[0], late); got != nil {
+			t.Fatalf("delayPushStops(notify_delay=false) = %+v, want nil", got)
+		}
+		rows[0].NotifyDelay = true
+		if got := delayPushStops(rows[0], late); len(got) != 4 {
+			t.Fatalf("delayPushStops(notify_delay=true) = %+v, want 4 stops", got)
+		}
+	})
 }
 
 // TestApproachStops (M4.4, docs/05 §5): a stop not reached yet is approached when its ETA is within the school's

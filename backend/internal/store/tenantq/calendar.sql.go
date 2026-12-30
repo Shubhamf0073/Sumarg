@@ -147,11 +147,16 @@ func (q *Queries) RemoveHoliday(ctx context.Context, deletedBy int64, iD int64) 
 }
 
 const setSchoolDays = `-- name: SetSchoolDays :one
-UPDATE tenant_settings SET school_days = $1::smallint[], updated_at = now()
+INSERT INTO tenant_settings (tenant_id, school_days, version, updated_at)
+VALUES (app_tenant(), $1::smallint[], 1, now())
+ON CONFLICT (tenant_id) DO UPDATE
+SET school_days = EXCLUDED.school_days,
+    version = tenant_settings.version + 1,
+    updated_at = now()
 RETURNING school_days
 `
 
-// Calendar → save weekdays.
+// Calendar → save weekdays (inserts version 1 on first row; bumps version on update to stay in sync with /settings).
 func (q *Queries) SetSchoolDays(ctx context.Context, schoolDays []int16) ([]int16, error) {
 	row := q.db.QueryRow(ctx, setSchoolDays, schoolDays)
 	var school_days []int16

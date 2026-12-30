@@ -6745,13 +6745,87 @@
       "Settings": {
         "additionalProperties": false,
         "properties": {
+          "approach_minutes": {
+            "description": "approaching-stop push window in minutes (1–30)",
+            "format": "int32",
+            "type": "integer"
+          },
+          "default_service_interval_days": {
+            "description": "default preventive service interval in days (7–730)",
+            "format": "int32",
+            "type": "integer"
+          },
+          "default_service_interval_km": {
+            "description": "default preventive service interval in km (500–50000)",
+            "format": "int32",
+            "type": "integer"
+          },
+          "delay_alert_minutes": {
+            "description": "delay alert threshold in minutes (3–60)",
+            "format": "int32",
+            "type": "integer"
+          },
           "live_location": {
             "description": "read-only here; toggled by Previa admin",
+            "type": "boolean"
+          },
+          "notify_alighted": {
+            "description": "notify guardians when their child alights",
+            "type": "boolean"
+          },
+          "notify_approaching": {
+            "description": "notify guardians when the bus is approaching the stop",
+            "type": "boolean"
+          },
+          "notify_arrived_school": {
+            "description": "notify guardians when a to-school trip arrives",
+            "type": "boolean"
+          },
+          "notify_boarded": {
+            "description": "notify guardians when their child boards",
+            "type": "boolean"
+          },
+          "notify_delay": {
+            "description": "notify guardians when a trip is delayed",
+            "type": "boolean"
+          },
+          "notify_trip_started": {
+            "description": "notify guardians when a trip starts",
             "type": "boolean"
           },
           "photo_on_tap": {
             "description": "read-only here; toggled by Previa admin",
             "type": "boolean"
+          },
+          "photo_retention_days": {
+            "description": "boarding/incident photo retention in days (1–90)",
+            "format": "int32",
+            "type": "integer"
+          },
+          "position_retention_days": {
+            "description": "GPS/unit-event retention in days (7–90)",
+            "format": "int32",
+            "type": "integer"
+          },
+          "school_days": {
+            "description": "ISO weekdays with trips (1 = Mon … 7 = Sun), sorted unique",
+            "items": {
+              "format": "int32",
+              "type": "integer"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "sms_fallback": {
+            "description": "send SMS fallback when a guardian has no app push token",
+            "type": "boolean"
+          },
+          "speed_limit_kmph": {
+            "description": "bus speed alert limit in km/h (20–80)",
+            "format": "int32",
+            "type": "integer"
           },
           "student_login_enabled": {
             "description": "allow students with app_access to sign in via OTP (M8R.33)",
@@ -6760,13 +6834,40 @@
           "student_self_absence": {
             "description": "allow signed-in students to mark and cancel their own absences (M8R.33)",
             "type": "boolean"
+          },
+          "version": {
+            "description": "optimistic-lock version incremented on every update",
+            "format": "int32",
+            "type": "integer"
+          },
+          "work_order_approval_paise": {
+            "description": "integer paise threshold above which work orders require approval (0–99999999999)",
+            "format": "int64",
+            "type": "integer"
           }
         },
         "required": [
-          "live_location",
-          "photo_on_tap",
+          "version",
+          "approach_minutes",
+          "delay_alert_minutes",
+          "speed_limit_kmph",
+          "school_days",
+          "notify_trip_started",
+          "notify_approaching",
+          "notify_boarded",
+          "notify_alighted",
+          "notify_arrived_school",
+          "notify_delay",
+          "sms_fallback",
+          "position_retention_days",
+          "photo_retention_days",
           "student_login_enabled",
-          "student_self_absence"
+          "student_self_absence",
+          "work_order_approval_paise",
+          "default_service_interval_days",
+          "default_service_interval_km",
+          "live_location",
+          "photo_on_tap"
         ],
         "type": "object"
       },
@@ -6840,17 +6941,103 @@
       "SettingsUpdate": {
         "additionalProperties": false,
         "properties": {
+          "approach_minutes": {
+            "format": "int32",
+            "maximum": 30,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "default_service_interval_days": {
+            "format": "int32",
+            "maximum": 730,
+            "minimum": 7,
+            "type": "integer"
+          },
+          "default_service_interval_km": {
+            "format": "int32",
+            "maximum": 50000,
+            "minimum": 500,
+            "type": "integer"
+          },
+          "delay_alert_minutes": {
+            "format": "int32",
+            "maximum": 60,
+            "minimum": 3,
+            "type": "integer"
+          },
+          "notify_alighted": {
+            "type": "boolean"
+          },
+          "notify_approaching": {
+            "type": "boolean"
+          },
+          "notify_arrived_school": {
+            "type": "boolean"
+          },
+          "notify_boarded": {
+            "type": "boolean"
+          },
+          "notify_delay": {
+            "type": "boolean"
+          },
+          "notify_trip_started": {
+            "type": "boolean"
+          },
+          "photo_retention_days": {
+            "format": "int32",
+            "maximum": 90,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "position_retention_days": {
+            "format": "int32",
+            "maximum": 90,
+            "minimum": 7,
+            "type": "integer"
+          },
+          "school_days": {
+            "description": "ISO weekdays (1 = Mon … 7 = Sun)",
+            "items": {
+              "format": "int32",
+              "type": "integer"
+            },
+            "maxItems": 7,
+            "minItems": 1,
+            "type": [
+              "array",
+              "null"
+            ],
+            "uniqueItems": true
+          },
+          "sms_fallback": {
+            "type": "boolean"
+          },
+          "speed_limit_kmph": {
+            "format": "int32",
+            "maximum": 80,
+            "minimum": 20,
+            "type": "integer"
+          },
           "student_login_enabled": {
             "type": "boolean"
           },
           "student_self_absence": {
             "type": "boolean"
+          },
+          "version": {
+            "description": "optional optimistic-lock version; returns 409 settings_changed if stale",
+            "format": "int32",
+            "minimum": 1,
+            "type": "integer"
+          },
+          "work_order_approval_paise": {
+            "description": "integer paise (0–99999999999)",
+            "format": "int64",
+            "maximum": 99999999999,
+            "minimum": 0,
+            "type": "integer"
           }
         },
-        "required": [
-          "student_login_enabled",
-          "student_self_absence"
-        ],
         "type": "object"
       },
       "StaffAppLoginInBody": {
@@ -18821,7 +19008,7 @@
             "description": "Internal Server Error"
           }
         },
-        "summary": "School settings (settings): student login/self-absence toggles and current feature switches",
+        "summary": "School settings (settings): thresholds, notifications, retention, student app, maintenance defaults, and feature switches",
         "tags": [
           "school"
         ]
@@ -18849,6 +19036,16 @@
             },
             "description": "OK"
           },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
           "401": {
             "content": {
               "application/json": {
@@ -18868,6 +19065,16 @@
               }
             },
             "description": "Forbidden"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Conflict"
           },
           "422": {
             "content": {
@@ -18900,7 +19107,7 @@
             "description": "Internal Server Error"
           }
         },
-        "summary": "Update school settings (settings, all-campus user); disabling student_login_enabled revokes active student sessions immediately",
+        "summary": "Update school settings (settings, all-campus user); partial update with optional optimistic-lock version",
         "tags": [
           "school"
         ]

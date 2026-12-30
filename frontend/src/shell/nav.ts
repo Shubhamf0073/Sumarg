@@ -95,9 +95,8 @@ export const NAV: NavItem[] = [
   },
   {
     to: "/settings",
-    label: "Student app",
+    label: "Settings",
     perms: ["settings"],
-    allCampus: true,
     group: "Settings",
     icon: "settings",
   },

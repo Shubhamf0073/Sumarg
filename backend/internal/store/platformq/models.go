@@ -571,23 +571,30 @@ type Tenant struct {
 }
 
 type TenantSetting struct {
-	TenantID                 int64
-	ApproachMinutes          int16
-	DelayAlertMinutes        int16
-	SpeedLimitKmph           int16
-	PhotoOnTap               bool
-	PhotoRetentionDays       int16
-	PositionRetentionDays    int16
-	ParentSeesLiveOnlyOnTrip bool
-	NotifyBoard              bool
-	NotifyAlight             bool
-	NotifyApproach           bool
-	SmsFallback              bool
-	UpdatedAt                time.Time
-	SchoolDays               []int16
-	LiveLocation             bool
-	StudentLoginEnabled      bool
-	StudentSelfAbsence       bool
+	TenantID                   int64
+	ApproachMinutes            int16
+	DelayAlertMinutes          int16
+	SpeedLimitKmph             int16
+	PhotoOnTap                 bool
+	PhotoRetentionDays         int16
+	PositionRetentionDays      int16
+	ParentSeesLiveOnlyOnTrip   bool
+	NotifyBoard                bool
+	NotifyAlight               bool
+	NotifyApproach             bool
+	SmsFallback                bool
+	UpdatedAt                  time.Time
+	SchoolDays                 []int16
+	LiveLocation               bool
+	StudentLoginEnabled        bool
+	StudentSelfAbsence         bool
+	NotifyTripStarted          bool
+	NotifyArrivedSchool        bool
+	NotifyDelay                bool
+	WorkOrderApprovalPaise     money.Paise
+	DefaultServiceIntervalDays int32
+	DefaultServiceIntervalKm   int32
+	Version                    int32
 }
 
 type Trip struct {

@@ -4,13 +4,13 @@
 
 ## Current Snapshot
 - **Milestone**: `M12` (Release 1.0 KSV Modules, Portal Completions & Staging Zero-2FA)
-- **Last Completed Task**: `M12.0` — *Staging Zero-2FA Policy (`docs/02 A46`, `docs/16 §0`)*
-- **Active Task**: `M12.1` — *Full School Settings (`FR-013`, `docs/16 §8`)* (`[deslop] [review]`)
-- **Next Candidate Task**: `M12.2` — *One-Day Substitute Driver / Bus, Void Wrong Boarding & Incident Photo Viewer* (`[opus] [deslop] [review]`)
+- **Last Completed Task**: `M12.1` — *Full School Settings (`FR-013`, `docs/16 §8`)*
+- **Active Task**: `M12.2` — *One-Day Substitute Driver / Bus (`FR-089`), Void Wrong Boarding (`FR-048`) & Incident Photo Viewer (`FR-065`)* (`[opus] [deslop] [review]`)
+- **Next Candidate Task**: `M12.3` — *Excel (`.xlsx`) & PDF Report Exports (`FR-068`)* (`[deslop] [review]`)
 - **Hold Mode**: `false` (Active Antigravity multi-agent workflow enabled)
 - **Active Writer Lock**: `none`
 
-## Carbon Adversarial, Verification & Customer Gates (for `M12.1`)
+## Carbon Adversarial, Verification & Customer Gates (for `M12.2`)
 - **Resilience & Traffic Challenger (`chaos-breaker` on Carbon)**: `PENDING`
 - **Adversarial AppSec Auditor (`security-hacker` on Carbon)**: `PENDING`
 - **Code & Integration (`qa-verifier` on Carbon)**: `PENDING`

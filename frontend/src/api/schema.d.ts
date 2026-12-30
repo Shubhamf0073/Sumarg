@@ -1503,14 +1503,14 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** School settings (settings): student login/self-absence toggles and current feature switches */
+        /** School settings (settings): thresholds, notifications, retention, student app, maintenance defaults, and feature switches */
         get: operations["settings-get"];
         put?: never;
         post?: never;
         delete?: never;
         options?: never;
         head?: never;
-        /** Update school settings (settings, all-campus user); disabling student_login_enabled revokes active student sessions immediately */
+        /** Update school settings (settings, all-campus user); partial update with optional optimistic-lock version */
         patch: operations["settings-update"];
         trace?: never;
     };
@@ -4102,14 +4102,75 @@ export interface components {
             token: string;
         };
         Settings: {
+            /**
+             * Format: int32
+             * @description approaching-stop push window in minutes (1–30)
+             */
+            approach_minutes: number;
+            /**
+             * Format: int32
+             * @description default preventive service interval in days (7–730)
+             */
+            default_service_interval_days: number;
+            /**
+             * Format: int32
+             * @description default preventive service interval in km (500–50000)
+             */
+            default_service_interval_km: number;
+            /**
+             * Format: int32
+             * @description delay alert threshold in minutes (3–60)
+             */
+            delay_alert_minutes: number;
             /** @description read-only here; toggled by Previa admin */
             live_location: boolean;
+            /** @description notify guardians when their child alights */
+            notify_alighted: boolean;
+            /** @description notify guardians when the bus is approaching the stop */
+            notify_approaching: boolean;
+            /** @description notify guardians when a to-school trip arrives */
+            notify_arrived_school: boolean;
+            /** @description notify guardians when their child boards */
+            notify_boarded: boolean;
+            /** @description notify guardians when a trip is delayed */
+            notify_delay: boolean;
+            /** @description notify guardians when a trip starts */
+            notify_trip_started: boolean;
             /** @description read-only here; toggled by Previa admin */
             photo_on_tap: boolean;
+            /**
+             * Format: int32
+             * @description boarding/incident photo retention in days (1–90)
+             */
+            photo_retention_days: number;
+            /**
+             * Format: int32
+             * @description GPS/unit-event retention in days (7–90)
+             */
+            position_retention_days: number;
+            /** @description ISO weekdays with trips (1 = Mon … 7 = Sun), sorted unique */
+            school_days: number[] | null;
+            /** @description send SMS fallback when a guardian has no app push token */
+            sms_fallback: boolean;
+            /**
+             * Format: int32
+             * @description bus speed alert limit in km/h (20–80)
+             */
+            speed_limit_kmph: number;
             /** @description allow students with app_access to sign in via OTP (M8R.33) */
             student_login_enabled: boolean;
             /** @description allow signed-in students to mark and cancel their own absences (M8R.33) */
             student_self_absence: boolean;
+            /**
+             * Format: int32
+             * @description optimistic-lock version incremented on every update
+             */
+            version: number;
+            /**
+             * Format: int64
+             * @description integer paise threshold above which work orders require approval (0–99999999999)
+             */
+            work_order_approval_paise: number;
         };
         SettingsIn: {
             /**
@@ -4150,8 +4211,41 @@ export interface components {
             language: "en" | "gu" | "hi";
         };
         SettingsUpdate: {
-            student_login_enabled: boolean;
-            student_self_absence: boolean;
+            /** Format: int32 */
+            approach_minutes?: number;
+            /** Format: int32 */
+            default_service_interval_days?: number;
+            /** Format: int32 */
+            default_service_interval_km?: number;
+            /** Format: int32 */
+            delay_alert_minutes?: number;
+            notify_alighted?: boolean;
+            notify_approaching?: boolean;
+            notify_arrived_school?: boolean;
+            notify_boarded?: boolean;
+            notify_delay?: boolean;
+            notify_trip_started?: boolean;
+            /** Format: int32 */
+            photo_retention_days?: number;
+            /** Format: int32 */
+            position_retention_days?: number;
+            /** @description ISO weekdays (1 = Mon … 7 = Sun) */
+            school_days?: number[] | null;
+            sms_fallback?: boolean;
+            /** Format: int32 */
+            speed_limit_kmph?: number;
+            student_login_enabled?: boolean;
+            student_self_absence?: boolean;
+            /**
+             * Format: int32
+             * @description optional optimistic-lock version; returns 409 settings_changed if stale
+             */
+            version?: number;
+            /**
+             * Format: int64
+             * @description integer paise (0–99999999999)
+             */
+            work_order_approval_paise?: number;
         };
         StaffAppLoginInBody: {
             /** @description random id the app made at install; send it as X-Install-Id on every request */
@@ -12151,6 +12245,15 @@ export interface operations {
                     "application/json": components["schemas"]["Settings"];
                 };
             };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
             /** @description Unauthorized */
             401: {
                 headers: {
@@ -12162,6 +12265,15 @@ export interface operations {
             };
             /** @description Forbidden */
             403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Conflict */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };

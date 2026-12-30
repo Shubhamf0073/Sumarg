@@ -2,8 +2,9 @@
   "schema_version": 1,
   "project": "Sumarg",
   "milestone": "M12",
-  "active_task": "M12.1",
+  "active_task": "M12.2",
   "active_task_tags": [
+    "opus",
     "deslop",
     "review"
   ],
@@ -15,7 +16,7 @@
   "last_agent": "qa-verifier",
   "last_model": "gemini-4-carbon",
   "last_updated_utc": "2026-12-30T11:48:02Z",
-  "base_commit": "644dd74",
+  "base_commit": "3180b99",
   "step_limits": {
     "jr-repo-scout": 10,
     "exec-cto": 15,
@@ -219,7 +220,7 @@
     "agent": "mgr-eng-lead",
     "model": "gemini-4-neon",
     "effort": "high",
-    "prompt": "/ship (or make agy-ship) to commit M12.0 (Staging Zero-2FA Policy), then run /next M12.1 (Full School Settings)."
+    "prompt": "/next M12.2 (One-Day Substitute Driver/Bus, Void Wrong Boarding & Incident Photo Viewer)."
   },
   "last_stop_verification": "CLEAN"
 }

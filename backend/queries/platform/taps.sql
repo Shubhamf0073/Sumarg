@@ -126,8 +126,10 @@ FROM boardings b
 JOIN trips t    ON t.tenant_id = b.tenant_id AND t.id = b.trip_id AND t.status = 'started'
 JOIN routes r   ON r.tenant_id = t.tenant_id AND r.id = t.route_id AND r.direction = 'from_school'
 JOIN vehicles v ON v.tenant_id = t.tenant_id AND v.id = t.vehicle_id
+LEFT JOIN tenant_settings ts ON ts.tenant_id = b.tenant_id
 JOIN student_guardians sg ON sg.tenant_id = b.tenant_id AND sg.student_id = b.student_id AND sg.is_active
 WHERE b.tenant_id = @tenant_id::bigint AND b.id = @boarding_id::bigint AND b.kind = 'board' AND b.voided_at IS NULL
+  AND coalesce(ts.notify_trip_started, true)
 ON CONFLICT (tenant_id, dedupe_key) DO NOTHING;
 
 -- name: InsertUnitAlert :one

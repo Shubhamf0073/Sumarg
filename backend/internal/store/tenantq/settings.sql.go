@@ -7,82 +7,376 @@ package tenantq
 
 import (
 	"context"
+
+	"github.com/Shubhamf0073/previa-school-fleet/backend/platform/money"
 )
 
 const getTenantSettings = `-- name: GetTenantSettings :one
 
-SELECT coalesce((SELECT live_location FROM tenant_settings), false)::boolean AS live_location,
-       coalesce((SELECT photo_on_tap FROM tenant_settings), false)::boolean AS photo_on_tap,
-       coalesce((SELECT student_login_enabled FROM tenant_settings), false)::boolean AS student_login_enabled,
-       coalesce((SELECT student_self_absence FROM tenant_settings), false)::boolean AS student_self_absence
+SELECT coalesce(ts.version, 1)::int AS version,
+       coalesce(ts.approach_minutes, 5)::smallint AS approach_minutes,
+       coalesce(ts.delay_alert_minutes, 10)::smallint AS delay_alert_minutes,
+       coalesce(ts.speed_limit_kmph, 40)::smallint AS speed_limit_kmph,
+       coalesce(ts.school_days, '{1,2,3,4,5}'::smallint[])::smallint[] AS school_days,
+       coalesce(ts.notify_trip_started, true)::boolean AS notify_trip_started,
+       coalesce(ts.notify_approach, true)::boolean AS notify_approaching,
+       coalesce(ts.notify_board, true)::boolean AS notify_boarded,
+       coalesce(ts.notify_alight, true)::boolean AS notify_alighted,
+       coalesce(ts.notify_arrived_school, true)::boolean AS notify_arrived_school,
+       coalesce(ts.notify_delay, true)::boolean AS notify_delay,
+       coalesce(ts.sms_fallback, false)::boolean AS sms_fallback,
+       coalesce(ts.position_retention_days, 30)::smallint AS position_retention_days,
+       coalesce(ts.photo_retention_days, 30)::smallint AS photo_retention_days,
+       coalesce(ts.live_location, false)::boolean AS live_location,
+       coalesce(ts.photo_on_tap, false)::boolean AS photo_on_tap,
+       coalesce(ts.student_login_enabled, false)::boolean AS student_login_enabled,
+       coalesce(ts.student_self_absence, false)::boolean AS student_self_absence,
+       coalesce(ts.work_order_approval_paise, 500000)::bigint AS work_order_approval_paise,
+       coalesce(ts.default_service_interval_days, 90)::int AS default_service_interval_days,
+       coalesce(ts.default_service_interval_km, 5000)::int AS default_service_interval_km
+FROM (SELECT 1) AS one
+LEFT JOIN tenant_settings ts ON ts.tenant_id = app_tenant()
 `
 
 type GetTenantSettingsRow struct {
-	LiveLocation        bool
-	PhotoOnTap          bool
-	StudentLoginEnabled bool
-	StudentSelfAbsence  bool
+	Version                    int32
+	ApproachMinutes            int16
+	DelayAlertMinutes          int16
+	SpeedLimitKmph             int16
+	SchoolDays                 []int16
+	NotifyTripStarted          bool
+	NotifyApproaching          bool
+	NotifyBoarded              bool
+	NotifyAlighted             bool
+	NotifyArrivedSchool        bool
+	NotifyDelay                bool
+	SmsFallback                bool
+	PositionRetentionDays      int16
+	PhotoRetentionDays         int16
+	LiveLocation               bool
+	PhotoOnTap                 bool
+	StudentLoginEnabled        bool
+	StudentSelfAbsence         bool
+	WorkOrderApprovalPaise     int64
+	DefaultServiceIntervalDays int32
+	DefaultServiceIntervalKm   int32
 }
 
-// School portal: Settings (M8R.33, docs/04). RLS limits every query to the session's tenant.
-// Portal → Settings screen (read-only). Missing row falls back to defaults.
+// School portal: Settings (M8R.33, M12.1, docs/04). RLS limits every query to the session's tenant.
+// Portal → Settings screen (read-only). Missing row falls back to table defaults.
 func (q *Queries) GetTenantSettings(ctx context.Context) (GetTenantSettingsRow, error) {
 	row := q.db.QueryRow(ctx, getTenantSettings)
 	var i GetTenantSettingsRow
 	err := row.Scan(
+		&i.Version,
+		&i.ApproachMinutes,
+		&i.DelayAlertMinutes,
+		&i.SpeedLimitKmph,
+		&i.SchoolDays,
+		&i.NotifyTripStarted,
+		&i.NotifyApproaching,
+		&i.NotifyBoarded,
+		&i.NotifyAlighted,
+		&i.NotifyArrivedSchool,
+		&i.NotifyDelay,
+		&i.SmsFallback,
+		&i.PositionRetentionDays,
+		&i.PhotoRetentionDays,
 		&i.LiveLocation,
 		&i.PhotoOnTap,
 		&i.StudentLoginEnabled,
 		&i.StudentSelfAbsence,
+		&i.WorkOrderApprovalPaise,
+		&i.DefaultServiceIntervalDays,
+		&i.DefaultServiceIntervalKm,
 	)
 	return i, err
 }
 
 const lockTenantSettings = `-- name: LockTenantSettings :one
-SELECT student_login_enabled, student_self_absence
+SELECT version,
+       approach_minutes,
+       delay_alert_minutes,
+       speed_limit_kmph,
+       school_days,
+       notify_trip_started,
+       notify_approach AS notify_approaching,
+       notify_board AS notify_boarded,
+       notify_alight AS notify_alighted,
+       notify_arrived_school,
+       notify_delay,
+       sms_fallback,
+       position_retention_days,
+       photo_retention_days,
+       live_location,
+       photo_on_tap,
+       student_login_enabled,
+       student_self_absence,
+       work_order_approval_paise,
+       default_service_interval_days,
+       default_service_interval_km
 FROM tenant_settings
 FOR UPDATE
 `
 
 type LockTenantSettingsRow struct {
-	StudentLoginEnabled bool
-	StudentSelfAbsence  bool
+	Version                    int32
+	ApproachMinutes            int16
+	DelayAlertMinutes          int16
+	SpeedLimitKmph             int16
+	SchoolDays                 []int16
+	NotifyTripStarted          bool
+	NotifyApproaching          bool
+	NotifyBoarded              bool
+	NotifyAlighted             bool
+	NotifyArrivedSchool        bool
+	NotifyDelay                bool
+	SmsFallback                bool
+	PositionRetentionDays      int16
+	PhotoRetentionDays         int16
+	LiveLocation               bool
+	PhotoOnTap                 bool
+	StudentLoginEnabled        bool
+	StudentSelfAbsence         bool
+	WorkOrderApprovalPaise     money.Paise
+	DefaultServiceIntervalDays int32
+	DefaultServiceIntervalKm   int32
 }
 
-// Portal → PATCH /school/settings: lock the settings row before updating so session revocation is consistent.
+// Portal → PATCH /school/settings: lock the settings row before updating so version checks, retention shortening,
+// and student session revocation are consistent.
 func (q *Queries) LockTenantSettings(ctx context.Context) (LockTenantSettingsRow, error) {
 	row := q.db.QueryRow(ctx, lockTenantSettings)
 	var i LockTenantSettingsRow
-	err := row.Scan(&i.StudentLoginEnabled, &i.StudentSelfAbsence)
-	return i, err
-}
-
-const updateStudentLoginSettings = `-- name: UpdateStudentLoginSettings :one
-INSERT INTO tenant_settings (tenant_id, student_login_enabled, student_self_absence, updated_at)
-VALUES (app_tenant(), $1::boolean, $2::boolean, now())
-ON CONFLICT (tenant_id) DO UPDATE
-SET student_login_enabled = excluded.student_login_enabled,
-    student_self_absence = excluded.student_self_absence,
-    updated_at = now()
-RETURNING live_location, photo_on_tap, student_login_enabled, student_self_absence
-`
-
-type UpdateStudentLoginSettingsRow struct {
-	LiveLocation        bool
-	PhotoOnTap          bool
-	StudentLoginEnabled bool
-	StudentSelfAbsence  bool
-}
-
-// Portal → PATCH /school/settings: updates student login and self-absence toggles.
-func (q *Queries) UpdateStudentLoginSettings(ctx context.Context, studentLoginEnabled bool, studentSelfAbsence bool) (UpdateStudentLoginSettingsRow, error) {
-	row := q.db.QueryRow(ctx, updateStudentLoginSettings, studentLoginEnabled, studentSelfAbsence)
-	var i UpdateStudentLoginSettingsRow
 	err := row.Scan(
+		&i.Version,
+		&i.ApproachMinutes,
+		&i.DelayAlertMinutes,
+		&i.SpeedLimitKmph,
+		&i.SchoolDays,
+		&i.NotifyTripStarted,
+		&i.NotifyApproaching,
+		&i.NotifyBoarded,
+		&i.NotifyAlighted,
+		&i.NotifyArrivedSchool,
+		&i.NotifyDelay,
+		&i.SmsFallback,
+		&i.PositionRetentionDays,
+		&i.PhotoRetentionDays,
 		&i.LiveLocation,
 		&i.PhotoOnTap,
 		&i.StudentLoginEnabled,
 		&i.StudentSelfAbsence,
+		&i.WorkOrderApprovalPaise,
+		&i.DefaultServiceIntervalDays,
+		&i.DefaultServiceIntervalKm,
+	)
+	return i, err
+}
+
+const shortenPhotoRetention = `-- name: ShortenPhotoRetention :execrows
+UPDATE files
+SET expires_at = LEAST(expires_at, created_at + make_interval(days => $1::int))
+WHERE kind IN ('boarding_photo', 'incident_photo')
+  AND deleted_at IS NULL
+  AND (expires_at IS NULL OR expires_at > created_at + make_interval(days => $1::int))
+`
+
+// Portal → PATCH /school/settings: shorten expiry of existing boarding/incident photos when photo_retention_days decreases.
+func (q *Queries) ShortenPhotoRetention(ctx context.Context, days int32) (int64, error) {
+	result, err := q.db.Exec(ctx, shortenPhotoRetention, days)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const updateTenantSettings = `-- name: UpdateTenantSettings :one
+INSERT INTO tenant_settings (
+    tenant_id,
+    approach_minutes,
+    delay_alert_minutes,
+    speed_limit_kmph,
+    school_days,
+    notify_trip_started,
+    notify_approach,
+    notify_board,
+    notify_alight,
+    notify_arrived_school,
+    notify_delay,
+    sms_fallback,
+    position_retention_days,
+    photo_retention_days,
+    student_login_enabled,
+    student_self_absence,
+    work_order_approval_paise,
+    default_service_interval_days,
+    default_service_interval_km,
+    version,
+    updated_at
+)
+VALUES (
+    app_tenant(),
+    $1::smallint,
+    $2::smallint,
+    $3::smallint,
+    $4::smallint[],
+    $5::boolean,
+    $6::boolean,
+    $7::boolean,
+    $8::boolean,
+    $9::boolean,
+    $10::boolean,
+    $11::boolean,
+    $12::smallint,
+    $13::smallint,
+    $14::boolean,
+    $15::boolean,
+    $16::bigint,
+    $17::int,
+    $18::int,
+    $19::int,
+    now()
+)
+ON CONFLICT (tenant_id) DO UPDATE
+SET approach_minutes = excluded.approach_minutes,
+    delay_alert_minutes = excluded.delay_alert_minutes,
+    speed_limit_kmph = excluded.speed_limit_kmph,
+    school_days = excluded.school_days,
+    notify_trip_started = excluded.notify_trip_started,
+    notify_approach = excluded.notify_approach,
+    notify_board = excluded.notify_board,
+    notify_alight = excluded.notify_alight,
+    notify_arrived_school = excluded.notify_arrived_school,
+    notify_delay = excluded.notify_delay,
+    sms_fallback = excluded.sms_fallback,
+    position_retention_days = excluded.position_retention_days,
+    photo_retention_days = excluded.photo_retention_days,
+    student_login_enabled = excluded.student_login_enabled,
+    student_self_absence = excluded.student_self_absence,
+    work_order_approval_paise = excluded.work_order_approval_paise,
+    default_service_interval_days = excluded.default_service_interval_days,
+    default_service_interval_km = excluded.default_service_interval_km,
+    version = tenant_settings.version + 1,
+    updated_at = now()
+WHERE tenant_settings.version = $20::int
+RETURNING version,
+          approach_minutes,
+          delay_alert_minutes,
+          speed_limit_kmph,
+          school_days,
+          notify_trip_started,
+          notify_approach AS notify_approaching,
+          notify_board AS notify_boarded,
+          notify_alight AS notify_alighted,
+          notify_arrived_school,
+          notify_delay,
+          sms_fallback,
+          position_retention_days,
+          photo_retention_days,
+          live_location,
+          photo_on_tap,
+          student_login_enabled,
+          student_self_absence,
+          work_order_approval_paise,
+          default_service_interval_days,
+          default_service_interval_km
+`
+
+type UpdateTenantSettingsParams struct {
+	ApproachMinutes            int16
+	DelayAlertMinutes          int16
+	SpeedLimitKmph             int16
+	SchoolDays                 []int16
+	NotifyTripStarted          bool
+	NotifyApproaching          bool
+	NotifyBoarded              bool
+	NotifyAlighted             bool
+	NotifyArrivedSchool        bool
+	NotifyDelay                bool
+	SmsFallback                bool
+	PositionRetentionDays      int16
+	PhotoRetentionDays         int16
+	StudentLoginEnabled        bool
+	StudentSelfAbsence         bool
+	WorkOrderApprovalPaise     int64
+	DefaultServiceIntervalDays int32
+	DefaultServiceIntervalKm   int32
+	NextVersion                int32
+	ExpectedVersion            int32
+}
+
+type UpdateTenantSettingsRow struct {
+	Version                    int32
+	ApproachMinutes            int16
+	DelayAlertMinutes          int16
+	SpeedLimitKmph             int16
+	SchoolDays                 []int16
+	NotifyTripStarted          bool
+	NotifyApproaching          bool
+	NotifyBoarded              bool
+	NotifyAlighted             bool
+	NotifyArrivedSchool        bool
+	NotifyDelay                bool
+	SmsFallback                bool
+	PositionRetentionDays      int16
+	PhotoRetentionDays         int16
+	LiveLocation               bool
+	PhotoOnTap                 bool
+	StudentLoginEnabled        bool
+	StudentSelfAbsence         bool
+	WorkOrderApprovalPaise     money.Paise
+	DefaultServiceIntervalDays int32
+	DefaultServiceIntervalKm   int32
+}
+
+// Portal → PATCH /school/settings: updates school settings conditionally on expected_version and bumps version.
+func (q *Queries) UpdateTenantSettings(ctx context.Context, arg UpdateTenantSettingsParams) (UpdateTenantSettingsRow, error) {
+	row := q.db.QueryRow(ctx, updateTenantSettings,
+		arg.ApproachMinutes,
+		arg.DelayAlertMinutes,
+		arg.SpeedLimitKmph,
+		arg.SchoolDays,
+		arg.NotifyTripStarted,
+		arg.NotifyApproaching,
+		arg.NotifyBoarded,
+		arg.NotifyAlighted,
+		arg.NotifyArrivedSchool,
+		arg.NotifyDelay,
+		arg.SmsFallback,
+		arg.PositionRetentionDays,
+		arg.PhotoRetentionDays,
+		arg.StudentLoginEnabled,
+		arg.StudentSelfAbsence,
+		arg.WorkOrderApprovalPaise,
+		arg.DefaultServiceIntervalDays,
+		arg.DefaultServiceIntervalKm,
+		arg.NextVersion,
+		arg.ExpectedVersion,
+	)
+	var i UpdateTenantSettingsRow
+	err := row.Scan(
+		&i.Version,
+		&i.ApproachMinutes,
+		&i.DelayAlertMinutes,
+		&i.SpeedLimitKmph,
+		&i.SchoolDays,
+		&i.NotifyTripStarted,
+		&i.NotifyApproaching,
+		&i.NotifyBoarded,
+		&i.NotifyAlighted,
+		&i.NotifyArrivedSchool,
+		&i.NotifyDelay,
+		&i.SmsFallback,
+		&i.PositionRetentionDays,
+		&i.PhotoRetentionDays,
+		&i.LiveLocation,
+		&i.PhotoOnTap,
+		&i.StudentLoginEnabled,
+		&i.StudentSelfAbsence,
+		&i.WorkOrderApprovalPaise,
+		&i.DefaultServiceIntervalDays,
+		&i.DefaultServiceIntervalKm,
 	)
 	return i, err
 }

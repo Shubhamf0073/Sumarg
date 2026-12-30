@@ -323,9 +323,11 @@ SELECT DISTINCT t.tenant_id, sg.guardian_id, 'trip_started', 'push', 'Bus starte
 FROM trips t
 JOIN routes r   ON r.tenant_id = t.tenant_id AND r.id = t.route_id AND r.direction = 'to_school'
 JOIN vehicles v ON v.tenant_id = t.tenant_id AND v.id = t.vehicle_id
+LEFT JOIN tenant_settings ts ON ts.tenant_id = t.tenant_id
 JOIN students s ON s.tenant_id = t.tenant_id AND s.status = 'active' AND s.transport AND s.to_route_id = r.id
 JOIN student_guardians sg ON sg.tenant_id = s.tenant_id AND sg.student_id = s.id AND sg.is_active
 WHERE t.tenant_id = @tenant_id::bigint AND t.id = @trip_id::bigint AND t.status = 'started'
+  AND coalesce(ts.notify_trip_started, true)
   AND NOT EXISTS (SELECT 1 FROM absences ab
                   WHERE ab.tenant_id = s.tenant_id AND ab.student_id = s.id AND ab.on_date = t.service_date
                     AND ab.direction IN ('to_school', 'both') AND ab.cancelled_at IS NULL)
@@ -344,6 +346,7 @@ FROM trips t
 JOIN routes r   ON r.tenant_id = t.tenant_id AND r.id = t.route_id AND r.direction = 'to_school'
 JOIN campuses c ON c.tenant_id = r.tenant_id AND c.id = r.campus_id
 JOIN vehicles v ON v.tenant_id = t.tenant_id AND v.id = t.vehicle_id
+LEFT JOIN tenant_settings ts ON ts.tenant_id = t.tenant_id
 JOIN LATERAL (SELECT x.lat, x.lon
               FROM (SELECT 0 AS pri, sqlc.narg(lat)::double precision AS lat, sqlc.narg(lon)::double precision AS lon
                     WHERE sqlc.narg(lat)::double precision IS NOT NULL AND sqlc.narg(lon)::double precision IS NOT NULL
@@ -356,6 +359,7 @@ JOIN LATERAL (SELECT x.lat, x.lon
 JOIN boardings b ON b.tenant_id = t.tenant_id AND b.trip_id = t.id AND b.kind = 'board' AND b.voided_at IS NULL
 JOIN student_guardians sg ON sg.tenant_id = b.tenant_id AND sg.student_id = b.student_id AND sg.is_active
 WHERE t.tenant_id = @tenant_id::bigint AND t.id = @trip_id::bigint AND t.status = 'completed'
+  AND coalesce(ts.notify_arrived_school, true)
   AND 2 * 6371000 * asin(sqrt(power(sin(radians(c.lat - e.lat) / 2), 2)
         + cos(radians(e.lat)) * cos(radians(c.lat)) * power(sin(radians(c.lon - e.lon) / 2), 2))) <= c.geofence_m
 ON CONFLICT (tenant_id, dedupe_key) DO NOTHING;

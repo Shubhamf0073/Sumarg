@@ -260,7 +260,14 @@ CREATE TABLE tenant_settings (
                                       AND school_days <@ '{1,2,3,4,5,6,7}'::smallint[]),
     live_location              boolean  NOT NULL DEFAULT false,   -- parents' live map/ETA/stop names, with config LIVE_LOCATION_ENABLED (M8R.11)
     student_login_enabled      boolean  NOT NULL DEFAULT false,   -- student app OTP login (M8R.33, A40)
-    student_self_absence       boolean  NOT NULL DEFAULT false    -- students may mark/cancel own absences (M8R.33, A40)
+    student_self_absence       boolean  NOT NULL DEFAULT false,   -- students may mark/cancel own absences (M8R.33, A40)
+    notify_trip_started        boolean  NOT NULL DEFAULT true,    -- M12.1 (FR-013, docs/16 §8)
+    notify_arrived_school      boolean  NOT NULL DEFAULT true,
+    notify_delay               boolean  NOT NULL DEFAULT true,
+    work_order_approval_paise  bigint   NOT NULL DEFAULT 500000 CHECK (work_order_approval_paise >= 0),
+    default_service_interval_days integer NOT NULL DEFAULT 90 CHECK (default_service_interval_days BETWEEN 7 AND 730),
+    default_service_interval_km   integer NOT NULL DEFAULT 5000 CHECK (default_service_interval_km BETWEEN 500 AND 50000),
+    version                    integer  NOT NULL DEFAULT 1 CHECK (version >= 1)
 );
 
 CREATE TABLE campuses (

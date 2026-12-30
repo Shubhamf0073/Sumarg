@@ -180,10 +180,11 @@ WHERE a.kind = 'unit_offline' AND a.source = 'system' AND a.at >= @since::timest
 -- else planned — the plan is the planned start + this offset, human decision 2026-12-16) and what trip_stops
 -- recorded, for internal/shared/eta. One statement for every school; trips_one_running narrows the scan. The
 -- "approaching" push (docs/05 §5, M4.4) reads the same rows: the bus's live position, each stop's place and the
--- school's approach_minutes / notify_approach.
+-- school's approach_minutes / notify_approach and notify_delay.
 SELECT t.tenant_id, t.id AS trip_id, t.vehicle_id, t.started_at::timestamptz AS started_at,
        ((t.service_date + r.planned_start) AT TIME ZONE 'Asia/Kolkata')::timestamptz AS planned_start,
        coalesce(s.delay_alert_minutes, 10)::integer AS delay_alert_minutes,
+       coalesce(s.notify_delay, true)::boolean AS notify_delay,
        coalesce(s.approach_minutes, 5)::integer AS approach_minutes,
        coalesce(s.notify_approach, true)::boolean AS notify_approach,
        l.lat AS bus_lat, l.lon AS bus_lon,
@@ -214,8 +215,8 @@ WHERE alerts.details->>'stop_id' IS DISTINCT FROM EXCLUDED.details->>'stop_id'
 -- name: QueueDelayPush :execrows
 -- Worker → with the delay alert: one 'delay' push per trip, stop and guardian (dedupe) for each late stop in @stops
 -- ([{stop_id, late_min, eta}]) — to the linked guardians of the active transport students who get on/off there on
--- this route in its direction, not marked absent for it that day. English text; the sender (M4.4) renders the
--- guardian's language from data. No other child's name goes in it.
+-- this route in its direction, not marked absent for it that day, if the school has notify_delay on. English text;
+-- the sender (M4.4) renders the guardian's language from data. No other child's name goes in it.
 INSERT INTO notifications (tenant_id, guardian_id, event, channel, title, body, data, dedupe_key)
 SELECT DISTINCT t.tenant_id, sg.guardian_id, 'delay', 'push', 'Bus running late',
        v.label || ' is running ~' || x.late_min || ' min late',
@@ -225,12 +226,14 @@ SELECT DISTINCT t.tenant_id, sg.guardian_id, 'delay', 'push', 'Bus running late'
 FROM trips t
 JOIN routes r   ON r.tenant_id = t.tenant_id AND r.id = t.route_id
 JOIN vehicles v ON v.tenant_id = t.tenant_id AND v.id = t.vehicle_id
+LEFT JOIN tenant_settings ts ON ts.tenant_id = t.tenant_id
 CROSS JOIN jsonb_to_recordset(@stops::jsonb) AS x(stop_id bigint, late_min integer, eta timestamptz)
 JOIN students s ON s.tenant_id = t.tenant_id AND s.status = 'active' AND s.transport
                AND CASE r.direction WHEN 'to_school' THEN s.to_route_id ELSE s.from_route_id END = r.id
                AND CASE r.direction WHEN 'to_school' THEN s.to_stop_id ELSE s.from_stop_id END = x.stop_id
 JOIN student_guardians sg ON sg.tenant_id = s.tenant_id AND sg.student_id = s.id AND sg.is_active
 WHERE t.tenant_id = @tenant_id::bigint AND t.id = @trip_id::bigint
+  AND coalesce(ts.notify_delay, true)
   AND NOT EXISTS (SELECT 1 FROM absences ab
                   WHERE ab.tenant_id = s.tenant_id AND ab.student_id = s.id AND ab.on_date = t.service_date
                     AND ab.direction IN (r.direction, 'both') AND ab.cancelled_at IS NULL)

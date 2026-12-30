@@ -12,8 +12,13 @@ SELECT school_days FROM tenant_settings;
 SELECT school_days FROM tenant_settings FOR UPDATE;
 
 -- name: SetSchoolDays :one
--- Calendar → save weekdays.
-UPDATE tenant_settings SET school_days = @school_days::smallint[], updated_at = now()
+-- Calendar → save weekdays (inserts version 1 on first row; bumps version on update to stay in sync with /settings).
+INSERT INTO tenant_settings (tenant_id, school_days, version, updated_at)
+VALUES (app_tenant(), @school_days::smallint[], 1, now())
+ON CONFLICT (tenant_id) DO UPDATE
+SET school_days = EXCLUDED.school_days,
+    version = tenant_settings.version + 1,
+    updated_at = now()
 RETURNING school_days;
 
 -- name: ListUpcomingHolidays :many

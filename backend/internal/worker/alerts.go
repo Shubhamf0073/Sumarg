@@ -311,6 +311,14 @@ func (w AlertClock) approachTrip(ctx context.Context, trip platformq.DelayTripSt
 	return int(n), nil
 }
 
+// delayPushStops returns the late stops that trigger guardian delay pushes (nil when the school turned notify_delay off).
+func delayPushStops(trip platformq.DelayTripStopsRow, late []LateStop) []LateStop {
+	if !trip.NotifyDelay {
+		return nil
+	}
+	return late
+}
+
 func (w AlertClock) delayTrip(ctx context.Context, trip platformq.DelayTripStopsRow, late []LateStop,
 	now time.Time) (int, int, error) {
 	next := late[0]
@@ -319,9 +327,12 @@ func (w AlertClock) delayTrip(ctx context.Context, trip platformq.DelayTripStops
 	if err != nil {
 		return 0, 0, err
 	}
-	stops, err := json.Marshal(late)
-	if err != nil {
-		return 0, 0, err
+	pushStops := delayPushStops(trip, late)
+	var stops []byte
+	if len(pushStops) > 0 {
+		if stops, err = json.Marshal(pushStops); err != nil {
+			return 0, 0, err
+		}
 	}
 	var a, n int64
 	err = w.DB(ctx, func(tx pgx.Tx) error {
@@ -330,6 +341,9 @@ func (w AlertClock) delayTrip(ctx context.Context, trip platformq.DelayTripStops
 		if a, err = q.UpsertDelayAlert(ctx, platformq.UpsertDelayAlertParams{TenantID: trip.TenantID,
 			VehicleID: trip.VehicleID, TripID: trip.TripID, At: now, Details: details}); err != nil {
 			return err
+		}
+		if len(pushStops) == 0 {
+			return nil
 		}
 		n, err = q.QueueDelayPush(ctx, stops, trip.TenantID, trip.TripID)
 		return err
