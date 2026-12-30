@@ -310,7 +310,7 @@ func TestDashboardActiveTripsLimit120(t *testing.T) {
 	e.exec(t, `
 		WITH buses AS (
 			INSERT INTO vehicles (tenant_id, campus_id, reg_no, label, seats, status)
-			SELECT $1, $2, 'GJ01K' || lpad(g::text, 5, '0'), 'KSV ' || g, 40, 'active'
+			SELECT $1, $2, 'GJ01KA' || lpad(g::text, 4, '0'), 'KSV ' || g, 40, 'active'
 			FROM generate_series(1, 32) g
 			RETURNING id, reg_no
 		), numbered AS (
@@ -332,7 +332,7 @@ func TestDashboardActiveTripsLimit120(t *testing.T) {
 	e.exec(t, `
 		WITH bus AS (
 			INSERT INTO vehicles (tenant_id, campus_id, reg_no, label, seats, status)
-			VALUES ($1, $2, 'GJ01L00001', 'Bulk B', 40, 'active') RETURNING id
+			VALUES ($1, $2, 'GJ01LA0001', 'Bulk B', 40, 'active') RETURNING id
 		), routes_ins AS (
 			INSERT INTO routes (tenant_id, campus_id, code, name, direction, vehicle_id, planned_start)
 			SELECT $1, $2, 'BL-' || lpad(g::text, 3, '0'), 'Bulk ' || g, 'to_school', bus.id, '07:00'::time

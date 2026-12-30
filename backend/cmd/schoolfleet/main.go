@@ -23,11 +23,13 @@ import (
 	"github.com/Shubhamf0073/previa-school-fleet/backend/internal/ingest"
 	"github.com/Shubhamf0073/previa-school-fleet/backend/internal/shared/live"
 	"github.com/Shubhamf0073/previa-school-fleet/backend/internal/shared/otp"
+	"github.com/Shubhamf0073/previa-school-fleet/backend/internal/store/platformq"
 	"github.com/Shubhamf0073/previa-school-fleet/backend/internal/tenant/auth"
 	"github.com/Shubhamf0073/previa-school-fleet/backend/internal/tenant/routes"
 	"github.com/Shubhamf0073/previa-school-fleet/backend/internal/worker"
 	"github.com/Shubhamf0073/previa-school-fleet/backend/platform/app"
 	"github.com/Shubhamf0073/previa-school-fleet/backend/platform/clock"
+	base "github.com/Shubhamf0073/previa-school-fleet/backend/platform/config"
 	"github.com/Shubhamf0073/previa-school-fleet/backend/platform/db"
 	"github.com/Shubhamf0073/previa-school-fleet/backend/platform/db/platformdb"
 	"github.com/Shubhamf0073/previa-school-fleet/backend/platform/devicesecret"
@@ -71,8 +73,13 @@ func openapi() ([]byte, error) {
 // records which integrations this process runs with, so a misconfigured server is obvious from its first log lines.
 // Nothing secret is logged: only on/off and names.
 func setup(ctx context.Context, cfg config.Config, log *slog.Logger) (*app.Runtime, error) {
+	// Defense-in-depth production fence (docs/02 A46, M12.0).
+	if cfg.StagingDisable2FA && cfg.AppEnv != base.EnvStaging {
+		return nil, fmt.Errorf("STAGING_DISABLE_2FA=true refused outside APP_ENV=staging (got %s)", cfg.AppEnv)
+	}
 	log.Info("configuration loaded",
 		slog.String("app_env", string(cfg.AppEnv)),
+		slog.Bool("staging_disable_2fa", cfg.StagingZero2FA()),
 		slog.String("sms_provider", cfg.SMSProvider),
 		slog.Bool("push_enabled", cfg.FCMProjectID != ""),
 		slog.Bool("maps_enabled", cfg.MapsServerKey != ""),
@@ -109,9 +116,35 @@ func setup(ctx context.Context, cfg config.Config, log *slog.Logger) (*app.Runti
 	if err != nil {
 		return fail(err)
 	}
+	hasNonDemo := func(ctx context.Context) (bool, error) {
+		var exists bool
+		err := inPlatformRead(ctx, func(tx pgx.Tx) error {
+			var err error
+			exists, err = platformq.New(tx).HasNonDemoTenant(ctx)
+			return err
+		})
+		if err != nil {
+			return true, fmt.Errorf("check non-demo tenant: %w", err)
+		}
+		return exists, nil
+	}
+	if cfg.StagingDisable2FA {
+		nonDemo, err := hasNonDemo(ctx)
+		if err != nil {
+			return fail(fmt.Errorf("staging zero-2FA startup check: %w", err))
+		}
+		if nonDemo {
+			return fail(fmt.Errorf("STAGING_DISABLE_2FA=true refused: database contains a non-demo tenant"))
+		}
+	}
 	deps := auth.Deps{DB: db.Bind(appPool), Origins: cfg.PortalOrigins(), OTP: keys, Device: device,
 		Limits:         auth.NewLimits(clock.System{}),
 		TrustedProxies: cfg.TrustedProxyPrefixes()}
+	if err := auth.ConfigureStagingZero2FA(ctx, &deps, auth.StagingConfig{
+		AppEnv: string(cfg.AppEnv), Enabled: cfg.StagingDisable2FA, HasNonDemoTenant: hasNonDemo,
+	}); err != nil {
+		return fail(err)
+	}
 	// Passkeys are bound to the bare portal host (RP ID): /admin is served there today, and a later admin.<host>
 	// may use its parent as RP ID, so a move would not need every admin to enrol again.
 	rpID := cfg.AppDomain
@@ -119,7 +152,10 @@ func setup(ctx context.Context, cfg config.Config, log *slog.Logger) (*app.Runti
 		rpID = "localhost" // APP_ENV=local (validated): the Vite dev origin
 	}
 	admin, err := adminauth.NewDeps(inPlatform, inPlatformRead, rpID, cfg.PortalOrigins(), cfg.AdminSessionHours,
-		cfg.TrustedProxyPrefixes(), clock.System{})
+		cfg.TrustedProxyPrefixes(), clock.System{}, adminauth.StagingConfig{
+			AppEnv: string(cfg.AppEnv), Enabled: cfg.StagingDisable2FA, DemoPassword: cfg.DemoPassword,
+			HasNonDemoTenant: hasNonDemo, Clock: clock.System{},
+		})
 	if err != nil {
 		return fail(err)
 	}

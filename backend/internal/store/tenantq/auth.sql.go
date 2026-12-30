@@ -139,7 +139,7 @@ func (q *Queries) CreateSession(ctx context.Context, arg CreateSessionParams) (i
 }
 
 const currentSchool = `-- name: CurrentSchool :one
-SELECT id, code, display_name, institution_kind FROM tenants WHERE id = app_tenant()
+SELECT id, code, display_name, institution_kind, is_demo FROM tenants WHERE id = app_tenant()
 `
 
 type CurrentSchoolRow struct {
@@ -147,6 +147,7 @@ type CurrentSchoolRow struct {
 	Code            string
 	DisplayName     string
 	InstitutionKind string
+	IsDemo          bool
 }
 
 // Login response: the school the session belongs to (RLS shows only the current tenant's row).
@@ -158,6 +159,7 @@ func (q *Queries) CurrentSchool(ctx context.Context) (CurrentSchoolRow, error) {
 		&i.Code,
 		&i.DisplayName,
 		&i.InstitutionKind,
+		&i.IsDemo,
 	)
 	return i, err
 }
@@ -305,6 +307,38 @@ type InsertAuditParams struct {
 func (q *Queries) InsertAudit(ctx context.Context, arg InsertAuditParams) error {
 	_, err := q.db.Exec(ctx, insertAudit,
 		arg.UserID,
+		arg.Action,
+		arg.Entity,
+		arg.EntityID,
+		arg.Summary,
+		arg.Ip,
+		arg.RequestID,
+	)
+	return err
+}
+
+const insertPrincipalAudit = `-- name: InsertPrincipalAudit :exec
+INSERT INTO audit_log (tenant_id, guardian_id, student_id, action, entity, entity_id, summary, ip, request_id)
+VALUES (app_tenant(), $1, $2, $3, $4, $5,
+        $6, $7, $8)
+`
+
+type InsertPrincipalAuditParams struct {
+	GuardianID *int64
+	StudentID  *int64
+	Action     string
+	Entity     string
+	EntityID   *int64
+	Summary    string
+	Ip         *netip.Addr
+	RequestID  *string
+}
+
+// Staging direct sign-in audit row for a guardian or student session (docs/02 A46, M12.0).
+func (q *Queries) InsertPrincipalAudit(ctx context.Context, arg InsertPrincipalAuditParams) error {
+	_, err := q.db.Exec(ctx, insertPrincipalAudit,
+		arg.GuardianID,
+		arg.StudentID,
 		arg.Action,
 		arg.Entity,
 		arg.EntityID,

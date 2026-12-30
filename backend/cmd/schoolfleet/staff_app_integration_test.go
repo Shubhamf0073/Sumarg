@@ -281,6 +281,7 @@ func TestStaffAppAlerts(t *testing.T) {
 
 // staffAppAllowed: the only operations a staff app session may get past the permission check on (M8R.27).
 var staffAppAllowed = map[string]bool{
+	"GET " + auth.PathAuthConfig:        true,
 	"GET " + auth.PathMe:                true,
 	"POST " + auth.PathLogout:           true,
 	"POST " + auth.PathPushToken:        true,

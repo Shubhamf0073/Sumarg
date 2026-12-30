@@ -21,26 +21,30 @@ import (
 	"net/http"
 	"net/netip"
 	"slices"
+	"time"
 
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/go-webauthn/webauthn/protocol"
 	"github.com/go-webauthn/webauthn/webauthn"
 	"github.com/jackc/pgx/v5"
 
+	"github.com/Shubhamf0073/previa-school-fleet/backend/internal/store/platformq"
 	"github.com/Shubhamf0073/previa-school-fleet/backend/platform/clock"
+	base "github.com/Shubhamf0073/previa-school-fleet/backend/platform/config"
 	"github.com/Shubhamf0073/previa-school-fleet/backend/platform/httpx"
 	"github.com/Shubhamf0073/previa-school-fleet/backend/platform/ratelimit"
 )
 
 // Paths, shared with the router in cmd/schoolfleet.
 const (
-	PathPrefix      = "/api/admin/"
-	PathLoginBegin  = "/api/admin/auth/login/begin"
-	PathLoginFinish = "/api/admin/auth/login/finish"
-	PathEnrolBegin  = "/api/admin/auth/enrol/begin"
-	PathEnrolFinish = "/api/admin/auth/enrol/finish"
-	PathLogout      = "/api/admin/auth/logout"
-	PathMe          = "/api/admin/me"
+	PathPrefix       = "/api/admin/"
+	PathLoginBegin   = "/api/admin/auth/login/begin"
+	PathLoginFinish  = "/api/admin/auth/login/finish"
+	PathStagingLogin = "/api/admin/auth/staging-login"
+	PathEnrolBegin   = "/api/admin/auth/enrol/begin"
+	PathEnrolFinish  = "/api/admin/auth/enrol/finish"
+	PathLogout       = "/api/admin/auth/logout"
+	PathMe           = "/api/admin/me"
 )
 
 // Cookie names. __Host- keeps them Secure, host-only and on Path=/ (a sibling subdomain can't plant one).
@@ -65,6 +69,9 @@ var (
 	ErrUnauthenticated = httpx.NewError(http.StatusUnauthorized, "unauthenticated", "Please sign in.")
 	ErrSignInFailed    = httpx.NewError(http.StatusUnauthorized, "sign_in_failed",
 		"That passkey could not be verified. Please try again.")
+	ErrInvalidCredentials = httpx.NewError(http.StatusUnauthorized, "invalid_credentials",
+		"Email or password is not right.")
+	ErrNotFound  = httpx.NewError(http.StatusNotFound, "not_found", "Not found.")
 	ErrEnrolment = httpx.NewError(http.StatusGone, "enrolment_invalid",
 		"This enrolment link has expired or was already used. Ask a Previa superadmin for a new one.")
 	ErrCSRF = httpx.NewError(http.StatusForbidden, "csrf_failed",
@@ -94,18 +101,130 @@ type Deps struct {
 	Ceremonies *Ceremonies
 	// Limit caps ceremonies begun and finished per client address; nil allows all (tests only).
 	Limit *ratelimit.Limiter
+	// EmailLimit caps staging direct admin login attempts per normalized email; nil allows all (tests only).
+	EmailLimit *ratelimit.Limiter
+	// StagingFailLimit caps failed staging direct admin logins process-wide across all IPs/emails; nil allows all.
+	StagingFailLimit *ratelimit.Limiter
+	// AppEnv and StagingDisable2FA govern staging direct admin login (docs/02 A46, M12.0).
+	AppEnv            string
+	StagingDisable2FA bool
+	// DemoPasswordHash is sha256(DEMO_PASSWORD) when staging zero-2FA is enabled.
+	DemoPasswordHash [32]byte
+	// HasNonDemoTenant overrides the default DBRead check in unit tests when non-nil.
+	HasNonDemoTenant func(ctx context.Context) (bool, error)
+}
+
+// StagingConfig enables staging zero-2FA direct admin login (docs/02 A46, M12.0).
+type StagingConfig struct {
+	AppEnv           string
+	Enabled          bool
+	DemoPassword     base.Secret
+	HasNonDemoTenant func(ctx context.Context) (bool, error)
+	Clock            clock.Clock
 }
 
 // NewDeps fills the parts of Deps that hold state: the WebAuthn relying party (rpID is the bare host, "localhost"
 // locally), the ceremony store and the per-address limit (30 ceremony steps per 10 minutes).
+// If stagingOpts is supplied with Enabled=true, AppEnv must equal "staging", DemoPassword must be valid, and the
+// database must hold zero non-demo tenants (hard fence, docs/02 A46).
 func NewDeps(db, dbRead InPlatform, rpID string, origins []string, sessionHours int, trusted []netip.Prefix,
-	c clock.Clock) (Deps, error) {
+	c clock.Clock, stagingOpts ...StagingConfig) (Deps, error) {
 	wa, err := NewWebAuthn(rpID, origins)
 	if err != nil {
 		return Deps{}, err
 	}
-	return Deps{DB: db, DBRead: dbRead, WebAuthn: wa, Origins: origins, SessionHours: sessionHours, TrustedProxies: trusted,
-		Ceremonies: NewCeremonies(c), Limit: ratelimit.New(c, 30, ceremonyWindow)}, nil
+	d := Deps{DB: db, DBRead: dbRead, WebAuthn: wa, Origins: origins, SessionHours: sessionHours, TrustedProxies: trusted,
+		Ceremonies: NewCeremonies(c), Limit: ratelimit.New(c, 30, ceremonyWindow),
+		EmailLimit:       ratelimit.New(c, 10, 10*time.Minute),
+		StagingFailLimit: ratelimit.New(c, 30, 10*time.Minute)}
+	if len(stagingOpts) > 0 {
+		sc := stagingOpts[0]
+		if sc.Clock == nil {
+			sc.Clock = c
+		}
+		if err := ConfigureStagingZero2FA(context.Background(), &d, sc); err != nil {
+			return Deps{}, err
+		}
+	}
+	return d, nil
+}
+
+// ConfigureStagingZero2FA validates and installs staging zero-2FA direct login on d. It refuses immediately
+// whenever Enabled is true and AppEnv != "staging", DemoPassword is weak/placeholder, or any non-demo tenant exists.
+func ConfigureStagingZero2FA(ctx context.Context, d *Deps, sc StagingConfig) error {
+	d.AppEnv = sc.AppEnv
+	d.StagingDisable2FA = sc.Enabled
+	d.HasNonDemoTenant = sc.HasNonDemoTenant
+	if !sc.Enabled {
+		return nil
+	}
+	if sc.AppEnv != string(base.EnvStaging) {
+		return fmt.Errorf("adminauth: STAGING_DISABLE_2FA=true refused outside APP_ENV=staging (got %q)", sc.AppEnv)
+	}
+	pw := sc.DemoPassword.Reveal()
+	if pw == "" || len(pw) < 8 || pw == "__GENERATE_DEMO__" { // #nosec G101 -- placeholder check, not a secret
+		return errors.New("adminauth: DEMO_PASSWORD must be at least 8 bytes and not __GENERATE_DEMO__ when STAGING_DISABLE_2FA=true")
+	}
+	d.DemoPasswordHash = sha256.Sum256([]byte(pw))
+	if sc.Clock != nil {
+		if d.EmailLimit == nil {
+			d.EmailLimit = ratelimit.New(sc.Clock, 10, 10*time.Minute)
+		}
+		if d.StagingFailLimit == nil {
+			d.StagingFailLimit = ratelimit.New(sc.Clock, 30, 10*time.Minute)
+		}
+	}
+	nonDemo, err := d.hasNonDemoTenant(ctx)
+	if err != nil {
+		return fmt.Errorf("adminauth: staging zero-2FA tenant check: %w", err)
+	}
+	if nonDemo {
+		return errors.New("adminauth: STAGING_DISABLE_2FA=true refused because a non-demo tenant exists")
+	}
+	return nil
+}
+
+func (d Deps) hasNonDemoTenant(ctx context.Context) (bool, error) {
+	if d.HasNonDemoTenant != nil {
+		return d.HasNonDemoTenant(ctx)
+	}
+	read := d.DBRead
+	if read == nil {
+		read = d.DB
+	}
+	if read == nil {
+		return true, errors.New("adminauth: no platform database pool for non-demo tenant check")
+	}
+	var exists bool
+	if err := read(ctx, func(tx pgx.Tx) error {
+		var err error
+		exists, err = platformq.New(tx).HasNonDemoTenant(ctx)
+		return err
+	}); err != nil {
+		return true, fmt.Errorf("adminauth: has non-demo tenant: %w", err)
+	}
+	return exists, nil
+}
+
+// stagingZero2FA reports whether staging zero-2FA is active right now (re-checking the DB fence on every call).
+func (d Deps) stagingZero2FA(ctx context.Context) (bool, error) {
+	if !d.StagingDisable2FA || d.AppEnv != string(base.EnvStaging) {
+		return false, nil
+	}
+	nonDemo, err := d.hasNonDemoTenant(ctx)
+	if err != nil {
+		return false, err
+	}
+	return !nonDemo, nil
+}
+
+// StagingDisable2FA reports whether STAGING_DISABLE_2FA is enabled on this server's admin config.
+func StagingDisable2FA(ctx context.Context) bool {
+	d, err := depsFrom(ctx)
+	if err != nil {
+		return false
+	}
+	return d.StagingDisable2FA && d.AppEnv == string(base.EnvStaging)
 }
 
 // NewWebAuthn is the relying party: passkeys bound to rpID, accepted only from origins.

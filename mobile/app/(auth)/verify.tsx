@@ -56,7 +56,8 @@ export default function Verify() {
     resend.mutate(
       { school_code, mobile },
       {
-        onSuccess: () => {
+        onSuccess: (res) => {
+          if (res?.stagingDirect) return;
           setCode("");
           verify.reset();
           setWait(RESEND_AFTER);

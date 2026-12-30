@@ -4,10 +4,12 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/base64"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
 	"net/netip"
+	"reflect"
 	"strings"
 
 	"github.com/danielgtaylor/huma/v2"
@@ -21,8 +23,9 @@ import (
 
 // Paths, shared with the router in cmd/schoolfleet, which decides what each one runs behind.
 const (
-	PathLogin = "/api/auth/login"
-	PathPIN   = "/api/auth/app/pin"
+	PathAuthConfig = "/api/auth/config"
+	PathLogin      = "/api/auth/login"
+	PathPIN        = "/api/auth/app/pin"
 	// PathStaffApp is the staff app's sign-in: the portal password, bound to the install (M8R.27).
 	PathStaffApp = "/api/auth/app/password"
 	PathLogout   = "/api/auth/logout"
@@ -41,6 +44,10 @@ func Register(api huma.API) {
 	registerSetPassword(api)
 	registerChangeSecret(api)
 	huma.Register(api, huma.Operation{
+		OperationID: "auth-config", Method: http.MethodGet, Path: PathAuthConfig, Tags: []string{"auth"},
+		Summary: "Public auth policy flags (staging_disable_2fa is true only on APP_ENV=staging with STAGING_DISABLE_2FA=true and zero non-demo tenants)",
+	}, authConfigHandler)
+	huma.Register(api, huma.Operation{
 		OperationID: "auth-login", Method: http.MethodPost, Path: PathLogin, Tags: []string{"auth"},
 		Summary: "Portal sign-in: school code, mobile and password → session cookie",
 		Errors:  []int{http.StatusUnauthorized, http.StatusForbidden, http.StatusLocked},
@@ -56,12 +63,21 @@ func Register(api huma.API) {
 			"bearer token bound to the install (7 days, not renewed); alerts inbox and pushes only",
 		Errors: []int{http.StatusUnauthorized, http.StatusForbidden, http.StatusLocked},
 	}, staffAppLogin)
+	otpSendSchema := huma.SchemaFromType(api.OpenAPI().Components.Schemas, reflect.TypeOf(otpSendBody{}))
+	otpResponses := map[string]*huma.Response{
+		"200": {Description: "Staging zero-2FA direct session", Content: map[string]*huma.MediaType{"application/json": {Schema: otpSendSchema}}},
+		"202": {Description: "Accepted (empty body; SMS queued only for invited guardians)"},
+	}
+	studentOtpResponses := map[string]*huma.Response{
+		"200": {Description: "OK (empty body anti-oracle, or staging_direct session on staging zero-2FA)", Content: map[string]*huma.MediaType{"application/json": {Schema: otpSendSchema}}},
+	}
 	huma.Register(api, huma.Operation{
 		OperationID: "auth-otp", Method: http.MethodPost, Path: PathOTP, Tags: []string{"auth"},
 		Summary: "Parent app sign-in, step 1: school code and mobile → an SMS code to invited guardians " +
-			"(202 for every mobile)",
+			"(202 for every mobile); on staging zero-2FA with install_id returns 200 staging_direct session",
 		DefaultStatus: http.StatusAccepted,
-		Errors:        []int{http.StatusTooManyRequests},
+		Responses:     otpResponses,
+		Errors:        []int{http.StatusUnauthorized, http.StatusLocked, http.StatusUnprocessableEntity, http.StatusTooManyRequests},
 	}, otpRequestHandler)
 	huma.Register(api, huma.Operation{
 		OperationID: "auth-otp-verify", Method: http.MethodPost, Path: PathOTPVerify, Tags: []string{"auth"},
@@ -71,9 +87,10 @@ func Register(api huma.API) {
 	huma.Register(api, huma.Operation{
 		OperationID: "student-otp-send", Method: http.MethodPost, Path: PathStudentOTPSend, Tags: []string{"student"},
 		Summary: "Student app sign-in, step 1: school code and mobile → scoped SMS code when enabled and eligible " +
-			"(200 always, anti-oracle)",
+			"(200 always, anti-oracle); on staging zero-2FA with install_id returns 200 staging_direct session",
 		DefaultStatus: http.StatusOK,
-		Errors:        []int{http.StatusTooManyRequests},
+		Responses:     studentOtpResponses,
+		Errors:        []int{http.StatusUnauthorized, http.StatusLocked, http.StatusUnprocessableEntity, http.StatusTooManyRequests},
 	}, studentOTPSendHandler)
 	huma.Register(api, huma.Operation{
 		OperationID: "student-otp-verify", Method: http.MethodPost, Path: PathStudentOTPVerify, Tags: []string{"student"},
@@ -203,6 +220,28 @@ func (c *clientInfo) resolve(ctx huma.Context) {
 		trusted = d.TrustedProxies
 	}
 	c.ip = httpx.ClientIP(ctx.RemoteAddr(), ctx.Header("X-Forwarded-For"), trusted)
+}
+
+// ── public auth config (M12.0, A46) ──
+
+type authConfigOut struct {
+	Body struct {
+		StagingDisable2FA bool `json:"staging_disable_2fa" doc:"true only on APP_ENV=staging with STAGING_DISABLE_2FA=true and zero non-demo tenants"`
+	}
+}
+
+func authConfigHandler(ctx context.Context, _ *struct{}) (*authConfigOut, error) {
+	d, err := depsFrom(ctx)
+	if err != nil {
+		return nil, err
+	}
+	enabled, err := d.StagingZero2FAEnabled(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := &authConfigOut{}
+	out.Body.StagingDisable2FA = enabled
+	return out, nil
 }
 
 // ── portal login ──
@@ -356,21 +395,101 @@ func staffAppLogin(ctx context.Context, in *staffAppLoginIn) (*pinLoginOut, erro
 // ── parent app OTP ──
 
 type otpRequestIn struct {
-	Body struct {
+	Authorization string `header:"Authorization" doc:"an earlier token on this install, if any: revoked on staging direct login"`
+	InstallHeader string `header:"X-Install-Id" doc:"optional fallback install id for staging zero-2FA direct login"`
+	Body          struct {
 		SchoolCode string `json:"school_code" pattern:"^[A-Za-z0-9-]{3,30}$"`
 		Mobile     string `json:"mobile" pattern:"^[6-9][0-9]{9}$"`
+		InstallID  string `json:"install_id,omitempty" pattern:"^[A-Za-z0-9-]{16,64}$" required:"false" doc:"optional install id for staging zero-2FA 1-step login (docs/02 A46)"`
 	}
 	client clientInfo
 }
 
 func (in *otpRequestIn) Resolve(ctx huma.Context) []error { in.client.resolve(ctx); return nil }
 
-func otpRequestHandler(ctx context.Context, in *otpRequestIn) (*struct{}, error) {
+type otpSendBody struct {
+	StagingDirect bool          `json:"staging_direct,omitempty" doc:"true when staging zero-2FA issued a session directly without sending an OTP"`
+	Token         string        `json:"token,omitempty" doc:"present when staging_direct=true; same bearer token as /otp/verify"`
+	Client        string        `json:"client,omitempty" enum:"web,driver_app,parent_app,staff_app,student_app"`
+	Guardian      *guardianBody `json:"guardian,omitempty"`
+	Student       *studentBody  `json:"student,omitempty"`
+	School        *schoolBody   `json:"school,omitempty"`
+	ReadOnly      *bool         `json:"read_only,omitempty"`
+	Permissions   []string      `json:"permissions,omitempty"`
+}
+
+func otpStream(status int, body *otpSendBody) *huma.StreamResponse {
+	return &huma.StreamResponse{
+		Body: func(ctx huma.Context) {
+			ctx.SetStatus(status)
+			if body == nil {
+				return
+			}
+			ctx.SetHeader("Content-Type", "application/json")
+			_ = json.NewEncoder(ctx.BodyWriter()).Encode(body)
+		},
+	}
+}
+
+func stagingDirectBody(res *loginResult) *otpSendBody {
+	m := meFrom(&res.Principal)
+	ro := m.ReadOnly
+	return &otpSendBody{
+		StagingDirect: true,
+		Token:         res.Token,
+		Client:        m.Client,
+		Guardian:      m.Guardian,
+		Student:       m.Student,
+		School:        &m.School,
+		ReadOnly:      &ro,
+		Permissions:   m.Permissions,
+	}
+}
+
+func resolveOptionalInstallID(bodyID, headerID string) (string, error) {
+	id := strings.TrimSpace(bodyID)
+	if id == "" {
+		id = strings.TrimSpace(headerID)
+	}
+	if id == "" {
+		return "", nil
+	}
+	if !installIDRE.MatchString(id) {
+		return "", errInvalidInstallID
+	}
+	return id, nil
+}
+
+func otpRequestHandler(ctx context.Context, in *otpRequestIn) (*huma.StreamResponse, error) {
 	d, err := depsFrom(ctx)
 	if err != nil {
 		return nil, err
 	}
-	return nil, requestOTP(ctx, d, otpRequest{SchoolCode: in.Body.SchoolCode, Mobile: in.Body.Mobile, IP: in.client.ip})
+	enabled, err := d.StagingZero2FAEnabled(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if enabled {
+		installID, err := resolveOptionalInstallID(in.Body.InstallID, in.InstallHeader)
+		if err != nil {
+			return nil, err
+		}
+		if installID != "" {
+			presented, _ := strings.CutPrefix(in.Authorization, "Bearer ")
+			res, err := stagingDirectParentLogin(ctx, d, otpVerify{
+				SchoolCode: in.Body.SchoolCode, Mobile: in.Body.Mobile, InstallID: installID,
+				Presented: presented, IP: in.client.ip, UserAgent: in.client.userAgent,
+			})
+			if err != nil {
+				return nil, err
+			}
+			return otpStream(http.StatusOK, stagingDirectBody(res)), nil
+		}
+	}
+	if err := requestOTP(ctx, d, otpRequest{SchoolCode: in.Body.SchoolCode, Mobile: in.Body.Mobile, IP: in.client.ip}); err != nil {
+		return nil, err
+	}
+	return otpStream(http.StatusAccepted, nil), nil
 }
 
 type otpVerifyIn struct {
@@ -406,12 +525,36 @@ func otpVerifyHandler(ctx context.Context, in *otpVerifyIn) (*pinLoginOut, error
 
 // ── student app OTP (M8R.33) ──
 
-func studentOTPSendHandler(ctx context.Context, in *otpRequestIn) (*struct{}, error) {
+func studentOTPSendHandler(ctx context.Context, in *otpRequestIn) (*huma.StreamResponse, error) {
 	d, err := depsFrom(ctx)
 	if err != nil {
 		return nil, err
 	}
-	return nil, requestStudentOTP(ctx, d, otpRequest{SchoolCode: in.Body.SchoolCode, Mobile: in.Body.Mobile, IP: in.client.ip})
+	enabled, err := d.StagingZero2FAEnabled(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if enabled {
+		installID, err := resolveOptionalInstallID(in.Body.InstallID, in.InstallHeader)
+		if err != nil {
+			return nil, err
+		}
+		if installID != "" {
+			presented, _ := strings.CutPrefix(in.Authorization, "Bearer ")
+			res, err := stagingDirectStudentLogin(ctx, d, otpVerify{
+				SchoolCode: in.Body.SchoolCode, Mobile: in.Body.Mobile, InstallID: installID,
+				Presented: presented, IP: in.client.ip, UserAgent: in.client.userAgent,
+			})
+			if err != nil {
+				return nil, err
+			}
+			return otpStream(http.StatusOK, stagingDirectBody(res)), nil
+		}
+	}
+	if err := requestStudentOTP(ctx, d, otpRequest{SchoolCode: in.Body.SchoolCode, Mobile: in.Body.Mobile, IP: in.client.ip}); err != nil {
+		return nil, err
+	}
+	return otpStream(http.StatusOK, nil), nil
 }
 
 func studentOTPVerifyHandler(ctx context.Context, in *otpVerifyIn) (*pinLoginOut, error) {

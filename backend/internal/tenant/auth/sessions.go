@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/subtle"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/netip"
 	"slices"
@@ -13,6 +14,7 @@ import (
 
 	"github.com/Shubhamf0073/previa-school-fleet/backend/internal/shared/otp"
 	"github.com/Shubhamf0073/previa-school-fleet/backend/internal/store/tenantq"
+	base "github.com/Shubhamf0073/previa-school-fleet/backend/platform/config"
 	"github.com/Shubhamf0073/previa-school-fleet/backend/platform/db"
 	"github.com/Shubhamf0073/previa-school-fleet/backend/platform/httpx"
 )
@@ -50,6 +52,64 @@ type Deps struct {
 	Limits *Limits
 	// TrustedProxies: X-Forwarded-For is believed only from these peers (config.TrustedProxyPrefixes).
 	TrustedProxies []netip.Prefix
+	// AppEnv, StagingDisable2FA, and HasNonDemoTenant enforce the staging zero-2FA policy (docs/02 A46, M12.0).
+	AppEnv            string
+	StagingDisable2FA bool
+	HasNonDemoTenant  func(ctx context.Context) (bool, error)
+}
+
+// StagingConfig enables staging zero-2FA policy on tenant/auth Deps (docs/02 A46, M12.0).
+type StagingConfig struct {
+	AppEnv           string
+	Enabled          bool
+	HasNonDemoTenant func(ctx context.Context) (bool, error)
+}
+
+// ConfigureStagingZero2FA validates and applies staging zero-2FA settings on d. It refuses immediately whenever
+// Enabled is true and AppEnv != "staging", HasNonDemoTenant is unset, or any non-demo tenant exists.
+func ConfigureStagingZero2FA(ctx context.Context, d *Deps, sc StagingConfig) error {
+	d.AppEnv = sc.AppEnv
+	d.StagingDisable2FA = sc.Enabled
+	d.HasNonDemoTenant = sc.HasNonDemoTenant
+	if !sc.Enabled {
+		return nil
+	}
+	if sc.AppEnv != string(base.EnvStaging) {
+		return fmt.Errorf("auth: STAGING_DISABLE_2FA=true refused outside APP_ENV=staging (got %q)", sc.AppEnv)
+	}
+	if sc.HasNonDemoTenant == nil {
+		return errors.New("auth: HasNonDemoTenant check is required when STAGING_DISABLE_2FA=true")
+	}
+	nonDemo, err := sc.HasNonDemoTenant(ctx)
+	if err != nil {
+		return fmt.Errorf("auth: staging zero-2FA tenant check: %w", err)
+	}
+	if nonDemo {
+		return errors.New("auth: STAGING_DISABLE_2FA=true refused because a non-demo tenant exists")
+	}
+	return nil
+}
+
+// StagingZero2FAEnabled reports whether staging zero-2FA is active right now, re-checking the non-demo tenant
+// fence on every call (zero TOCTOU, docs/02 A46).
+func (d Deps) StagingZero2FAEnabled(ctx context.Context) (bool, error) {
+	if !d.StagingDisable2FA || d.AppEnv != string(base.EnvStaging) || d.HasNonDemoTenant == nil {
+		return false, nil
+	}
+	nonDemo, err := d.HasNonDemoTenant(ctx)
+	if err != nil {
+		return false, fmt.Errorf("auth: staging zero-2FA fence: %w", err)
+	}
+	return !nonDemo, nil
+}
+
+// StagingZero2FAEnabled reports whether staging zero-2FA is active on the request's auth Deps.
+func StagingZero2FAEnabled(ctx context.Context) (bool, error) {
+	d, err := depsFrom(ctx)
+	if err != nil {
+		return false, err
+	}
+	return d.StagingZero2FAEnabled(ctx)
 }
 
 type depsKey struct{}

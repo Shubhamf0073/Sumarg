@@ -361,7 +361,7 @@ type PlatformSession struct {
 	ID             int64
 	TokenHash      []byte
 	PlatformUserID int64
-	PasskeyID      int64
+	PasskeyID      *int64
 	CreatedAt      time.Time
 	LastSeenAt     time.Time
 	ExpiresAt      time.Time

@@ -84,6 +84,12 @@ type Config struct {
 	// AdminSessionHours is how long a Previa admin's passkey session lasts, absolute (docs/02 A24). 1–24.
 	AdminSessionHours int `env:"ADMIN_SESSION_HOURS" envDefault:"12"`
 
+	// StagingDisable2FA removes 2FA, WebAuthn passkey prompts on /admin, and multi-step OTP challenges on staging
+	// demo tenants (docs/02 A46, M12.0). Hard-refused outside APP_ENV=staging or whenever any non-demo tenant exists.
+	StagingDisable2FA bool `env:"STAGING_DISABLE_2FA" envDefault:"false"`
+	// DemoPassword is the shared staging demo login password (also accepted for seeded /admin staging direct login).
+	DemoPassword base.Secret `env:"DEMO_PASSWORD"`
+
 	// SecretsKey encrypts secrets stored in the database (64 hex characters = 32 bytes).
 	SecretsKey base.Secret `env:"SECRETS_KEY,required,notEmpty"`
 
@@ -163,8 +169,29 @@ func (c Config) Validate() error {
 
 	errs = append(errs, c.validateSecretsKey(local), c.validateMQTT(local, staging), c.validateSMS(local, staging),
 		c.validatePush(local, staging), c.validateMaps(local || staging), c.validateAppDomain(local), c.validateTrustedProxies(local),
-		c.validateFilesDir(local))
+		c.validateFilesDir(local), c.validateStagingZero2FA(staging))
 	return errors.Join(errs...)
+}
+
+func (c Config) validateStagingZero2FA(staging bool) error {
+	if !c.StagingDisable2FA {
+		return nil
+	}
+	var errs []error
+	if !staging {
+		errs = append(errs, fmt.Errorf("STAGING_DISABLE_2FA=true is only allowed when APP_ENV=staging (got %s)", c.AppEnv))
+	}
+	pw := c.DemoPassword.Reveal()
+	if pw == "" || len(pw) < 8 || pw == "__GENERATE_DEMO__" { // #nosec G101 -- placeholder check, not a secret
+		errs = append(errs, errors.New("DEMO_PASSWORD must be at least 8 bytes and not the placeholder __GENERATE_DEMO__ when STAGING_DISABLE_2FA=true"))
+	}
+	return errors.Join(errs...)
+}
+
+// StagingZero2FA reports whether config enables staging zero-2FA policy (docs/02 A46). Callers must also check
+// !HasNonDemoTenant in the database at startup and per request.
+func (c Config) StagingZero2FA() bool {
+	return c.AppEnv == base.EnvStaging && c.StagingDisable2FA
 }
 
 func (c Config) validateFilesDir(local bool) error {

@@ -6,6 +6,7 @@ import {
   normalise,
   SCHOOL_CODE_RE,
   SignInError,
+  useAuthConfig,
   useRequestCode,
   useRequestStudentCode,
 } from "../../src/api/auth";
@@ -19,12 +20,14 @@ import {
 import { Text } from "../../src/ui/text";
 import { useTheme } from "../../src/ui/theme";
 
-/** Parent & student sign-in, step 1: institution code and mobile → an SMS code. */
+/** Parent & student sign-in, step 1: institution code and mobile → OTP (or direct staging sign-in). */
 export default function Login() {
   const router = useRouter();
   const params = useLocalSearchParams<{ role?: string }>();
   const theme = useTheme();
   const f = useFormStyles(theme);
+  const authConfig = useAuthConfig();
+  const stagingDirect = authConfig.data?.staging_disable_2fa === true;
   const [role, setRole] = useState<"parent" | "student">(
     params.role === "student" ? "student" : "parent",
   );
@@ -53,8 +56,10 @@ export default function Login() {
   const submit = () => {
     if (!valid || request.isPending) return;
     request.mutate(input, {
-      onSuccess: () =>
-        router.push({ pathname: "/(auth)/verify", params: { ...input, role } }),
+      onSuccess: (res) => {
+        if (res.stagingDirect) return;
+        router.push({ pathname: "/(auth)/verify", params: { ...input, role } });
+      },
     });
   };
   const err = request.error instanceof SignInError ? request.error.key : null;
@@ -63,8 +68,36 @@ export default function Login() {
     <AuthShell roleLabel={t(role === "student" ? "auth.role.student" : "auth.role.parent")}>
       <RoleSwitcher active={role} onSelect={onRoleSelect} />
       <Text style={f.title}>{t("auth.title")}</Text>
+      {stagingDirect && (
+        <Text
+          style={{
+            alignSelf: "flex-start",
+            fontSize: 12,
+            fontWeight: "600",
+            color: theme.primaryInk,
+            backgroundColor: theme.surfaceSubtle,
+            borderColor: theme.border,
+            borderWidth: 1,
+            borderRadius: 999,
+            paddingHorizontal: 10,
+            paddingVertical: 4,
+            marginBottom: 8,
+            overflow: "hidden",
+          }}
+        >
+          {t("auth.stagingNo2fa")}
+        </Text>
+      )}
       <Text style={f.sub}>
-        {t(role === "student" ? "auth.studentSubtitle" : "auth.parentSubtitle")}
+        {t(
+          stagingDirect
+            ? role === "student"
+              ? "auth.studentDirectSubtitle"
+              : "auth.parentDirectSubtitle"
+            : role === "student"
+              ? "auth.studentSubtitle"
+              : "auth.parentSubtitle",
+        )}
       </Text>
 
       <Text style={f.label}>{t("auth.schoolCode")}</Text>
@@ -115,7 +148,9 @@ export default function Login() {
         {request.isPending ? (
           <ActivityIndicator color={theme.primaryOnFill} />
         ) : (
-          <Text style={f.buttonText}>{t("auth.sendCode")}</Text>
+          <Text style={f.buttonText}>
+            {t(stagingDirect ? "auth.signInDirect" : "auth.sendCode")}
+          </Text>
         )}
       </Pressable>
     </AuthShell>

@@ -69,7 +69,7 @@ RETURNING id
 type CreatePlatformSessionParams struct {
 	TokenHash      []byte
 	PlatformUserID int64
-	PasskeyID      int64
+	PasskeyID      *int64
 	LifetimeHours  int32
 	Ip             *netip.Addr
 	UserAgent      *string
@@ -153,9 +153,11 @@ SELECT s.id, u.id AS user_id, u.name, u.email, u.role,
        (s.last_seen_at < now() - interval '5 minutes')::boolean AS touch_due
 FROM platform_sessions s
 JOIN platform_users u ON u.id = s.platform_user_id
-JOIN platform_passkeys p ON p.id = s.passkey_id
+LEFT JOIN platform_passkeys p ON p.id = s.passkey_id
 WHERE s.token_hash = $1 AND s.revoked_at IS NULL AND s.expires_at > now()
-  AND u.is_active AND p.revoked_at IS NULL
+  AND u.is_active
+  AND ((s.passkey_id IS NOT NULL AND p.id IS NOT NULL AND p.platform_user_id = s.platform_user_id AND p.revoked_at IS NULL)
+       OR ($2::boolean AND s.passkey_id IS NULL))
 `
 
 type GetPlatformSessionRow struct {
@@ -168,9 +170,10 @@ type GetPlatformSessionRow struct {
 }
 
 // Every admin request. Ends when it expires (ADMIN_SESSION_HOURS, absolute), is revoked, or its user is deactivated
-// or its passkey revoked.
-func (q *Queries) GetPlatformSession(ctx context.Context, tokenHash []byte) (GetPlatformSessionRow, error) {
-	row := q.db.QueryRow(ctx, getPlatformSession, tokenHash)
+// or its passkey revoked. Passwordless sessions (passkey_id IS NULL) are accepted ONLY while staging zero-2FA is
+// active (docs/02 A46, M12.0).
+func (q *Queries) GetPlatformSession(ctx context.Context, tokenHash []byte, allowPasswordless bool) (GetPlatformSessionRow, error) {
+	row := q.db.QueryRow(ctx, getPlatformSession, tokenHash, allowPasswordless)
 	var i GetPlatformSessionRow
 	err := row.Scan(
 		&i.ID,
@@ -205,6 +208,46 @@ func (q *Queries) GetPlatformUser(ctx context.Context, id int64) (GetPlatformUse
 		&i.Role,
 	)
 	return i, err
+}
+
+const getPlatformUserByEmail = `-- name: GetPlatformUserByEmail :one
+
+SELECT id, name, email, role, is_active FROM platform_users WHERE email = $1
+`
+
+type GetPlatformUserByEmailRow struct {
+	ID       int64
+	Name     string
+	Email    string
+	Role     string
+	IsActive bool
+}
+
+// ── Passkeys ──
+// Staging direct admin sign-in (docs/02 A46, M12.0): look up a platform user by normalized lowercase email.
+func (q *Queries) GetPlatformUserByEmail(ctx context.Context, email string) (GetPlatformUserByEmailRow, error) {
+	row := q.db.QueryRow(ctx, getPlatformUserByEmail, email)
+	var i GetPlatformUserByEmailRow
+	err := row.Scan(
+		&i.ID,
+		&i.Name,
+		&i.Email,
+		&i.Role,
+		&i.IsActive,
+	)
+	return i, err
+}
+
+const hasNonDemoTenant = `-- name: HasNonDemoTenant :one
+SELECT EXISTS (SELECT 1 FROM tenants WHERE NOT is_demo)::boolean
+`
+
+// Staging zero-2FA hard fence (docs/02 A46, M12.0): true whenever any non-demo tenant exists.
+func (q *Queries) HasNonDemoTenant(ctx context.Context) (bool, error) {
+	row := q.db.QueryRow(ctx, hasNonDemoTenant)
+	var column_1 bool
+	err := row.Scan(&column_1)
+	return column_1, err
 }
 
 const insertPlatformAudit = `-- name: InsertPlatformAudit :exec
@@ -244,13 +287,11 @@ func (q *Queries) InsertPlatformAudit(ctx context.Context, arg InsertPlatformAud
 }
 
 const listUserCredentials = `-- name: ListUserCredentials :many
-
 SELECT credential FROM platform_passkeys
 WHERE platform_user_id = $1 AND revoked_at IS NULL
 ORDER BY id
 `
 
-// ── Passkeys ──
 // Registration excludes the user's existing passkeys (an authenticator can't enrol twice).
 func (q *Queries) ListUserCredentials(ctx context.Context, platformUserID int64) ([][]byte, error) {
 	rows, err := q.db.Query(ctx, listUserCredentials, platformUserID)

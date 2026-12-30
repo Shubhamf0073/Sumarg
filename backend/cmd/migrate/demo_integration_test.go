@@ -11,6 +11,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
+	"github.com/Shubhamf0073/previa-school-fleet/backend/internal/admin/adminauth"
 	"github.com/Shubhamf0073/previa-school-fleet/backend/platform/argon2id"
 )
 
@@ -328,5 +329,43 @@ func TestRefreshDemoLive(t *testing.T) {
 			t.Fatalf("%s live state wrong: liveOn=%v units=%d started=%d fixes=%d boardings=%d (want %d buses)",
 				tc.name, liveOn, units, startedTrips, liveFixes, liveBoardings, tc.wantBus)
 		}
+	}
+}
+
+// TestSeedStagingAdmin verifies M12.0: admin@staging.sumarg.previasoftwares.com is seeded idempotently in
+// platform_users as an active superadmin.
+func TestSeedStagingAdmin(t *testing.T) {
+	url := os.Getenv("TEST_PLATFORM_URL")
+	if url == "" {
+		t.Skip("TEST_PLATFORM_URL not set")
+	}
+	ctx := t.Context()
+	conn, err := pgx.Connect(ctx, url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = conn.Close(ctx) })
+
+	first, err := seedStagingAdmin(ctx, conn)
+	if err != nil {
+		t.Fatalf("first seedStagingAdmin: %v", err)
+	}
+	second, err := seedStagingAdmin(ctx, conn)
+	if err != nil {
+		t.Fatalf("second seedStagingAdmin: %v", err)
+	}
+	if first.ID != second.ID || first.Email != StagingAdminEmail || first.Role != adminauth.RoleSuperadmin {
+		t.Fatalf("unexpected staging admin rows: first=%+v second=%+v", first, second)
+	}
+
+	var count int
+	var role string
+	var active bool
+	if err := conn.QueryRow(ctx, `SELECT count(*), min(role), bool_and(is_active)
+		FROM platform_users WHERE email = $1`, StagingAdminEmail).Scan(&count, &role, &active); err != nil {
+		t.Fatal(err)
+	}
+	if count != 1 || role != adminauth.RoleSuperadmin || !active {
+		t.Fatalf("platform_users staging admin: count=%d role=%q active=%v", count, role, active)
 	}
 }

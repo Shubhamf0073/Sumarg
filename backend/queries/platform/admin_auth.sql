@@ -42,6 +42,14 @@ SELECT id, name, email, role FROM platform_users WHERE id = @id AND is_active;
 
 -- ── Passkeys ──
 
+-- name: GetPlatformUserByEmail :one
+-- Staging direct admin sign-in (docs/02 A46, M12.0): look up a platform user by normalized lowercase email.
+SELECT id, name, email, role, is_active FROM platform_users WHERE email = @email;
+
+-- name: HasNonDemoTenant :one
+-- Staging zero-2FA hard fence (docs/02 A46, M12.0): true whenever any non-demo tenant exists.
+SELECT EXISTS (SELECT 1 FROM tenants WHERE NOT is_demo)::boolean;
+
 -- name: ListUserCredentials :many
 -- Registration excludes the user's existing passkeys (an authenticator can't enrol twice).
 SELECT credential FROM platform_passkeys
@@ -78,14 +86,17 @@ UPDATE platform_users SET last_login_at = now() WHERE id = @id;
 
 -- name: GetPlatformSession :one
 -- Every admin request. Ends when it expires (ADMIN_SESSION_HOURS, absolute), is revoked, or its user is deactivated
--- or its passkey revoked.
+-- or its passkey revoked. Passwordless sessions (passkey_id IS NULL) are accepted ONLY while staging zero-2FA is
+-- active (docs/02 A46, M12.0).
 SELECT s.id, u.id AS user_id, u.name, u.email, u.role,
        (s.last_seen_at < now() - interval '5 minutes')::boolean AS touch_due
 FROM platform_sessions s
 JOIN platform_users u ON u.id = s.platform_user_id
-JOIN platform_passkeys p ON p.id = s.passkey_id
+LEFT JOIN platform_passkeys p ON p.id = s.passkey_id
 WHERE s.token_hash = @token_hash AND s.revoked_at IS NULL AND s.expires_at > now()
-  AND u.is_active AND p.revoked_at IS NULL;
+  AND u.is_active
+  AND ((s.passkey_id IS NOT NULL AND p.id IS NOT NULL AND p.platform_user_id = s.platform_user_id AND p.revoked_at IS NULL)
+       OR (@allow_passwordless::boolean AND s.passkey_id IS NULL));
 
 -- name: TouchPlatformSession :exec
 UPDATE platform_sessions SET last_seen_at = now() WHERE id = @id AND revoked_at IS NULL;

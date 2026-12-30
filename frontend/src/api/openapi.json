@@ -678,6 +678,19 @@
         ],
         "type": "object"
       },
+      "AuthConfigOutBody": {
+        "additionalProperties": false,
+        "properties": {
+          "staging_disable_2fa": {
+            "description": "true only on APP_ENV=staging with STAGING_DISABLE_2FA=true and zero non-demo tenants",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "staging_disable_2fa"
+        ],
+        "type": "object"
+      },
       "Board": {
         "additionalProperties": false,
         "properties": {
@@ -3973,6 +3986,11 @@
       "OtpRequestInBody": {
         "additionalProperties": false,
         "properties": {
+          "install_id": {
+            "description": "optional install id for staging zero-2FA 1-step login (docs/02 A46)",
+            "pattern": "^[A-Za-z0-9-]{16,64}$",
+            "type": "string"
+          },
           "mobile": {
             "pattern": "^[6-9][0-9]{9}$",
             "type": "string"
@@ -6920,6 +6938,26 @@
         "required": [
           "onboarding_stage",
           "go_live_on"
+        ],
+        "type": "object"
+      },
+      "StagingLoginInBody": {
+        "additionalProperties": false,
+        "properties": {
+          "email": {
+            "maxLength": 254,
+            "minLength": 3,
+            "type": "string"
+          },
+          "password": {
+            "maxLength": 128,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "email",
+          "password"
         ],
         "type": "object"
       },
@@ -10044,6 +10082,120 @@
         ]
       }
     },
+    "/api/admin/auth/staging-login": {
+      "post": {
+        "operationId": "admin-staging-login",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "Origin",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "__Host-sf_admin",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StagingLoginInBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminMeBody"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "Set-Cookie": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Staging-only direct admin sign-in (docs/02 A46, M12.0): email + DEMO_PASSWORD → admin session cookie; 404 unless APP_ENV=staging, STAGING_DISABLE_2FA=true, and zero non-demo tenants",
+        "tags": [
+          "admin-auth"
+        ]
+      }
+    },
     "/api/admin/me": {
       "get": {
         "operationId": "admin-me",
@@ -11887,6 +12039,26 @@
     "/api/auth/app/otp": {
       "post": {
         "operationId": "auth-otp",
+        "parameters": [
+          {
+            "description": "an earlier token on this install, if any: revoked on staging direct login",
+            "in": "header",
+            "name": "Authorization",
+            "schema": {
+              "description": "an earlier token on this install, if any: revoked on staging direct login",
+              "type": "string"
+            }
+          },
+          {
+            "description": "optional fallback install id for staging zero-2FA direct login",
+            "in": "header",
+            "name": "X-Install-Id",
+            "schema": {
+              "description": "optional fallback install id for staging zero-2FA direct login",
+              "type": "string"
+            }
+          }
+        ],
         "requestBody": {
           "content": {
             "application/json": {
@@ -11898,8 +12070,70 @@
           "required": true
         },
         "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "client": {
+                      "enum": [
+                        "web",
+                        "driver_app",
+                        "parent_app",
+                        "staff_app",
+                        "student_app"
+                      ],
+                      "type": "string"
+                    },
+                    "guardian": {
+                      "$ref": "#/components/schemas/GuardianBody"
+                    },
+                    "permissions": {
+                      "items": {
+                        "type": "string"
+                      },
+                      "type": [
+                        "array",
+                        "null"
+                      ]
+                    },
+                    "read_only": {
+                      "type": "boolean"
+                    },
+                    "school": {
+                      "$ref": "#/components/schemas/SchoolBody"
+                    },
+                    "staging_direct": {
+                      "description": "true when staging zero-2FA issued a session directly without sending an OTP",
+                      "type": "boolean"
+                    },
+                    "student": {
+                      "$ref": "#/components/schemas/StudentBody"
+                    },
+                    "token": {
+                      "description": "present when staging_direct=true; same bearer token as /otp/verify",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Staging zero-2FA direct session"
+          },
           "202": {
-            "description": "Accepted"
+            "description": "Accepted (empty body; SMS queued only for invited guardians)"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Unauthorized"
           },
           "422": {
             "content": {
@@ -11910,6 +12144,16 @@
               }
             },
             "description": "Unprocessable Entity"
+          },
+          "423": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Locked"
           },
           "429": {
             "content": {
@@ -11932,7 +12176,7 @@
             "description": "Internal Server Error"
           }
         },
-        "summary": "Parent app sign-in, step 1: school code and mobile → an SMS code to invited guardians (202 for every mobile)",
+        "summary": "Parent app sign-in, step 1: school code and mobile → an SMS code to invited guardians (202 for every mobile); on staging zero-2FA with install_id returns 200 staging_direct session",
         "tags": [
           "auth"
         ]
@@ -12199,6 +12443,37 @@
           }
         },
         "summary": "Driver/attendant app sign-in: school code, mobile and PIN → bearer token bound to the install",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/api/auth/config": {
+      "get": {
+        "operationId": "auth-config",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthConfigOutBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Public auth policy flags (staging_disable_2fa is true only on APP_ENV=staging with STAGING_DISABLE_2FA=true and zero non-demo tenants)",
         "tags": [
           "auth"
         ]
@@ -21687,6 +21962,26 @@
     "/api/student/auth/otp/send": {
       "post": {
         "operationId": "student-otp-send",
+        "parameters": [
+          {
+            "description": "an earlier token on this install, if any: revoked on staging direct login",
+            "in": "header",
+            "name": "Authorization",
+            "schema": {
+              "description": "an earlier token on this install, if any: revoked on staging direct login",
+              "type": "string"
+            }
+          },
+          {
+            "description": "optional fallback install id for staging zero-2FA direct login",
+            "in": "header",
+            "name": "X-Install-Id",
+            "schema": {
+              "description": "optional fallback install id for staging zero-2FA direct login",
+              "type": "string"
+            }
+          }
+        ],
         "requestBody": {
           "content": {
             "application/json": {
@@ -21699,7 +21994,66 @@
         },
         "responses": {
           "200": {
-            "description": "OK"
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "client": {
+                      "enum": [
+                        "web",
+                        "driver_app",
+                        "parent_app",
+                        "staff_app",
+                        "student_app"
+                      ],
+                      "type": "string"
+                    },
+                    "guardian": {
+                      "$ref": "#/components/schemas/GuardianBody"
+                    },
+                    "permissions": {
+                      "items": {
+                        "type": "string"
+                      },
+                      "type": [
+                        "array",
+                        "null"
+                      ]
+                    },
+                    "read_only": {
+                      "type": "boolean"
+                    },
+                    "school": {
+                      "$ref": "#/components/schemas/SchoolBody"
+                    },
+                    "staging_direct": {
+                      "description": "true when staging zero-2FA issued a session directly without sending an OTP",
+                      "type": "boolean"
+                    },
+                    "student": {
+                      "$ref": "#/components/schemas/StudentBody"
+                    },
+                    "token": {
+                      "description": "present when staging_direct=true; same bearer token as /otp/verify",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK (empty body anti-oracle, or staging_direct session on staging zero-2FA)"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Unauthorized"
           },
           "422": {
             "content": {
@@ -21710,6 +22064,16 @@
               }
             },
             "description": "Unprocessable Entity"
+          },
+          "423": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Locked"
           },
           "429": {
             "content": {
@@ -21732,7 +22096,7 @@
             "description": "Internal Server Error"
           }
         },
-        "summary": "Student app sign-in, step 1: school code and mobile → scoped SMS code when enabled and eligible (200 always, anti-oracle)",
+        "summary": "Student app sign-in, step 1: school code and mobile → scoped SMS code when enabled and eligible (200 always, anti-oracle); on staging zero-2FA with install_id returns 200 staging_direct session",
         "tags": [
           "student"
         ]

@@ -49,6 +49,7 @@ jest.mock("../api/auth", () => ({
     key = "auth.err.network" as const;
   },
   registerPushToken: jest.fn(),
+  useAuthConfig: () => ({ data: { staging_disable_2fa: false }, isLoading: false }),
   useRequestCode: () => ({ mutate: jest.fn(), isPending: false, error: null, reset: jest.fn() }),
   useRequestStudentCode: () => ({
     mutate: jest.fn(),

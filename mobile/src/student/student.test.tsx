@@ -162,12 +162,13 @@ describe("student format helpers", () => {
 
 describe("student OTP auth contract", () => {
   it("accepts HTTP 200 on /api/student/auth/otp/send and rejects parent-style 202", async () => {
-    mockPost.mockResolvedValueOnce({ response: { status: 200, ok: true } });
+    mockPost.mockResolvedValueOnce({ data: "", response: { status: 200, ok: true } });
     await expect(
       requestStudentCode({ school_code: "iit-gn", mobile: "9876543210" }),
-    ).resolves.toBeUndefined();
+    ).resolves.toEqual({ stagingDirect: false });
     expect(mockPost).toHaveBeenCalledWith("/api/student/auth/otp/send", {
-      body: { school_code: "iit-gn", mobile: "9876543210" },
+      body: { school_code: "iit-gn", mobile: "9876543210", install_id: "inst-1" },
+      parseAs: "text",
     });
 
     mockPost.mockResolvedValueOnce({ response: { status: 202, ok: true } });

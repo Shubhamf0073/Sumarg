@@ -89,6 +89,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/admin/auth/staging-login": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Staging-only direct admin sign-in (docs/02 A46, M12.0): email + DEMO_PASSWORD → admin session cookie; 404 unless APP_ENV=staging, STAGING_DISABLE_2FA=true, and zero non-demo tenants */
+        post: operations["admin-staging-login"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/admin/me": {
         parameters: {
             query?: never;
@@ -407,7 +424,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Parent app sign-in, step 1: school code and mobile → an SMS code to invited guardians (202 for every mobile) */
+        /** Parent app sign-in, step 1: school code and mobile → an SMS code to invited guardians (202 for every mobile); on staging zero-2FA with install_id returns 200 staging_direct session */
         post: operations["auth-otp"];
         delete?: never;
         options?: never;
@@ -460,6 +477,23 @@ export interface paths {
         put?: never;
         /** Driver/attendant app sign-in: school code, mobile and PIN → bearer token bound to the install */
         post: operations["auth-pin"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/auth/config": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Public auth policy flags (staging_disable_2fa is true only on APP_ENV=staging with STAGING_DISABLE_2FA=true and zero non-demo tenants) */
+        get: operations["auth-config"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -1856,7 +1890,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Student app sign-in, step 1: school code and mobile → scoped SMS code when enabled and eligible (200 always, anti-oracle) */
+        /** Student app sign-in, step 1: school code and mobile → scoped SMS code when enabled and eligible (200 always, anti-oracle); on staging zero-2FA with install_id returns 200 staging_direct session */
         post: operations["student-otp-send"];
         delete?: never;
         options?: never;
@@ -2171,6 +2205,10 @@ export interface components {
              * @description null on the last page
              */
             next: number | null;
+        };
+        AuthConfigOutBody: {
+            /** @description true only on APP_ENV=staging with STAGING_DISABLE_2FA=true and zero non-demo tenants */
+            staging_disable_2fa: boolean;
         };
         Board: {
             /** @description by label; at most 500 */
@@ -3195,6 +3233,8 @@ export interface components {
             vehicle_label: string | null;
         };
         OtpRequestInBody: {
+            /** @description optional install id for staging zero-2FA 1-step login (docs/02 A46) */
+            install_id?: string;
             mobile: string;
             school_code: string;
         };
@@ -4138,6 +4178,10 @@ export interface components {
             /** Format: date */
             go_live_on: string | null;
             onboarding_stage: string;
+        };
+        StagingLoginInBody: {
+            email: string;
+            password: string;
         };
         StartOptions: {
             /** @description end the bus's other running trip (after 409 trip_running) */
@@ -5333,6 +5377,89 @@ export interface operations {
             };
             /** @description Unprocessable Entity */
             422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+        };
+    };
+    "admin-staging-login": {
+        parameters: {
+            query?: never;
+            header?: {
+                Origin?: string;
+            };
+            path?: never;
+            cookie?: {
+                "__Host-sf_admin"?: string;
+            };
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StagingLoginInBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    "Set-Cookie"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminMeBody"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -6748,7 +6875,12 @@ export interface operations {
     "auth-otp": {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description an earlier token on this install, if any: revoked on staging direct login */
+                Authorization?: string;
+                /** @description optional fallback install id for staging zero-2FA direct login */
+                "X-Install-Id"?: string;
+            };
             path?: never;
             cookie?: never;
         };
@@ -6758,15 +6890,54 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Accepted */
+            /** @description Staging zero-2FA direct session */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {string} */
+                        client?: "web" | "driver_app" | "parent_app" | "staff_app" | "student_app";
+                        guardian?: components["schemas"]["GuardianBody"];
+                        permissions?: string[] | null;
+                        read_only?: boolean;
+                        school?: components["schemas"]["SchoolBody"];
+                        /** @description true when staging zero-2FA issued a session directly without sending an OTP */
+                        staging_direct?: boolean;
+                        student?: components["schemas"]["StudentBody"];
+                        /** @description present when staging_direct=true; same bearer token as /otp/verify */
+                        token?: string;
+                    };
+                };
+            };
+            /** @description Accepted (empty body; SMS queued only for invited guardians) */
             202: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content?: never;
             };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
             /** @description Unprocessable Entity */
             422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Locked */
+            423: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -6992,6 +7163,35 @@ export interface operations {
             };
             /** @description Internal Server Error */
             500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+        };
+    };
+    "auth-config": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AuthConfigOutBody"];
+                };
+            };
+            /** @description Error */
+            default: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -14420,7 +14620,12 @@ export interface operations {
     "student-otp-send": {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description an earlier token on this install, if any: revoked on staging direct login */
+                Authorization?: string;
+                /** @description optional fallback install id for staging zero-2FA direct login */
+                "X-Install-Id"?: string;
+            };
             path?: never;
             cookie?: never;
         };
@@ -14430,15 +14635,47 @@ export interface operations {
             };
         };
         responses: {
-            /** @description OK */
+            /** @description OK (empty body anti-oracle, or staging_direct session on staging zero-2FA) */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": {
+                        /** @enum {string} */
+                        client?: "web" | "driver_app" | "parent_app" | "staff_app" | "student_app";
+                        guardian?: components["schemas"]["GuardianBody"];
+                        permissions?: string[] | null;
+                        read_only?: boolean;
+                        school?: components["schemas"]["SchoolBody"];
+                        /** @description true when staging zero-2FA issued a session directly without sending an OTP */
+                        staging_direct?: boolean;
+                        student?: components["schemas"]["StudentBody"];
+                        /** @description present when staging_direct=true; same bearer token as /otp/verify */
+                        token?: string;
+                    };
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
             };
             /** @description Unprocessable Entity */
             422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Locked */
+            423: {
                 headers: {
                     [name: string]: unknown;
                 };

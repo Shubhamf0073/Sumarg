@@ -23,6 +23,8 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
+	"github.com/Shubhamf0073/previa-school-fleet/backend/internal/admin/adminauth"
+	"github.com/Shubhamf0073/previa-school-fleet/backend/internal/store/platformq"
 	"github.com/Shubhamf0073/previa-school-fleet/backend/platform/argon2id"
 	"github.com/Shubhamf0073/previa-school-fleet/backend/platform/clock"
 	"github.com/Shubhamf0073/previa-school-fleet/backend/platform/config"
@@ -34,6 +36,7 @@ import (
 const (
 	DemoCode           = "demo"
 	DemoUniversityCode = "demo-uni"
+	StagingAdminEmail  = "admin@staging.sumarg.previasoftwares.com"
 )
 
 // stagingMarkerKey is the system_state row that marks a database as staging.
@@ -165,6 +168,12 @@ func runSeed(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintf(stderr, "migrate seed: %v\n", err)
 		return 1
 	}
+	adminUser, err := seedStagingAdmin(ctx, conn)
+	if err != nil {
+		fmt.Fprintf(stderr, "migrate seed (admin): %v\n", err)
+		return 1
+	}
+	fmt.Fprintf(stdout, "staging admin %s (%s) ready for direct login (DEMO_PASSWORD)\n", adminUser.Email, adminUser.Role)
 	pwHash, err := argon2id.Hash(cfg.DemoPassword.Reveal())
 	if err != nil {
 		fmt.Fprintf(stderr, "migrate seed: %v\n", err)
@@ -206,6 +215,17 @@ func runSeed(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	}
 	fmt.Fprintln(stdout, "logins: docs/06 §10 & infra/staging/demo-note.md (password DEMO_PASSWORD, crew PIN DEMO_PIN in infra/staging/.env)")
 	return 0
+}
+
+// seedStagingAdmin idempotently ensures an active superadmin row exists for staging direct /admin login (A46).
+func seedStagingAdmin(ctx context.Context, conn *pgx.Conn) (platformq.UpsertPlatformUserRow, error) {
+	var u platformq.UpsertPlatformUserRow
+	err := pgx.BeginTxFunc(ctx, conn, pgx.TxOptions{}, func(tx pgx.Tx) error {
+		var err error
+		u, err = platformq.New(tx).UpsertPlatformUser(ctx, "Staging Admin", StagingAdminEmail, adminauth.RoleSuperadmin)
+		return err
+	})
+	return u, err
 }
 
 // ── the demo school ──

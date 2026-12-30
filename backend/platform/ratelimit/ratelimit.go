@@ -53,6 +53,23 @@ func (l *Limiter) Allow(key string) bool {
 	return true
 }
 
+// Refund takes back one hit previously counted by Allow in the current window (for failure-only limiters that claim a
+// slot before checking credentials and release it when sign-in succeeds or fails on an internal error).
+func (l *Limiter) Refund(key string) {
+	now := l.clock.Now()
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if now.Sub(l.start) >= l.window || now.Before(l.start) {
+		l.start, l.counts = now, map[string]int{}
+		return
+	}
+	if n := l.counts[key]; n > 1 {
+		l.counts[key] = n - 1
+	} else {
+		delete(l.counts, key)
+	}
+}
+
 // IPKey is the key for a client address: the address itself for IPv4, its /64 for IPv6 (one subscriber usually
 // holds a whole /64). A missing address shares one key.
 func IPKey(a *netip.Addr) string {

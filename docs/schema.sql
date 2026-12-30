@@ -79,7 +79,7 @@ CREATE TABLE platform_sessions (
     id                 bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     token_hash         bytea  NOT NULL UNIQUE,
     platform_user_id   bigint NOT NULL REFERENCES platform_users(id),
-    passkey_id         bigint NOT NULL REFERENCES platform_passkeys(id),
+    passkey_id         bigint REFERENCES platform_passkeys(id), -- NULL only for staging zero-2FA direct login (docs/02 A46)
     created_at         timestamptz NOT NULL DEFAULT now(),
     last_seen_at       timestamptz NOT NULL DEFAULT now(),
     expires_at         timestamptz NOT NULL,        -- 12 h

@@ -3,14 +3,14 @@
 > Auto-maintained by `.agents/hooks/stop_verify_and_handoff.py` and `/handoff-surface`. Shared by **Antigravity IDE**, **Android Studio (ACP)**, and **`agy` CLI**.
 
 ## Current Snapshot
-- **Milestone**: `M8R` (Rev R tapless UHF boarding unit, vendor GPS, no SOS)
-- **Last Completed Task**: `M8R.37` — *Multi-institution staging demo seed & DPDP/docs sweep*
-- **Active Task**: `M8R.17` — *Rev R hardware record and review tooling* (`[review]`)
-- **Next Candidate Task**: `M8R.18` — *Onboarding for Rev R (`onboarding/` only)* (`[review]`)
+- **Milestone**: `M12` (Release 1.0 KSV Modules, Portal Completions & Staging Zero-2FA)
+- **Last Completed Task**: `M12.0` — *Staging Zero-2FA Policy (`docs/02 A46`, `docs/16 §0`)*
+- **Active Task**: `M12.1` — *Full School Settings (`FR-013`, `docs/16 §8`)* (`[deslop] [review]`)
+- **Next Candidate Task**: `M12.2` — *One-Day Substitute Driver / Bus, Void Wrong Boarding & Incident Photo Viewer* (`[opus] [deslop] [review]`)
 - **Hold Mode**: `false` (Active Antigravity multi-agent workflow enabled)
 - **Active Writer Lock**: `none`
 
-## Carbon Adversarial, Verification & Customer Gates (for `M8R.17`)
+## Carbon Adversarial, Verification & Customer Gates (for `M12.1`)
 - **Resilience & Traffic Challenger (`chaos-breaker` on Carbon)**: `PENDING`
 - **Adversarial AppSec Auditor (`security-hacker` on Carbon)**: `PENDING`
 - **Code & Integration (`qa-verifier` on Carbon)**: `PENDING`

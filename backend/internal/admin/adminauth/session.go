@@ -21,7 +21,7 @@ func Middleware(d Deps) func(http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			r = r.WithContext(context.WithValue(r.Context(), depsKey{}, d))
 			switch r.URL.Path {
-			case PathLoginBegin, PathLoginFinish, PathEnrolBegin, PathEnrolFinish:
+			case PathLoginBegin, PathLoginFinish, PathStagingLogin, PathEnrolBegin, PathEnrolFinish:
 				next.ServeHTTP(w, r)
 				return
 			}
@@ -52,11 +52,15 @@ func (d Deps) Authenticate(r *http.Request) (*Principal, error) {
 		}
 	}
 	ctx := r.Context()
+	allowPasswordless, err := d.stagingZero2FA(ctx)
+	if err != nil {
+		return nil, err
+	}
 	var row platformq.GetPlatformSessionRow
 	err = d.DB(ctx, func(tx pgx.Tx) error {
 		q := platformq.New(tx)
 		var err error
-		row, err = q.GetPlatformSession(ctx, hash)
+		row, err = q.GetPlatformSession(ctx, hash, allowPasswordless)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return ErrUnauthenticated
 		}

@@ -19,6 +19,11 @@ such as `Student-1` or `Parent A of Student-1`, and no real SMS or pushes are se
 
 **Web command center:** https://staging-sumarg.previasoftwares.com (institution code `demo` or `demo-uni`)
 
+**Staging zero-2FA policy (`STAGING_DISABLE_2FA=true`):** Staging skips second-factor checks for faster demos (production keeps passkeys and SMS OTP enforced):
+- **Previa superadmin console (`/admin`):** sign in directly with `admin@staging.sumarg.previasoftwares.com` and the staging demo password (no passkey needed).
+- **Institution portal:** single-step sign-in with institution code, mobile number, and the demo password.
+- **Mobile app (`Parent` & `Student`):** enter the institution code and demo mobile number to sign in directly in 1 tap (no 6-digit OTP needed).
+
 | Sign in as (works for both `demo` and `demo-uni`) | Mobile number | With |
 |---|---|---|
 | Owner | 9800000001 | the demo password |
@@ -37,8 +42,8 @@ code **`demo`** (K-12 school) or **`demo-uni`** (university):
 
 | Role & institution | Mobile number | With |
 |---|---|---|
-| **Parent** (`demo` or `demo-uni`) | `9100000001`, `9100000002`, `9100000005`, `9100000006`, … (siblings share parents) | one-time code: ask Shubham during the demo (staging sends no real SMS; up to 5 Previa testers on the WhatsApp allowlist get it on WhatsApp, docs/02 A43) |
-| **Student** (`demo-uni` university) | `9200000001` – `9200000032` (e.g. `Student-1` on `9200000001`) | one-time code: ask Shubham during the demo |
+| **Parent** (`demo` or `demo-uni`) | `9100000001`, `9100000002`, `9100000005`, `9100000006`, … (siblings share parents) | 1-tap direct sign-in (no OTP in staging) |
+| **Student** (`demo-uni` university) | `9200000001` – `9200000032` (e.g. `Student-1` on `9200000001`) | 1-tap direct sign-in (no OTP in staging) |
 | **Crew — Driver** (`demo`: Bus 1–4; `demo-uni`: Shuttle 1–2) | `9800000101` – `9800000104` (`demo-uni`: `101`–`102`) | the demo PIN |
 | **Crew — Attendant** (`demo`: Bus 1–4; `demo-uni`: Shuttle 1–2) | `9800000201` – `9800000204` (`demo-uni`: `201`–`202`) | the demo PIN |
 | **Office** (`demo` or `demo-uni`) | `9800000001` – `9800000004` | the demo password |

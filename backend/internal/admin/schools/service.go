@@ -50,7 +50,9 @@ var (
 		"A mobile number is not valid (10 digits starting 6–9).")
 	errValue = httpx.NewError(http.StatusUnprocessableEntity, "value_invalid",
 		"One of the values isn't accepted. Check the form and try again.")
-	errDuplicate = httpx.NewError(http.StatusConflict, "duplicate", "Something with these details already exists.")
+	errDuplicate      = httpx.NewError(http.StatusConflict, "duplicate", "Something with these details already exists.")
+	errStagingNonDemo = httpx.NewError(http.StatusForbidden, "staging_non_demo_refused",
+		"Non-demo schools cannot be created while STAGING_DISABLE_2FA is enabled.")
 )
 
 // hashSem keeps Argon2 (19 MiB, ~50 ms) to two at a time (.claude/rules/backend.md).
@@ -82,6 +84,10 @@ type created struct {
 
 // createSchool saves the whole wizard in one platform transaction: any failure leaves nothing behind.
 func createSchool(ctx context.Context, p *adminauth.Principal, ip *netip.Addr, b CreateBody) (*created, error) {
+	// Hard staging zero-2FA fence (docs/02 A46, M12.0): CreateTenant always creates is_demo = false.
+	if adminauth.StagingDisable2FA(ctx) {
+		return nil, errStagingNonDemo
+	}
 	seen := make(map[string]bool, len(b.Campuses))
 	for _, c := range b.Campuses {
 		if seen[c.Code] {

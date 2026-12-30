@@ -16,7 +16,7 @@ WHERE mobile = @mobile;
 
 -- name: CurrentSchool :one
 -- Login response: the school the session belongs to (RLS shows only the current tenant's row).
-SELECT id, code, display_name, institution_kind FROM tenants WHERE id = app_tenant();
+SELECT id, code, display_name, institution_kind, is_demo FROM tenants WHERE id = app_tenant();
 
 -- name: SchoolFeatureSettings :one
 -- GET /api/me: this school's half of the live-location and photo switches (the server config is the other half),
@@ -286,6 +286,12 @@ UPDATE sessions SET revoked_at = now() WHERE user_id = @user_id AND revoked_at I
 INSERT INTO audit_log (tenant_id, user_id, action, entity, entity_id, summary, ip, request_id)
 VALUES (app_tenant(), sqlc.narg(user_id), @action, @entity, sqlc.narg(entity_id), @summary, sqlc.narg(ip),
         sqlc.narg(request_id));
+
+-- name: InsertPrincipalAudit :exec
+-- Staging direct sign-in audit row for a guardian or student session (docs/02 A46, M12.0).
+INSERT INTO audit_log (tenant_id, guardian_id, student_id, action, entity, entity_id, summary, ip, request_id)
+VALUES (app_tenant(), sqlc.narg(guardian_id), sqlc.narg(student_id), @action, @entity, sqlc.narg(entity_id),
+        @summary, sqlc.narg(ip), sqlc.narg(request_id));
 
 -- name: SecretForChange :one
 -- Change own PIN/password, after the try was claimed: the user's stored secrets (RLS: only this school's users).

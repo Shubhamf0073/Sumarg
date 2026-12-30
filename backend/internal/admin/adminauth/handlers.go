@@ -3,12 +3,15 @@ package adminauth
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"crypto/subtle"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
 	"net/netip"
+	"strings"
 
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/go-webauthn/webauthn/protocol"
@@ -38,6 +41,11 @@ func Register(api huma.API) {
 		MaxBodyBytes: maxCredentialBytes,
 		Errors:       []int{http.StatusUnauthorized, http.StatusForbidden, http.StatusTooManyRequests},
 	}, loginFinish)
+	huma.Register(api, huma.Operation{
+		OperationID: "admin-staging-login", Method: http.MethodPost, Path: PathStagingLogin, Tags: tags,
+		Summary: "Staging-only direct admin sign-in (docs/02 A46, M12.0): email + DEMO_PASSWORD → admin session cookie; 404 unless APP_ENV=staging, STAGING_DISABLE_2FA=true, and zero non-demo tenants",
+		Errors:  []int{http.StatusUnauthorized, http.StatusForbidden, http.StatusNotFound, http.StatusTooManyRequests},
+	}, stagingLogin)
 	huma.Register(api, huma.Operation{
 		OperationID: "admin-enrol-begin", Method: http.MethodPost, Path: PathEnrolBegin, Tags: tags,
 		Summary: "Passkey enrolment, step 1: the one-time link's token → options for navigator.credentials.create",
@@ -195,8 +203,8 @@ func loginFinish(ctx context.Context, in *credentialIn) (*signedInOut, error) {
 		if err := q.UsePasskey(ctx, stored, row.ID); err != nil {
 			return err
 		}
-		out, err = d.startSession(ctx, q, in, row.ID, AdminMeBody{ID: row.UserID, Name: row.Name, Email: row.Email,
-			Role: row.Role})
+		out, err = d.startSession(ctx, q, in, &row.ID, AdminMeBody{ID: row.UserID, Name: row.Name, Email: row.Email,
+			Role: row.Role}, "admin.signed_in", "Signed in to /admin with a passkey")
 		return err
 	})
 	if cloned {
@@ -212,6 +220,110 @@ func loginFinish(ctx context.Context, in *credentialIn) (*signedInOut, error) {
 		return nil, err
 	}
 	return out, nil
+}
+
+type stagingLoginIn struct {
+	Origin    string `header:"Origin"`
+	Presented string `cookie:"__Host-sf_admin"`
+	Body      struct {
+		Email    string `json:"email" minLength:"3" maxLength:"254"`
+		Password string `json:"password" minLength:"1" maxLength:"128"`
+	}
+	client client
+}
+
+func (in *stagingLoginIn) Resolve(ctx huma.Context) []error { in.client.resolve(ctx); return nil }
+
+func stagingLogin(ctx context.Context, in *stagingLoginIn) (*signedInOut, error) {
+	d, err := depsFrom(ctx)
+	if err != nil {
+		return nil, err
+	}
+	enabled, err := d.stagingZero2FA(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if !enabled {
+		return nil, ErrNotFound
+	}
+	if !d.originAllowed(in.Origin) {
+		return nil, ErrCSRF
+	}
+	email := strings.ToLower(strings.TrimSpace(in.Body.Email))
+	if d.Limit != nil && !d.Limit.Allow(ratelimit.IPKey(in.client.ip)) {
+		return nil, ErrTooMany
+	}
+	if d.EmailLimit != nil && !d.EmailLimit.Allow("email:"+email) {
+		return nil, ErrTooMany
+	}
+	if d.StagingFailLimit != nil && !d.StagingFailLimit.Allow("staging_fail") {
+		return nil, ErrTooMany
+	}
+	// Always hash and compare in constant time even when the user does not exist or is inactive.
+	gotDigest := sha256.Sum256([]byte(in.Body.Password))
+	pwMatch := subtle.ConstantTimeCompare(gotDigest[:], d.DemoPasswordHash[:]) == 1
+
+	var (
+		out      *signedInOut
+		u        platformq.GetPlatformUserByEmailRow
+		found    bool
+		failedID *int64
+	)
+	err = d.DB(ctx, func(tx pgx.Tx) error {
+		q := platformq.New(tx)
+		row, err := q.GetPlatformUserByEmail(ctx, email)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		u, found = row, true
+		if !u.IsActive || !pwMatch {
+			id := u.ID
+			failedID = &id
+			return nil
+		}
+		credIn := &credentialIn{Presented: in.Presented, client: in.client}
+		out, err = d.startSession(ctx, q, credIn, nil, AdminMeBody{
+			ID: u.ID, Name: u.Name, Email: u.Email, Role: u.Role,
+		}, "admin.staging_login", "Signed in to /admin via staging direct login (A46)")
+		return err
+	})
+	if err != nil {
+		if d.StagingFailLimit != nil {
+			d.StagingFailLimit.Refund("staging_fail")
+		}
+		return nil, err
+	}
+	if !found || !u.IsActive || !pwMatch {
+		d.auditStagingLoginFailure(ctx, in.client.ip, failedID, u.Name)
+		return nil, ErrInvalidCredentials
+	}
+	if d.StagingFailLimit != nil {
+		d.StagingFailLimit.Refund("staging_fail")
+	}
+	return out, nil
+}
+
+func (d Deps) auditStagingLoginFailure(ctx context.Context, ip *netip.Addr, failedID *int64, userName string) {
+	actor := "staging-login"
+	var entityID *int64
+	if failedID != nil {
+		id := *failedID
+		entityID = &id
+		actor = userName
+	}
+	if err := d.DB(ctx, func(tx pgx.Tx) error {
+		rid := httpx.RequestID(ctx)
+		return platformq.New(tx).InsertPlatformAudit(ctx, platformq.InsertPlatformAuditParams{
+			PlatformUserID: entityID, ActorName: actor, Action: "admin.staging_login_failed",
+			Entity: "platform_user", EntityID: entityID,
+			Summary: "Failed staging direct admin login", Ip: ip, RequestID: &rid,
+		})
+	}); err != nil {
+		httpx.Logger(ctx).WarnContext(ctx, "admin staging login failure audit write failed", slog.Any("error", err))
+	}
 }
 
 // ── enrolment ──
@@ -320,8 +432,8 @@ func enrolFinish(ctx context.Context, in *credentialIn) (*signedInOut, error) {
 			"Registered a passkey from an enrolment link"); err != nil {
 			return err
 		}
-		out, err = d.startSession(ctx, q, in, passkeyID, AdminMeBody{ID: u.ID, Name: u.Name, Email: u.Email,
-			Role: u.Role})
+		out, err = d.startSession(ctx, q, in, &passkeyID, AdminMeBody{ID: u.ID, Name: u.Name, Email: u.Email,
+			Role: u.Role}, "admin.signed_in", "Signed in to /admin with a passkey")
 		return err
 	})
 	if err != nil {
@@ -424,8 +536,8 @@ func (d Deps) begun(ctx context.Context, c ceremony, options any) (*beginOut, er
 
 // startSession creates the admin session in the ceremony's transaction, revoking any admin session the browser
 // presented (no fixation), and returns the cookies.
-func (d Deps) startSession(ctx context.Context, q *platformq.Queries, in *credentialIn, passkeyID int64,
-	who AdminMeBody) (*signedInOut, error) {
+func (d Deps) startSession(ctx context.Context, q *platformq.Queries, in *credentialIn, passkeyID *int64,
+	who AdminMeBody, auditAction, auditSummary string) (*signedInOut, error) {
 	if old, ok := hashToken(in.Presented); ok {
 		if err := q.RevokePlatformSessionByHash(ctx, old); err != nil {
 			return nil, err
@@ -450,8 +562,8 @@ func (d Deps) startSession(ctx context.Context, q *platformq.Queries, in *creden
 	if err := q.MarkPlatformLogin(ctx, who.ID); err != nil {
 		return nil, err
 	}
-	if err := audit(ctx, q, in.client, who.ID, who.Name, "admin.signed_in", "platform_session", sessionID,
-		"Signed in to /admin with a passkey"); err != nil {
+	if err := audit(ctx, q, in.client, who.ID, who.Name, auditAction, "platform_session", sessionID,
+		auditSummary); err != nil {
 		return nil, err
 	}
 	maxAge := d.SessionHours * 3600

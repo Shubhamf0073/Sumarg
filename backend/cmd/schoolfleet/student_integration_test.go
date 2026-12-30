@@ -788,6 +788,7 @@ func TestStudentAppWalker(t *testing.T) {
 
 	// Also walk every non-student OpenAPI operation with student A's session and assert refusal.
 	allowedNonStudent := map[string]bool{
+		"GET " + auth.PathAuthConfig:        true,
 		"GET " + auth.PathMe:                true,
 		"POST " + auth.PathLogout:           true,
 		"POST " + auth.PathPushToken:        true,

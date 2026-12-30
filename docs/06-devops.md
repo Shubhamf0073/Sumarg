@@ -98,8 +98,12 @@ Cloudflare's free Universal SSL covers only `*.previasoftwares.com`: `staging.su
 (2026-12-18).
 
 **What is different from production.** `APP_ENV=staging` makes the Go config refuse a real SMS provider and any FCM
-settings: OTP codes and pushes go only to the worker's log (`make staging-logs SVC=worker`), so staging never reaches a real
-person. Maps keys are optional (without them, routes save without a path). There are no units and no MQTT over TLS.
+settings: pushes go only to the worker's log (`make staging-logs SVC=worker`), so staging never reaches a real
+person. **Zero 2FA on staging (`STAGING_DISABLE_2FA=true`, `docs/02 A46`, `docs/16 §0`, `M12.0`):** 2FA, WebAuthn
+passkey prompts on `/admin`, portal 2FA, and multi-step OTP challenges on demo mobile `Parent`/`Student` logins are
+completely removed on staging (hard-refused at start-up in `APP_ENV=production`). For Maintenance Bill OCR (`M12.8`,
+`FR-083`), paste `MISTRAL_API_KEY=<key>` (and `MISTRAL_OCR_MODEL=mistral-ocr-latest`) into `infra/staging/.env`; only
+`internal/worker` calls Mistral's OCR API on uploaded supplier bills. Maps keys are optional (without them, routes save without a path). There are no units and no MQTT over TLS.
 Plain MQTT is published on the Mac's `127.0.0.1:1884` only, for the simulator. The API has no published port. The
 tunnel reaches only the `web` container (portal and `/api`, on `127.0.0.1:8730`). Postgres data lives in the
 `sumarg-staging_pg` volume, and files live in `.data/staging/` (git-ignored). Memory caps total about 1 GB.
@@ -152,12 +156,16 @@ late to stop the alerts. It
 needs Go on the Mac and reaches staging's Postgres on `127.0.0.1:5433` and MQTT on `127.0.0.1:1884` (loopback
 only).
 
-Logins, at **https://staging-sumarg.previasoftwares.com**, school code `demo`. The password and PIN are
+Logins, at **https://staging-sumarg.previasoftwares.com**, school code `demo` (and `demo-uni` for the university demo tenant). The password and PIN are
 `DEMO_PASSWORD` and `DEMO_PIN` in the staging app env file. `staging.sh init` generates them, or the first `seed`
 does for an older env file. Read them yourself with `grep ^DEMO_` on that file, and share them only with the
-people watching the demo. The app containers read the same env file, so they also see these two values (they never
-use them). An env file copied by hand still holds the example's placeholder. `seed` replaces it with a fresh value
-before loading, and the Go seed refuses it anyway.
+people watching the demo. An env file copied by hand still holds the example's placeholder. `seed` replaces it with a fresh value
+before loading, and the Go seed refuses it anyway. **Staging zero-2FA (`STAGING_DISABLE_2FA=true`, `docs/02 A46`, `M12.0`):**
+`migrate seed --staging-demo` idempotently seeds active superadmin `admin@staging.sumarg.previasoftwares.com` for direct `/admin`
+sign-in with `DEMO_PASSWORD` (no passkey prompt). Portal login stays 1-step (`school_code` + `mobile` + `DEMO_PASSWORD`).
+Parent and Student mobile apps issue sessions directly in 1 step on `is_demo` tenants when passing `install_id` (or `X-Install-Id`)
+to `POST /api/auth/app/otp` or `POST /api/student/auth/otp/send` (no OTP SMS/WhatsApp wait; `GET /api/auth/config` reports
+`staging_disable_2fa`). Creating non-demo schools via `POST /api/admin/schools` is refused while `STAGING_DISABLE_2FA=true`.
 
 | Who | Mobile | Signs in with |
 |-----|--------|---------------|

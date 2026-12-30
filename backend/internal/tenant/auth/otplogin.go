@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/netip"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -73,10 +74,23 @@ const capWarnWindow = 24 * time.Hour
 var (
 	errBadCode = httpx.NewError(http.StatusUnauthorized, "bad_credentials",
 		"The school code, mobile number or code is not right.")
+	errInvalidCreds = httpx.NewError(http.StatusUnauthorized, "invalid_credentials",
+		"The school code or mobile number is not right.")
+	errInvalidInstallID = httpx.NewError(http.StatusUnprocessableEntity, "invalid_install_id",
+		"The install id must be 16 to 64 letters, digits or hyphens.")
 	// ErrRateLimited: too many sign-in requests from one network.
 	ErrRateLimited = httpx.NewError(http.StatusTooManyRequests, "rate_limited",
 		"Too many tries. Please wait a few minutes and try again.")
 )
+
+var installIDRE = regexp.MustCompile(`^[A-Za-z0-9-]{16,64}$`)
+
+func maskMobile(m string) string {
+	if len(m) <= 4 {
+		return "****"
+	}
+	return "******" + m[len(m)-4:]
+}
 
 // Limits are the in-process per-IP limiters of the unauthenticated endpoints and the sign-in backoff. A nil *Limits
 // allows all.
@@ -542,5 +556,149 @@ func startStudentSession(ctx context.Context, q *tenantq.Queries, req otpVerify,
 	}
 	res.Principal.TenantCode, res.Principal.TenantName = s.Code, s.DisplayName
 	res.Principal.TenantInstitutionKind = institutionKindOrDefault(s.InstitutionKind)
+	return res, nil
+}
+
+// stagingDirectParentLogin issues a parent_app session directly on staging demo tenants without creating an OTP
+// challenge or SMS row (docs/02 A46, M12.0). Fails closed if any non-demo tenant exists or target !is_demo.
+func stagingDirectParentLogin(ctx context.Context, d Deps, req otpVerify) (*loginResult, error) {
+	if !d.Limits.allow(func(l *Limits) *ratelimit.Limiter { return l.otpRequest }, req.IP) {
+		return nil, ErrRateLimited
+	}
+	enabled, err := d.StagingZero2FAEnabled(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if !enabled {
+		return nil, errInvalidCreds
+	}
+	school, found, err := schoolByCode(ctx, d, req.SchoolCode)
+	if err != nil {
+		return nil, err
+	}
+	if !found {
+		_, _ = d.OTP.Seal("000000", otp.BoxAAD(0, "p0:staging:0"))
+		return nil, errInvalidCreds
+	}
+	var res *loginResult
+	var outcome error = errInvalidCreds
+	err = d.DB.InTenant(ctx, school.TenantID, func(tx pgx.Tx) error {
+		q := tenantq.New(tx)
+		_, _ = d.OTP.Seal("000000", otp.BoxAAD(school.TenantID, "p0:staging:0"))
+		s, err := q.CurrentSchool(ctx)
+		if err != nil {
+			return err
+		}
+		if !s.IsDemo {
+			return q.AssignXactID(ctx)
+		}
+		g, err := q.GuardianForLogin(ctx, req.Mobile)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return q.AssignXactID(ctx)
+		}
+		if err != nil {
+			return err
+		}
+		if !g.AppEnabled {
+			return q.AssignXactID(ctx)
+		}
+		if school.Status == "cancelled" {
+			outcome = ErrSchoolClosed
+			return nil
+		}
+		res, err = startParentSession(ctx, q, req, school, g)
+		if err != nil {
+			return err
+		}
+		rid := httpx.RequestID(ctx)
+		sid := res.Principal.SessionID
+		if err := q.InsertPrincipalAudit(ctx, tenantq.InsertPrincipalAuditParams{
+			GuardianID: &g.ID, Action: "parent.staging_login", Entity: "session", EntityID: &sid,
+			Summary: "Staging direct parent sign-in (mobile " + maskMobile(req.Mobile) + ")",
+			Ip:      req.IP, RequestID: &rid,
+		}); err != nil {
+			return err
+		}
+		outcome = nil
+		return nil
+	})
+	if err != nil {
+		return nil, fmt.Errorf("auth: parent staging login: %w", err)
+	}
+	if outcome != nil {
+		return nil, outcome
+	}
+	return res, nil
+}
+
+// stagingDirectStudentLogin issues a student_app session directly on staging demo tenants while enforcing every
+// M8R.33 / A40 gate (tenant.is_demo, student_login_enabled, app_access, transport, status='active').
+func stagingDirectStudentLogin(ctx context.Context, d Deps, req otpVerify) (*loginResult, error) {
+	if !d.Limits.allow(func(l *Limits) *ratelimit.Limiter { return l.otpRequest }, req.IP) {
+		return nil, ErrRateLimited
+	}
+	enabled, err := d.StagingZero2FAEnabled(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if !enabled {
+		return nil, errInvalidCreds
+	}
+	school, found, err := schoolByCode(ctx, d, req.SchoolCode)
+	if err != nil {
+		return nil, err
+	}
+	if !found {
+		_, _ = d.OTP.Seal("000000", otp.BoxAAD(0, "s0:staging:0"))
+		return nil, errInvalidCreds
+	}
+	var res *loginResult
+	var outcome error = errInvalidCreds
+	err = d.DB.InTenant(ctx, school.TenantID, func(tx pgx.Tx) error {
+		q := tenantq.New(tx)
+		_, _ = d.OTP.Seal("000000", otp.BoxAAD(school.TenantID, "s0:staging:0"))
+		s, err := q.CurrentSchool(ctx)
+		if err != nil {
+			return err
+		}
+		if !s.IsDemo {
+			return q.AssignXactID(ctx)
+		}
+		st, err := q.StudentForLogin(ctx, &req.Mobile)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return q.AssignXactID(ctx)
+		}
+		if err != nil {
+			return err
+		}
+		if !st.StudentLoginEnabled || st.Status != "active" || !st.Transport || !st.AppAccess {
+			return q.AssignXactID(ctx)
+		}
+		if school.Status == "cancelled" {
+			outcome = ErrSchoolClosed
+			return nil
+		}
+		res, err = startStudentSession(ctx, q, req, school, st)
+		if err != nil {
+			return err
+		}
+		rid := httpx.RequestID(ctx)
+		sid := res.Principal.SessionID
+		if err := q.InsertPrincipalAudit(ctx, tenantq.InsertPrincipalAuditParams{
+			StudentID: &st.ID, Action: "student.staging_login", Entity: "session", EntityID: &sid,
+			Summary: "Staging direct student sign-in (mobile " + maskMobile(req.Mobile) + ")",
+			Ip:      req.IP, RequestID: &rid,
+		}); err != nil {
+			return err
+		}
+		outcome = nil
+		return nil
+	})
+	if err != nil {
+		return nil, fmt.Errorf("auth: student staging login: %w", err)
+	}
+	if outcome != nil {
+		return nil, outcome
+	}
 	return res, nil
 }

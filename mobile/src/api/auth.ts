@@ -1,4 +1,4 @@
-import { useMutation } from "@tanstack/react-query";
+import { useMutation, useQuery } from "@tanstack/react-query";
 import * as Notifications from "expo-notifications";
 import { Platform } from "react-native";
 import appJson from "../../app.json";
@@ -6,6 +6,28 @@ import type { StringKey } from "../i18n";
 import { installId } from "../session/install";
 import { clearSession, saveSession, setMustChangePin } from "../session/store";
 import { api } from "./client";
+
+export type AuthConfig = { staging_disable_2fa: boolean };
+
+/** Public auth policy flags; fails closed to false while loading or on any error. */
+export async function fetchAuthConfig(): Promise<AuthConfig> {
+  try {
+    const { data, response } = await api.GET("/api/auth/config");
+    if (!response.ok || !data) return { staging_disable_2fa: false };
+    return { staging_disable_2fa: data.staging_disable_2fa === true };
+  } catch {
+    return { staging_disable_2fa: false };
+  }
+}
+
+export function useAuthConfig() {
+  return useQuery({
+    queryKey: ["auth", "config"] as const,
+    queryFn: fetchAuthConfig,
+    retry: false,
+    staleTime: 60_000,
+  });
+}
 
 /** A sign-in failure the screen shows as one translated line. */
 export class SignInError extends Error {
@@ -43,27 +65,83 @@ export const CODE_RE = /^[0-9]{6}$/;
 /** Crew PINs are 6 digits, like SMS codes. */
 export const PIN_RE = CODE_RE;
 
+function extractErrorCode(error: unknown): string | undefined {
+  if (typeof error === "string") {
+    const trimmed = error.trim();
+    if (!trimmed) return undefined;
+    try {
+      const parsed = JSON.parse(trimmed) as { code?: unknown } | null;
+      return typeof parsed?.code === "string" ? parsed.code : undefined;
+    } catch {
+      return undefined;
+    }
+  }
+  if (typeof error === "object" && error !== null) {
+    const code = (error as { code?: unknown }).code;
+    return typeof code === "string" ? code : undefined;
+  }
+  return undefined;
+}
+
 async function fail(
   response: Response,
   error: unknown,
   wrong: StringKey = "auth.err.badCode",
 ): Promise<never> {
-  const code = (error as { code?: string } | undefined)?.code;
+  const code = extractErrorCode(error);
   throw new SignInError(signInErrorKey(response.status, code, wrong));
 }
 
-/** Step 1: ask for an SMS code. The server answers 202 for every mobile, so success says nothing about the number. */
+export type CodeRequestResult = { stagingDirect: boolean };
+
+type StagingDirectBody = {
+  staging_direct?: boolean;
+  token?: string;
+};
+
+async function parseStagingDirect(
+  rawText: unknown,
+  principal: "parent" | "student",
+): Promise<boolean> {
+  if (typeof rawText !== "string") return false;
+  const trimmed = rawText.trim();
+  if (!trimmed || trimmed === "{}") return false;
+  let parsed: StagingDirectBody | null = null;
+  try {
+    parsed = JSON.parse(trimmed) as StagingDirectBody;
+  } catch {
+    throw new SignInError("auth.err.network");
+  }
+  const token = typeof parsed?.token === "string" ? parsed.token.trim() : "";
+  if (parsed?.staging_direct === true && token.length > 0) {
+    await saveSession({ token, principal });
+    return true;
+  }
+  return false;
+}
+
+/** Step 1: ask for an SMS code (202 empty body), or complete 1-step staging zero-2FA login (200 JSON). */
+export async function requestCode(body: CodeRequest): Promise<CodeRequestResult> {
+  try {
+    const id = await installId();
+    const { data, error, response } = await api.POST("/api/auth/app/otp", {
+      body: { ...body, install_id: id },
+      parseAs: "text",
+    });
+    if (response.status === 202) return { stagingDirect: false };
+    if (response.status === 200) {
+      const stagingDirect = await parseStagingDirect(data, "parent");
+      if (stagingDirect) return { stagingDirect: true };
+      throw new SignInError("auth.err.network");
+    }
+    return await fail(response, error);
+  } catch (e) {
+    throw e instanceof SignInError ? e : new SignInError("auth.err.network");
+  }
+}
+
 export function useRequestCode() {
-  return useMutation({
-    mutationFn: async (body: CodeRequest) => {
-      try {
-        const { error, response } = await api.POST("/api/auth/app/otp", { body });
-        if (response.status !== 202) await fail(response, error);
-      } catch (e) {
-        throw e instanceof SignInError ? e : new SignInError("auth.err.network");
-      }
-    },
-  });
+  return useMutation({ mutationFn: requestCode });
 }
 
 /** Step 2: the code → a parent session, kept in the keystore. The parent tabs then register for push. */
@@ -83,11 +161,17 @@ export function useVerifyCode() {
   });
 }
 
-/** Student OTP step 1: always answers 200 (anti-oracle) — distinct from parent OTP's 202. */
-export async function requestStudentCode(body: CodeRequest): Promise<void> {
+/** Student OTP step 1: 200 empty body (anti-oracle), or 200 staging_direct session on staging zero-2FA. */
+export async function requestStudentCode(body: CodeRequest): Promise<CodeRequestResult> {
   try {
-    const { error, response } = await api.POST("/api/student/auth/otp/send", { body });
-    if (response.status !== 200) await fail(response, error);
+    const id = await installId();
+    const { data, error, response } = await api.POST("/api/student/auth/otp/send", {
+      body: { ...body, install_id: id },
+      parseAs: "text",
+    });
+    if (response.status !== 200) return await fail(response, error);
+    const stagingDirect = await parseStagingDirect(data, "student");
+    return { stagingDirect };
   } catch (e) {
     throw e instanceof SignInError ? e : new SignInError("auth.err.network");
   }
